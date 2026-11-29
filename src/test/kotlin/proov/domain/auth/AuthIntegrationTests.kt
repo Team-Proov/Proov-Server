@@ -50,9 +50,11 @@ class AuthIntegrationTests(
 
     @BeforeEach
     fun setUp() {
+        jdbcTemplate.update("delete from refresh_tokens")
+        jdbcTemplate.update("delete from user_withdrawals")
         jdbcTemplate.update("delete from users")
         jdbcTemplate.update(
-            "insert into users (id, social_provider, social_id, created_at, updated_at) values (?, ?, ?, now(), now())",
+            "insert into users (id, social_provider, social_id, nickname, nickname_key, created_at, updated_at) values (?, ?, ?, '테스트 회원', '테스트 회원', now(), now())",
             USER_ID,
             SocialProvider.KAKAO.name,
             SOCIAL_ID,
@@ -67,8 +69,8 @@ class AuthIntegrationTests(
     fun loginIssuesAccessTokenForRegisteredUser() {
         mockMvc.perform(login("KAKAO", REGISTERED_ID_TOKEN))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
-            .andExpect(jsonPath("$.data.accessTokenExpiresAt").isNotEmpty)
+            .andExpect(jsonPath("$.data.tokens.accessToken").isNotEmpty)
+            .andExpect(jsonPath("$.data.tokens.accessTokenExpiresAt").isNotEmpty)
     }
 
     @Test
@@ -94,8 +96,9 @@ class AuthIntegrationTests(
     @Test
     fun loginRequiresSignupForUnknownSocialAccount() {
         mockMvc.perform(login("KAKAO", UNREGISTERED_ID_TOKEN))
-            .andExpect(status().isNotFound)
-            .andExpect(jsonPath("$.code").value("SIGNUP_REQUIRED"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("SIGNUP_REQUIRED"))
+            .andExpect(jsonPath("$.data.signupToken").isNotEmpty)
     }
 
     @Test
@@ -171,7 +174,7 @@ class AuthIntegrationTests(
 
     private fun loginAndGetAccessToken(): String {
         val body = mockMvc.perform(login("KAKAO", REGISTERED_ID_TOKEN)).andReturn().response.contentAsString
-        return jsonMapper.readTree(body).path("data").path("accessToken").asString()
+        return jsonMapper.readTree(body).path("data").path("tokens").path("accessToken").asString()
     }
 
     companion object {

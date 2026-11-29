@@ -1,0 +1,30 @@
+package proov.migration
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.core.io.ClassPathResource
+import org.springframework.jdbc.datasource.DriverManagerDataSource
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
+import org.springframework.jdbc.core.JdbcTemplate
+import org.testcontainers.postgresql.PostgreSQLContainer
+import org.testcontainers.utility.DockerImageName
+
+class AccountMigrationTests {
+    @Test
+    fun existingUserDataSurvivesMigrationAndRerun() {
+        PostgreSQLContainer(DockerImageName.parse("postgres:17")).use { postgres ->
+            postgres.start()
+            val dataSource = DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
+            val jdbc = JdbcTemplate(dataSource)
+            jdbc.execute("create table users (id varchar(13) primary key, social_provider varchar(10) not null, social_id varchar(255) not null, created_at timestamptz not null, updated_at timestamptz not null, constraint uk_users_social_account unique (social_provider, social_id))")
+            jdbc.update("insert into users values ('0ABCDEFGHJKMN', 'KAKAO', 'existing-account', now(), now())")
+            val migration = ResourceDatabasePopulator(ClassPathResource("db/manual/20261129_account_lifecycle.sql"))
+            migration.execute(dataSource)
+            migration.execute(dataSource)
+            assertThat(jdbc.queryForObject("select social_id from users", String::class.java)).isEqualTo("existing-account")
+            assertThat(jdbc.queryForObject("select nickname from users", String::class.java)).isNotBlank()
+            assertThat(jdbc.queryForObject("select count(*) from refresh_tokens", Int::class.java)).isZero()
+            assertThat(jdbc.queryForObject("select character_maximum_length from information_schema.columns where table_name = 'users' and column_name = 'id'", Int::class.java)).isEqualTo(13)
+        }
+    }
+}
