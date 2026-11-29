@@ -7,7 +7,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.stereotype.Component
 import proov.global.auth.jwt.config.JwtProperties
-import proov.global.auth.jwt.dto.IssuedToken
+import proov.global.auth.jwt.dto.TokenDto
 import java.time.Instant
 
 @Component
@@ -15,7 +15,9 @@ class AccessTokenGenerator(
     private val jwtEncoder: JwtEncoder,
     private val properties: JwtProperties,
 ) {
-    fun generate(userId: String): IssuedToken {
+    fun generate(
+        userId: String,
+    ): TokenDto {
         val issuedAt = Instant.now()
         val expiresAt = issuedAt.plus(properties.accessTokenTtl)
         val claims = JwtClaimsSet.builder()
@@ -25,6 +27,7 @@ class AccessTokenGenerator(
             .expiresAt(expiresAt)
             .build()
         val header = JwsHeader.with(MacAlgorithm.HS256).build()
-        return IssuedToken(jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).tokenValue, expiresAt)
+        val accessTokenValue = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).tokenValue
+        return TokenDto.of(accessTokenValue, expiresAt)
     }
 }

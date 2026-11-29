@@ -29,7 +29,7 @@ proov:
   jwt:
     issuer: proov
     secret: ${JWT_SECRET}
-    access-token-ttl: 30m
+    access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:30m}
   oauth:
     apple:
       client-ids: ${APPLE_CLIENT_IDS:}

@@ -29,5 +29,9 @@ class AuthController(
     @PostMapping("/login")
     fun login(
         @Valid @RequestBody request: LoginRequest,
-    ): ResponseEntity<ApiResponse<TokenResponse>> = ApiResponse.ok(authService.login(request.toCommand()))
+    ): ResponseEntity<ApiResponse<TokenResponse>> {
+        val loginCommand = request.toCommand()
+        val tokenResponse = authService.login(loginCommand)
+        return ApiResponse.ok(tokenResponse)
+    }
 }

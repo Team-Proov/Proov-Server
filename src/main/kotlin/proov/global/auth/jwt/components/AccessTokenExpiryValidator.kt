@@ -13,12 +13,16 @@ import java.time.Instant
 class AccessTokenExpiryValidator : OAuth2TokenValidator<Jwt> {
     private val timestampValidator = JwtTimestampValidator().apply { setAllowEmptyExpiryClaim(false) }
 
-    override fun validate(token: Jwt): OAuth2TokenValidatorResult {
+    override fun validate(
+        token: Jwt,
+    ): OAuth2TokenValidatorResult {
+        // exp·nbf와 허용 시간 오차를 검증한다.
         val result = timestampValidator.validate(token)
         val expiresAt = token.expiresAt
         if (!result.hasErrors() || expiresAt == null || Instant.now().isBefore(expiresAt)) {
             return result
         }
+        // 만료 오류만 구분해 앱이 재발급을 요청할 수 있게 한다.
         return OAuth2TokenValidatorResult.failure(OAuth2Error(EXPIRED_TOKEN, "만료된 토큰", null))
     }
 

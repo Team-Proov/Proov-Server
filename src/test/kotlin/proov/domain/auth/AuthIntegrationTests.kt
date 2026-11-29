@@ -2,6 +2,7 @@ package proov.domain.auth
 
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.hamcrest.Matchers.containsInAnyOrder
 import org.mockito.BDDMockito.given
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -26,7 +27,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.TestcontainersConfiguration
-import proov.domain.auth.social.SocialTokenVerifier
+import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.user.enums.SocialProvider
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -74,6 +75,20 @@ class AuthIntegrationTests(
     fun loginSucceedsEvenWithStaleBearerHeader() {
         mockMvc.perform(login("KAKAO", REGISTERED_ID_TOKEN).header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt"))
             .andExpect(status().isOk)
+    }
+
+    @Test
+    fun loginAcceptsLowercaseProvider() {
+        mockMvc.perform(login("kakao", REGISTERED_ID_TOKEN))
+            .andExpect(status().isOk)
+    }
+
+    @Test
+    fun swaggerDeclaresProviderValuesAndRequiredRequestFields() {
+        mockMvc.perform(get("/v3/api-docs"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.provider.enum", containsInAnyOrder("APPLE", "KAKAO", "GOOGLE")))
+            .andExpect(jsonPath("$.components.schemas.LoginRequest.required", containsInAnyOrder("provider", "idToken")))
     }
 
     @Test

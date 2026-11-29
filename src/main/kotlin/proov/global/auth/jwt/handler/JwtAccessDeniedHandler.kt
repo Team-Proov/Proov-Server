@@ -21,6 +21,7 @@ class JwtAccessDeniedHandler(
         response: HttpServletResponse,
         accessDeniedException: AccessDeniedException,
     ) {
+        // 필터의 오류도 MVC 오류와 같은 응답·로깅 규칙을 쓰도록 위임한다.
         resolver.resolveException(request, response, null, CustomException(ErrorCode.FORBIDDEN))
     }
 }

@@ -14,24 +14,26 @@ import org.springframework.context.annotation.Profile
 class SwaggerConfig {
 
     @Bean
-    fun openApi(): OpenAPI =
-        OpenAPI()
+    fun openApi(): OpenAPI {
+        return OpenAPI()
             .info(
                 Info()
                     .title("Proov API")
                     .description("Proov 서버 API 문서입니다.")
                     .version("v1"),
             )
-            .components(Components().addSecuritySchemes(BEARER, bearerScheme()))
-            .addSecurityItem(SecurityRequirement().addList(BEARER))
+            .components(Components().addSecuritySchemes(BEARER_AUTH_SCHEME, bearerScheme()))
+            .addSecurityItem(SecurityRequirement().addList(BEARER_AUTH_SCHEME))
+    }
 
-    private fun bearerScheme(): SecurityScheme =
-        SecurityScheme()
+    private fun bearerScheme(): SecurityScheme {
+        return SecurityScheme()
             .type(SecurityScheme.Type.HTTP)
             .scheme("bearer")
             .bearerFormat("JWT")
+    }
 
     companion object {
-        private const val BEARER = "bearer"
+        private const val BEARER_AUTH_SCHEME = "bearer"
     }
 }

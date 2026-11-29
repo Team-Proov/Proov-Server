@@ -1,4 +1,4 @@
-package proov.domain.auth.social
+package proov.domain.auth.oidc
 
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
@@ -21,6 +21,7 @@ import org.springframework.test.web.client.response.MockRestResponseCreators.wit
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestTemplate
 import proov.domain.user.enums.SocialProvider
+import proov.global.config.OAuthProperties
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Duration
