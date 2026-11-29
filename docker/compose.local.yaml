@@ -1,6 +1,12 @@
 name: proov-local
 
 services:
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
   postgres:
     image: postgres:17
     environment:
