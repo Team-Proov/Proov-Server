@@ -43,20 +43,20 @@ class User protected constructor(
     var socialProvider: SocialProvider = socialProvider
         protected set
 
-    @Column(comment = "소셜 계정 식별자. 탈퇴 시 제거")
+    @Column(comment = "소셜 계정 ID")
     var socialId: String? = socialId
         protected set
 
-    @Column(nullable = false, length = 120, comment = "익명 닉네임")
+    @Column(nullable = false, length = 120, comment = "닉네임")
     var nickname: String = nickname.value
         protected set
 
-    @Column(length = 512, comment = "정규화한 닉네임 중복 비교 키")
+    @Column(length = 512, comment = "닉네임 비교 키")
     var nicknameKey: String? = nickname.comparisonKey
         protected set
 
     // Redis 정리가 실패해도 이미 가입에 사용한 토큰이 탈퇴 후 재사용되지 않게 보존한다.
-    @Column(length = 64, updatable = false, comment = "가입 요청 토큰 해시")
+    @Column(length = 64, updatable = false, comment = "사용한 가입 토큰 해시")
     var signupTokenHash: String? = signupTokenHash
         protected set
 
