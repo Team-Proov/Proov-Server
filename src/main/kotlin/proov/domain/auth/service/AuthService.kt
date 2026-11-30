@@ -105,16 +105,21 @@ class AuthService(
     ): WithdrawalResult {
         accountLockService.lockByUserId(userId)
         val user = userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
-        val credential = socialCredentialRepository.findById(userId).orElse(null)
-        val requiresUnlink = user.socialProvider == SocialProvider.KAKAO || credential != null
-        val unlinkTask = if (requiresUnlink) {
-            unlinkTaskRepository.save(SocialUnlinkTask.create(user.socialProvider, requireNotNull(user.socialId), credential?.toAppleCredential(), clock.instant()))
-        } else null
-        if (credential != null) socialCredentialRepository.delete(credential)
+        val credentials = socialCredentialRepository.findByUserId(userId)
+        // 네이티브 App ID와 웹 Services ID의 토큰을 모두 해제한다. 한쪽을 덮어쓰지 않는다.
+        val unlinkTasks = when (user.socialProvider) {
+            SocialProvider.KAKAO -> listOf(SocialUnlinkTask.create(user.socialProvider, requireNotNull(user.socialId), null, clock.instant()))
+            SocialProvider.APPLE -> credentials.map {
+                SocialUnlinkTask.create(user.socialProvider, requireNotNull(user.socialId), it.toAppleCredential(), clock.instant())
+            }
+            SocialProvider.GOOGLE -> emptyList()
+        }
+        unlinkTaskRepository.saveAll(unlinkTasks)
+        socialCredentialRepository.deleteAll(credentials)
         // 탈퇴와 모든 세션 폐기를 원자적으로 반영해 이전 토큰의 접근을 막는다.
         refreshTokenRepository.revokeAllByUserId(userId, clock.instant())
         userService.withdraw(user, reason, detail)
-        return WithdrawalResult(unlinkTask?.id, user.socialProvider == SocialProvider.APPLE && credential == null)
+        return WithdrawalResult(unlinkTasks.map { it.id }, user.socialProvider == SocialProvider.APPLE && credentials.isEmpty())
     }
 
     private fun assertNoPendingWithdrawal(
@@ -130,7 +135,11 @@ class AuthService(
         userId: String,
         identity: SignupIdentity,
     ) {
-        identity.appleCredential?.let { socialCredentialRepository.save(SocialCredential.create(userId, it)) }
+        identity.appleCredential?.let { credential ->
+            val existing = socialCredentialRepository.findByUserIdAndClientId(userId, credential.clientId)
+            if (existing == null) socialCredentialRepository.save(SocialCredential.create(userId, credential))
+            else existing.replaceToken(credential)
+        }
     }
 
     private fun issueTokens(

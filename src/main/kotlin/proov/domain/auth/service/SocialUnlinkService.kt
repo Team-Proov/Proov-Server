@@ -28,9 +28,7 @@ class SocialUnlinkService(
         if (!task.canClaim(now)) return null
         val leaseToken = TSID.Factory.getTsid().toString()
         task.claim(leaseToken, now)
-        val credential = task.clientId?.let { clientId ->
-            task.encryptedRefreshToken?.let { AppleCredential(clientId, it) }
-        }
+        val credential = task.encryptedRefreshToken?.let { AppleCredential(task.clientId, it) }
         return UnlinkClaim(taskId, leaseToken, task.provider, task.socialId, credential)
     }
 

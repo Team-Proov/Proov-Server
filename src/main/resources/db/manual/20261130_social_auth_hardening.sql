@@ -2,18 +2,20 @@
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS social_credentials (
-    user_id varchar(13) PRIMARY KEY,
+    id varchar(13) PRIMARY KEY,
+    user_id varchar(13) NOT NULL,
     client_id varchar(255) NOT NULL,
     encrypted_refresh_token varchar(8192) NOT NULL,
     created_at timestamptz NOT NULL,
-    updated_at timestamptz NOT NULL
+    updated_at timestamptz NOT NULL,
+    CONSTRAINT uk_social_credential_client UNIQUE (user_id, client_id)
 );
 
 CREATE TABLE IF NOT EXISTS social_unlink_tasks (
     id varchar(13) PRIMARY KEY,
     provider varchar(10) NOT NULL,
     social_id varchar(255) NOT NULL,
-    client_id varchar(255),
+    client_id varchar(255) NOT NULL,
     encrypted_refresh_token varchar(8192),
     next_attempt_at timestamptz NOT NULL,
     attempts integer NOT NULL DEFAULT 0,
@@ -21,7 +23,7 @@ CREATE TABLE IF NOT EXISTS social_unlink_tasks (
     leased_until timestamptz,
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
-    CONSTRAINT uk_unlink_social_account UNIQUE (provider, social_id)
+    CONSTRAINT uk_unlink_social_account UNIQUE (provider, social_id, client_id)
 );
 CREATE INDEX IF NOT EXISTS idx_unlink_retry ON social_unlink_tasks (next_attempt_at);
 
@@ -51,6 +53,7 @@ COMMENT ON COLUMN user_withdrawals.detail IS '탈퇴 상세 사유';
 COMMENT ON COLUMN user_withdrawals.created_at IS '생성 일시';
 COMMENT ON COLUMN user_withdrawals.updated_at IS '수정 일시';
 COMMENT ON COLUMN social_credentials.user_id IS '회원 ID';
+COMMENT ON COLUMN social_credentials.id IS '소셜 자격증명 ID';
 COMMENT ON COLUMN social_credentials.client_id IS 'Apple 클라이언트 ID';
 COMMENT ON COLUMN social_credentials.encrypted_refresh_token IS '암호화한 Apple 재발급 토큰';
 COMMENT ON COLUMN social_credentials.created_at IS '생성 일시';
@@ -58,7 +61,7 @@ COMMENT ON COLUMN social_credentials.updated_at IS '수정 일시';
 COMMENT ON COLUMN social_unlink_tasks.id IS '연결 해제 작업 ID';
 COMMENT ON COLUMN social_unlink_tasks.provider IS '소셜 로그인 제공자';
 COMMENT ON COLUMN social_unlink_tasks.social_id IS '소셜 계정 ID';
-COMMENT ON COLUMN social_unlink_tasks.client_id IS 'Apple 클라이언트 ID';
+COMMENT ON COLUMN social_unlink_tasks.client_id IS 'Apple 클라이언트 ID. Kakao는 빈 값';
 COMMENT ON COLUMN social_unlink_tasks.encrypted_refresh_token IS '암호화한 Apple 재발급 토큰';
 COMMENT ON COLUMN social_unlink_tasks.next_attempt_at IS '다음 시도 일시';
 COMMENT ON COLUMN social_unlink_tasks.attempts IS '실패 횟수';

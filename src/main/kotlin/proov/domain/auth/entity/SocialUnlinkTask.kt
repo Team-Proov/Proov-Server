@@ -19,7 +19,7 @@ import java.time.Instant
 @Entity
 @Table(
     name = "social_unlink_tasks",
-    uniqueConstraints = [UniqueConstraint(name = "uk_unlink_social_account", columnNames = ["provider", "social_id"])],
+    uniqueConstraints = [UniqueConstraint(name = "uk_unlink_social_account", columnNames = ["provider", "social_id", "client_id"])],
     indexes = [Index(name = "idx_unlink_retry", columnList = "next_attempt_at")],
 )
 class SocialUnlinkTask protected constructor(
@@ -28,8 +28,8 @@ class SocialUnlinkTask protected constructor(
     val provider: SocialProvider,
     @Column(nullable = false, comment = "소셜 계정 ID")
     val socialId: String,
-    @Column(comment = "Apple 클라이언트 ID")
-    val clientId: String?,
+    @Column(nullable = false, comment = "Apple 클라이언트 ID. Kakao는 빈 값")
+    val clientId: String,
     @Column(length = 8192, comment = "암호화한 Apple 재발급 토큰")
     val encryptedRefreshToken: String?,
     nextAttemptAt: Instant,
@@ -87,7 +87,7 @@ class SocialUnlinkTask protected constructor(
             credential: AppleCredential?,
             now: Instant,
         ): SocialUnlinkTask {
-            return SocialUnlinkTask(provider, socialId, credential?.clientId, credential?.encryptedRefreshToken, now)
+            return SocialUnlinkTask(provider, socialId, credential?.clientId.orEmpty(), credential?.encryptedRefreshToken, now)
         }
     }
 }

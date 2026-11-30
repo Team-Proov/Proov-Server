@@ -85,12 +85,15 @@ class AuthFacade(
     ): WithdrawalResponse {
         // 삭제와 작업 저장을 먼저 커밋한다. 외부 장애 때문에 계정 삭제가 되돌아가지 않게 한다.
         val result = authService.withdraw(userId, reason, detail)
-        val taskId = result.unlinkTaskId
+        val taskIds = result.unlinkTaskIds
         val status = when {
             result.manualRevocationRequired -> "MANUAL_REQUIRED"
-            taskId == null -> "NOT_REQUIRED"
-            unlinkProcessor.process(taskId) -> "COMPLETED"
-            else -> "PENDING"
+            taskIds.isEmpty() -> "NOT_REQUIRED"
+            else -> {
+                // 응답 지연을 제한하려고 한 건만 즉시 시도하고 나머지는 저장된 작업으로 처리한다.
+                val firstCompleted = unlinkProcessor.process(taskIds.first())
+                if (taskIds.size == 1 && firstCompleted) "COMPLETED" else "PENDING"
+            }
         }
         return WithdrawalResponse.of(status)
     }

@@ -38,6 +38,8 @@ DB는 PostgreSQL을 사용합니다. 로컬은 DDL_AUTO=update, dev/prod는 변�
 
 Apple을 활성화하면 서명키와 암호화 키가, Kakao를 활성화하면 Admin Key가 필요합니다. 누락된 채 시작되지 않도록 설정을 검증합니다. Apple .p8은 저장소 밖의 서버 전용 파일이나 비밀 저장소로 관리하며 Git과 Docker 이미지에 넣지 않습니다.
 
+KAKAO_CLIENT_IDS에는 같은 Kakao 앱의 키만 넣고 그 앱의 Admin Key를 사용합니다. Apple은 iOS App ID와 웹 Services ID별 토큰을 따로 보관해 한쪽 로그인이 다른 쪽 자격증명을 덮어쓰지 않게 합니다.
+
 암호화 키는 JWT_SECRET과 분리합니다. 키만 바꾸면 이전 Apple 토큰을 복호화할 수 없으므로, 교체할 때는 기존 암호문을 새 키로 전환하는 절차가 필요합니다. 키와 원문 토큰은 노션이나 PR에 쓰지 않습니다.
 
 기본 프로필은 local이며 Spring은 저장소 루트의 .env를 읽습니다. dev/prod Compose는 .env.dev와 .env.prod를 env_file로 주입합니다. Compose 없이 실행하면 SPRING_PROFILES_ACTIVE와 환경변수를 직접 전달합니다.
@@ -49,6 +51,8 @@ Refresh Token은 사용할 때마다 교체합니다. 동시 요청은 앱에서
 로그아웃은 현재 세션만, 탈퇴는 모든 세션을 차단합니다. 탈퇴 시 우리 DB의 회원을 soft delete하고 소셜 ID와 닉네임을 해제합니다.
 
 Apple과 Kakao 연결 해제는 DB 트랜잭션 밖에서 호출합니다. 삭제와 재시도 작업을 같은 트랜잭션으로 저장하므로 외부 장애가 계정 삭제를 되돌리지는 않습니다.
+
+탈퇴 응답을 오래 지연시키지 않도록 한 건만 즉시 호출합니다. 남은 Apple Client ID의 작업은 스케줄러가 이어서 처리합니다.
 
 | revocationStatus | 의미 |
 | --- | --- |

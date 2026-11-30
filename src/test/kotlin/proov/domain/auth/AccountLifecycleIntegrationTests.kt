@@ -36,6 +36,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import proov.domain.auth.service.SocialAccountLockService
+import proov.domain.auth.service.AuthService
+import proov.domain.auth.dto.SignupIdentity
+import org.mockito.Mockito.verify
 import java.util.concurrent.CountDownLatch
 import proov.domain.auth.token.OpaqueTokens
 import proov.domain.user.enums.SocialProvider
@@ -66,6 +69,7 @@ class AccountLifecycleIntegrationTests(
     @Autowired private val unlinkService: SocialUnlinkService,
     @Autowired private val accountLockService: SocialAccountLockService,
     @Autowired private val transactionManager: PlatformTransactionManager,
+    @Autowired private val authService: AuthService,
 ) {
     @MockitoBean
     private lateinit var socialTokenVerifier: SocialTokenVerifier
@@ -422,6 +426,27 @@ class AccountLifecycleIntegrationTests(
             releaseFirst.countDown()
             executor.shutdownNow()
         }
+    }
+
+    @Test
+    fun appleCredentialsAreKeptPerClientAndAllAreRevokedOnWithdrawal() {
+        val initial = signupAccount("multi-apple", "여러 기기 수달")
+        jdbcTemplate.update("update users set social_provider = 'APPLE' where social_id = 'multi-apple'")
+        val nativeCredential = AppleCredential("native-app", tokenCipher.encrypt("native-refresh", "APPLE:native-app:multi-apple"))
+        val webCredential = AppleCredential("web-service", tokenCipher.encrypt("web-refresh", "APPLE:web-service:multi-apple"))
+        val replacedNative = AppleCredential("native-app", tokenCipher.encrypt("new-native-refresh", "APPLE:native-app:multi-apple"))
+        authService.login(SignupIdentity(SocialProvider.APPLE, "multi-apple", nativeCredential))
+        authService.login(SignupIdentity(SocialProvider.APPLE, "multi-apple", webCredential))
+        authService.login(SignupIdentity(SocialProvider.APPLE, "multi-apple", replacedNative))
+        assertThat(jdbcTemplate.queryForObject("select count(*) from social_credentials", Int::class.java)).isEqualTo(2)
+        val response = withdraw(initial.accessToken, "NOT_USING", null, true)
+        assertThat(response.first).isEqualTo(200)
+        assertThat(response.second.path("data").path("revocationStatus").asString()).isEqualTo("PENDING")
+        unlinkProcessor.retryPending()
+        verify(appleClient).revoke("multi-apple", replacedNative)
+        verify(appleClient).revoke("multi-apple", webCredential)
+        assertThat(jdbcTemplate.queryForObject("select count(*) from social_unlink_tasks", Int::class.java)).isZero()
+        assertThat(jdbcTemplate.queryForObject("select count(*) from social_credentials", Int::class.java)).isZero()
     }
 
     private fun login(
