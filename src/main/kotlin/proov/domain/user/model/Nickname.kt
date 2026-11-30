@@ -15,7 +15,7 @@ class Nickname private constructor(
         private val whitespace = Regex("[\\p{Z}\\s]+")
         private val grapheme = Pattern.compile("\\X")
         private val invisibleComparisonCharacters = Regex("[\\p{Cf}\\uFE00-\\uFE0F]")
-        private val forbiddenCharacters = Regex("[\\p{Cc}\\p{Cs}\\p{Co}\\u202A-\\u202E\\u2066-\\u2069\\u200B\\uFEFF]")
+        private val forbiddenCharacters = Regex("[\\p{Cc}\\p{Cs}\\p{Co}\\u202A-\\u202E\\u2066-\\u2069\\u200B\\uFEFF\\u115F\\u1160\\u3164\\uFFA0\\u2800]")
         private val blockedWords = setOf("proov", "admin", "administrator", "운영자", "관리자", "시발", "씨발", "병신", "개새끼", "지랄", "좆")
 
         fun of(
@@ -37,6 +37,12 @@ class Nickname private constructor(
             val comparisonKey = Normalizer.normalize(normalizedNickname, Normalizer.Form.NFKC)
                 .lowercase(Locale.ROOT).replace(invisibleComparisonCharacters, "")
             val compactNickname = comparisonKey.replace(" ", "")
+            // ZWJ와 변형 선택자는 이모지 안에서 허용하지만 그 문자만으로 빈 이름을 만들 수는 없다.
+            if (compactNickname.isBlank() || compactNickname.codePoints().allMatch { codePoint ->
+                Character.getType(codePoint) in setOf(Character.NON_SPACING_MARK.toInt(), Character.ENCLOSING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt())
+            }) {
+                throw CustomException(ErrorCode.NICKNAME_INVALID_CHAR)
+            }
             if (blockedWords.any(compactNickname::contains)) throw CustomException(ErrorCode.NICKNAME_BLOCKED)
             return Nickname(normalizedNickname, comparisonKey)
         }

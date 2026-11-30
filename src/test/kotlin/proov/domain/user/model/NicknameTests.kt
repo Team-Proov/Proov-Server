@@ -36,4 +36,9 @@ class NicknameTests : StringSpec({
     "방향 제어 문자와 보이지 않는 문자를 거절한다" {
         shouldThrow<CustomException> { Nickname.of("수달\u200B") }.errorCode shouldBe ErrorCode.NICKNAME_INVALID_CHAR
     }
+    "보이지 않는 문자나 결합 문자만으로 닉네임을 만들 수 없다" {
+        for (nickname in listOf("\u200D", "\uFE0F", "\u00AD", "\u0301", "\u200D \uFE0F", "\u3164", "\u2800")) {
+            shouldThrow<CustomException> { Nickname.of(nickname) }.errorCode shouldBe ErrorCode.NICKNAME_INVALID_CHAR
+        }
+    }
 })
