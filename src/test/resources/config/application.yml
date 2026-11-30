@@ -4,5 +4,9 @@ spring:
       ddl-auto: create-drop
 
 proov:
+  auth:
+    unlink-retry-delay: 1h
+  oauth:
+    token-encryption-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
   jwt:
     secret: test-secret-key-for-proov-server-tests-only

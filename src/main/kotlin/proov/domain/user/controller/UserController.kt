@@ -16,11 +16,11 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.facade.AuthFacade
-import proov.domain.auth.service.AuthService
 import proov.domain.user.dto.request.SignupRequest
 import proov.domain.user.dto.request.WithdrawalRequest
 import proov.domain.user.dto.response.MeResponse
 import proov.domain.user.dto.response.NicknameAvailabilityResponse
+import proov.domain.user.dto.response.WithdrawalResponse
 import proov.domain.user.model.Nickname
 import proov.domain.user.service.UserService
 import proov.global.common.response.ApiResponse
@@ -32,7 +32,6 @@ import proov.global.auth.jwt.components.requireUserId
 @RequestMapping("/api/v1")
 class UserController(
     private val authFacade: AuthFacade,
-    private val authService: AuthService,
     private val userService: UserService,
 ) {
     @Operation(
@@ -72,16 +71,16 @@ class UserController(
 
     @Operation(
         summary = "회원탈퇴",
-        description = "탈퇴 사유와 확인이 필수입니다. 회원은 soft delete하고 소셜 식별 정보·닉네임을 해제하며 모든 로그인 세션을 차단합니다.",
+        description = "계정과 세션을 삭제한 뒤 제공자 연결을 해제합니다. PENDING이면 재시도하며, 이전 Apple 토큰이 없으면 MANUAL_REQUIRED와 안내 URL을 반환합니다.",
     )
     @PostMapping("/users/me/withdrawal")
     fun withdraw(
         @AuthenticationPrincipal jwt: Jwt,
         @Valid @RequestBody request: WithdrawalRequest,
-    ): ResponseEntity<ApiResponse<Unit>> {
+    ): ResponseEntity<ApiResponse<WithdrawalResponse>> {
         val reason = request.validatedReason()
         val detail = request.validatedDetail(reason)
-        authService.withdraw(jwt.requireUserId(), reason, detail)
-        return ApiResponse.ok()
+        val response = authFacade.withdraw(jwt.requireUserId(), reason, detail)
+        return ApiResponse.ok(response)
     }
 }

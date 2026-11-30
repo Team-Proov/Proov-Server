@@ -2,16 +2,62 @@
 
 ## 로컬 실행
 
-1. `.env.sample`을 `.env`로 복사하고 DB 설정, `JWT_SECRET`, 제공자별 `*_CLIENT_IDS`를 채웁니다.
-2. `JWT_SECRET`은 `openssl rand -base64 48`처럼 난수 생성기로 만듭니다. Client ID는 여러 개일 때 쉼표로 구분합니다.
-3. 로컬 DB와 서버를 실행합니다.
+1. .env.sample을 .env로 복사하고 DB 설정과 JWT_SECRET을 채웁니다.
+2. 사용할 제공자의 Client ID와 아래 서버 키를 설정합니다. Client ID 여러 개는 쉼표로 구분합니다.
+3. Docker를 실행한 뒤 서버를 시작합니다.
 
    ```bash
    docker compose --env-file .env -f docker/compose.local.yaml up -d
    ./gradlew bootRun
    ```
 
-소셜 제공자가 발급한 ID 토큰으로 `POST /api/v1/auth/login`을 호출합니다. 카카오는 개발자 콘솔에서 OpenID Connect를 활성화해야 합니다.
+DB는 PostgreSQL을 사용합니다. 로컬은 DDL_AUTO=update, dev/prod는 변경 SQL 적용 후 validate를 사용합니다.
+
+## 소셜 로그인
+
+1. POST /api/v1/auth/challenges에 provider를 보냅니다.
+2. 응답의 nonce를 SDK 로그인 요청에 그대로 전달합니다. SDK가 자동으로 해시한다면 nonce가 이중 해시되지 않도록 설정합니다.
+3. POST /api/v1/auth/login에 provider, idToken, loginToken을 보냅니다. Apple은 authorizationCode도 필수입니다.
+4. SIGNED_IN이면 우리 토큰으로 API를 호출합니다. SIGNUP_REQUIRED이면 signupToken과 nickname으로 POST /api/v1/users를 호출합니다.
+
+로그인 시도는 기본 5분이며 서명 검증 후 한 번만 소비합니다. 가입 대기는 10분입니다. 카카오는 개발자 콘솔에서 OpenID Connect를 켜야 합니다. Google의 serverClientId를 사용한다면 Web Client ID를, Kakao SDK라면 초기화에 사용한 앱 키를 서버 audience 목록에 넣습니다.
+
+## 환경변수와 키
+
+실제 비밀값은 .env 또는 배포 환경의 비밀 저장소에만 넣습니다. application.yml에는 환경변수 참조만 둡니다.
+
+| 항목 | 용도 |
+| --- | --- |
+| JWT_SECRET | 우리 Access JWT 서명키. openssl rand -base64 48 등으로 생성 |
+| *_CLIENT_IDS | 제공자 ID 토큰의 audience 검증. Client ID는 비밀키가 아님 |
+| APPLE_TEAM_ID / APPLE_KEY_ID / APPLE_PRIVATE_KEY_PATH | Apple 코드 교환과 토큰 폐기에 사용하는 ES256 client_secret 서명 |
+| APPLE_REDIRECT_URI | 웹 코드 교환 시 등록한 반환 주소. 네이티브 로그인은 비워 둠 |
+| OAUTH_TOKEN_ENCRYPTION_KEY | Apple Refresh Token 저장용 AES-256 키. openssl rand -base64 32 등으로 생성 |
+| KAKAO_ADMIN_KEY | 서버의 Kakao 사용자 연결 해제 |
+| GOOGLE_CLIENT_SECRET / KAKAO_CLIENT_SECRET | 현재 미사용. Google/Kakao 인가 코드를 서버에서 교환할 때 필요한 보관 항목 |
+
+Apple을 활성화하면 서명키와 암호화 키가, Kakao를 활성화하면 Admin Key가 필요합니다. 누락된 채 시작되지 않도록 설정을 검증합니다. Apple .p8은 저장소 밖의 서버 전용 파일이나 비밀 저장소로 관리하며 Git과 Docker 이미지에 넣지 않습니다.
+
+암호화 키는 JWT_SECRET과 분리합니다. 키만 바꾸면 이전 Apple 토큰을 복호화할 수 없으므로, 교체할 때는 기존 암호문을 새 키로 전환하는 절차가 필요합니다. 키와 원문 토큰은 노션이나 PR에 쓰지 않습니다.
+
+기본 프로필은 local이며 Spring은 저장소 루트의 .env를 읽습니다. dev/prod Compose는 .env.dev와 .env.prod를 env_file로 주입합니다. Compose 없이 실행하면 SPRING_PROFILES_ACTIVE와 환경변수를 직접 전달합니다.
+
+## 토큰 갱신과 탈퇴
+
+Refresh Token은 사용할 때마다 교체합니다. 동시 요청은 앱에서 하나로 합쳐야 하며, 회전 직후 10초 안의 중복은 409 REFRESH_TOKEN_RACE입니다. 이후 이전 토큰 재사용은 해당 로그인 세션을 폐기합니다.
+
+로그아웃은 현재 세션만, 탈퇴는 모든 세션을 차단합니다. 탈퇴 시 우리 DB의 회원을 soft delete하고 소셜 ID와 닉네임을 해제합니다.
+
+Apple과 Kakao 연결 해제는 DB 트랜잭션 밖에서 호출합니다. 삭제와 재시도 작업을 같은 트랜잭션으로 저장하므로 외부 장애가 계정 삭제를 되돌리지는 않습니다.
+
+| revocationStatus | 의미 |
+| --- | --- |
+| COMPLETED | 외부 연결 해제 완료 |
+| PENDING | 계정 삭제 완료. 외부 연결 해제는 재시도 중 |
+| MANUAL_REQUIRED | 계정 삭제 완료. 이전 Apple 토큰이 없어 응답 URL로 수동 해제 안내 필요 |
+| NOT_REQUIRED | 현재 Google ID 토큰 전용 흐름으로 별도 연결 해제 작업 없음 |
+
+PENDING 동안 같은 소셜 계정의 로그인과 가입은 409 WITHDRAWAL_PENDING입니다. 완료 전 재가입을 허용하면 재시도 작업이 새 계정의 연결까지 끊을 수 있기 때문입니다. 작업이 끝나면 외부 자격증명과 작업 행을 지웁니다.
 
 ## 테스트
 
@@ -19,21 +65,13 @@
 ./gradlew build
 ```
 
-통합 테스트는 Testcontainers PostgreSQL·Redis를 사용하므로 Docker가 실행 중이어야 합니다.
+Docker가 필요합니다. PostgreSQL 17과 Redis 7.4는 실제 컨테이너로, 제공자 응답은 목업으로 검증합니다. 로컬 HTTP 테스트는 실제 Tomcat과 ID 토큰 서명 검증을 거칩니다. 제공자 실계정 로그인과 모바일 SDK 연동 검증은 별도입니다.
 
 ## 기존 DB 전환
 
-PR #4의 기존 DB가 있다면 배포 전 백업 후 `src/main/resources/db/manual/20261129_account_lifecycle.sql`을 적용합니다. 이 SQL은 자동 실행되지 않습니다. 기존 회원을 삭제하지 않고 닉네임을 채우며 ID를 `varchar(13)`으로 유지합니다. 새 로컬 DB는 `DDL_AUTO=update`, 운영은 변경 SQL 적용 후 `DDL_AUTO=validate`를 사용합니다.
+배포 전 백업 후 아래 SQL을 순서대로 적용합니다. 자동 실행되지 않습니다.
 
-Redis는 가입 대기 신원만 기본 10분 동안 저장합니다. 원문 가입/Refresh Token은 저장하지 않습니다. 로컬 Redis는 외부에 노출하지 않고 영속화를 사용하지 않습니다. 개발·운영 Redis 주소와 인증은 환경변수로 별도 주입합니다.
+1. src/main/resources/db/manual/20261129_account_lifecycle.sql
+2. src/main/resources/db/manual/20261130_social_auth_hardening.sql
 
-## 인증 흐름
-
-- 신규 소셜 로그인: `200 / SIGNUP_REQUIRED`와 가입 토큰 → `POST /api/v1/users`에 닉네임과 제출
-- 기존 소셜 로그인: `200 / SIGNED_IN`과 Access·Refresh Token
-- Refresh Token 회전: `POST /api/v1/auth/refresh`; 앱은 동시 요청을 하나로 합치고 새 토큰으로 함께 교체
-- 중복 회전의 10초 유예는 새 토큰 재반환이 아닌 `409 REFRESH_TOKEN_RACE`; 이후 이전 토큰 재사용은 해당 세션 폐기
-- 로그아웃은 현재 세션, 탈퇴는 모든 세션을 폐기하며 이미 발급된 Access Token도 차단
-- 탈퇴는 soft delete하면서 소셜 식별 정보·닉네임을 해제하므로 같은 소셜 계정 재가입은 새 회원 ID를 받음
-
-로그인 응답은 PR #4의 단일 Access Token에서 상태별 응답으로 변경됩니다. 기존 토큰에는 세션 식별자가 없어 재로그인이 필요합니다. 회원 사진 업로드, 모임·공약 정리, 제공자 자체 권한 취소 API는 별도 범위입니다.
+기존 회원은 보존하며 ID는 TSID varchar(13)입니다. 이전 클라이언트는 loginToken과 Apple authorizationCode가 추가된 로그인 계약에 맞춰야 합니다. 사진 업로드와 아직 없는 모임 데이터 정리는 이 PR 범위가 아닙니다.

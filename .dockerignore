@@ -6,4 +6,5 @@
 build
 .env
 .env.*
+*.p8
 *.md

@@ -30,9 +30,9 @@ enum class OidcProvider(
         properties: OAuthProperties,
     ): List<String> {
         return when (this) {
-            APPLE -> properties.apple
-            KAKAO -> properties.kakao
-            GOOGLE -> properties.google
-        }.clientIds.filter { it.isNotBlank() }
+            APPLE -> properties.apple.clientIds
+            KAKAO -> properties.kakao.clientIds
+            GOOGLE -> properties.google.clientIds
+        }.filter { it.isNotBlank() }
     }
 }

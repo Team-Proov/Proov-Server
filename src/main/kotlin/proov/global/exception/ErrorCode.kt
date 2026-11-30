@@ -20,6 +20,7 @@ enum class ErrorCode(
     EXPIRED_TOKEN(HttpStatus.UNAUTHORIZED, "토큰이 만료되었습니다."),
     INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 토큰입니다."),
     INVALID_ID_TOKEN(HttpStatus.UNAUTHORIZED, "소셜 로그인 정보가 올바르지 않습니다."),
+    LOGIN_CHALLENGE_INVALID(HttpStatus.UNAUTHORIZED, "로그인 시간이 지났어요. 다시 로그인해 주세요"),
     SIGNUP_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "가입 시간이 지났어요. 다시 로그인해 주세요"),
     REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "로그인이 만료됐어요. 다시 로그인해 주세요"),
     REFRESH_TOKEN_REUSED(HttpStatus.UNAUTHORIZED, "보안을 위해 로그아웃됐어요. 다시 로그인해 주세요"),
@@ -41,6 +42,7 @@ enum class ErrorCode(
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임이에요"),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입된 계정이에요. 로그인해 주세요"),
+    WITHDRAWAL_PENDING(HttpStatus.CONFLICT, "이전 계정의 연결을 해제하고 있어요. 잠시 후 다시 로그인해 주세요"),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신됐어요. 최신 토큰으로 다시 시도해 주세요"),
 
     // 413 Payload Too Large

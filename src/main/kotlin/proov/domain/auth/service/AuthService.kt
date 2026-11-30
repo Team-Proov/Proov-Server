@@ -5,6 +5,12 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.auth.dto.RefreshResult
 import proov.domain.auth.dto.SignupIdentity
+import proov.domain.auth.dto.WithdrawalResult
+import proov.domain.auth.entity.SocialCredential
+import proov.domain.auth.entity.SocialUnlinkTask
+import proov.domain.auth.repository.SocialCredentialRepository
+import proov.domain.auth.repository.SocialUnlinkTaskRepository
+import proov.domain.user.enums.SocialProvider
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.entity.RefreshToken
 import proov.domain.auth.repository.RefreshTokenRepository
@@ -28,13 +34,19 @@ class AuthService(
     private val userService: UserService,
     private val properties: AuthProperties,
     private val clock: Clock,
+    private val socialCredentialRepository: SocialCredentialRepository,
+    private val unlinkTaskRepository: SocialUnlinkTaskRepository,
+    private val accountLockService: SocialAccountLockService,
 ) {
     @Transactional
     fun login(
         identity: SignupIdentity,
     ): TokenResponse? {
-        // 탈퇴와 발급이 엇갈리지 않도록 모든 계정 변경은 회원 잠금을 먼저 잡는다.
+        accountLockService.lock(identity.provider, identity.socialId)
+        assertNoPendingWithdrawal(identity)
+        // 소셜 계정 잠금 다음에 회원 행을 잠가 탈퇴와 발급 순서를 일치시킨다.
         val user = userRepository.findBySocialAccountForUpdate(identity.provider, identity.socialId) ?: return null
+        saveCredential(user.id, identity)
         return issueTokens(user.id, TSID.Factory.getTsid().toString())
     }
 
@@ -44,8 +56,11 @@ class AuthService(
         nickname: Nickname,
         signupTokenHash: String,
     ): TokenResponse {
+        accountLockService.lock(identity.provider, identity.socialId)
+        assertNoPendingWithdrawal(identity)
         // 회원 생성과 첫 세션을 함께 커밋해 반쪽 가입을 막는다.
         val registeredUser = userService.register(identity.provider, identity.socialId, nickname, signupTokenHash)
+        saveCredential(registeredUser.id, identity)
         return issueTokens(registeredUser.id, TSID.Factory.getTsid().toString())
     }
 
@@ -87,11 +102,35 @@ class AuthService(
         userId: String,
         reason: WithdrawalReason,
         detail: String?,
-    ) {
+    ): WithdrawalResult {
+        accountLockService.lockByUserId(userId)
         val user = userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
+        val credential = socialCredentialRepository.findById(userId).orElse(null)
+        val requiresUnlink = user.socialProvider == SocialProvider.KAKAO || credential != null
+        val unlinkTask = if (requiresUnlink) {
+            unlinkTaskRepository.save(SocialUnlinkTask.create(user.socialProvider, requireNotNull(user.socialId), credential?.toAppleCredential(), clock.instant()))
+        } else null
+        if (credential != null) socialCredentialRepository.delete(credential)
         // 탈퇴와 모든 세션 폐기를 원자적으로 반영해 이전 토큰의 접근을 막는다.
         refreshTokenRepository.revokeAllByUserId(userId, clock.instant())
         userService.withdraw(user, reason, detail)
+        return WithdrawalResult(unlinkTask?.id, user.socialProvider == SocialProvider.APPLE && credential == null)
+    }
+
+    private fun assertNoPendingWithdrawal(
+        identity: SignupIdentity,
+    ) {
+        // 외부 해제가 새로 가입한 계정의 연결까지 끊지 않도록 완료 전 재가입을 막는다.
+        if (unlinkTaskRepository.existsByProviderAndSocialId(identity.provider, identity.socialId)) {
+            throw CustomException(ErrorCode.WITHDRAWAL_PENDING)
+        }
+    }
+
+    private fun saveCredential(
+        userId: String,
+        identity: SignupIdentity,
+    ) {
+        identity.appleCredential?.let { socialCredentialRepository.save(SocialCredential.create(userId, it)) }
     }
 
     private fun issueTokens(
