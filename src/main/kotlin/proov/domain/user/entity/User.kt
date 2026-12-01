@@ -33,7 +33,7 @@ class User protected constructor(
 
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "회원 ID")
+    @Column(length = 13, columnDefinition = "varchar(13)", comment = "회원 IDX")
     // 저장 시 TSID가 할당되며, 외부의 임의 변경으로 회원 참조가 깨지는 것을 막는다.
     lateinit var id: String
         protected set
@@ -59,6 +59,15 @@ class User protected constructor(
     @Column(length = 64, updatable = false, comment = "사용한 가입 토큰 해시")
     var signupTokenHash: String? = signupTokenHash
         protected set
+
+    // 온보딩을 마친 뒤 모임을 나가더라도 처음 단계로 돌아가지 않도록 완료 상태를 남긴다.
+    @Column(nullable = false, options = "DEFAULT false", comment = "온보딩 완료 여부")
+    var onboardingCompleted: Boolean = false
+        protected set
+
+    fun completeOnboarding() {
+        onboardingCompleted = true
+    }
 
     companion object {
         fun create(
