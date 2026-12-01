@@ -69,7 +69,7 @@ class SecurityConfig(
     companion object {
         private const val NICKNAME_AVAILABILITY_PATH = "/api/v1/nicknames/availability"
         // 공개 인증 흐름이 이전 Access Token의 만료 때문에 막히지 않게 경로를 함께 관리한다.
-        private val PUBLIC_POST_PATHS = arrayOf("/api/v1/auth/challenges", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/users")
+        private val PUBLIC_POST_PATHS = arrayOf("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/users")
         private val PERMIT_ALL = arrayOf(
             // Swagger UI
             "/swagger-ui.html",

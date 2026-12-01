@@ -92,7 +92,9 @@ class AuthIntegrationTests(
         mockMvc.perform(get("/v3/api-docs"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.provider.enum", containsInAnyOrder("APPLE", "KAKAO", "GOOGLE")))
-            .andExpect(jsonPath("$.components.schemas.LoginRequest.required", containsInAnyOrder("provider", "idToken", "loginToken")))
+            .andExpect(jsonPath("$.components.schemas.LoginRequest.required", containsInAnyOrder("provider", "idToken")))
+            .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.loginToken").doesNotExist())
+            .andExpect(jsonPath("$.paths['/api/v1/auth/challenges']").doesNotExist())
     }
 
     @Test
@@ -170,22 +172,17 @@ class AuthIntegrationTests(
     }
 
     private fun login(provider: String, idToken: String): org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder {
-        val challengeBody = mockMvc.perform(post("/api/v1/auth/challenges")
-            .contentType(MediaType.APPLICATION_JSON).content("""{"provider":"KAKAO"}"""))
-            .andReturn().response.contentAsString
-        val loginToken = jsonMapper.readTree(challengeBody).path("data").path("loginToken").asString()
-        val nonce = jsonMapper.readTree(challengeBody).path("data").path("nonce").asString()
         if (idToken == FORGED_ID_TOKEN) {
-            given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken, nonce))
+            given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken))
                 .willThrow(CustomException(ErrorCode.INVALID_ID_TOKEN))
         } else {
             val socialId = if (idToken == REGISTERED_ID_TOKEN) SOCIAL_ID else "unknown"
-            given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken, nonce))
+            given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken))
                 .willReturn(VerifiedSocialIdentity(SocialProvider.KAKAO, socialId, "test-kakao"))
         }
         return post("/api/v1/auth/login")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("""{"provider":"$provider","idToken":"$idToken","loginToken":"$loginToken"}""")
+            .content("""{"provider":"$provider","idToken":"$idToken"}""")
     }
 
     private fun loginAndGetAccessToken(): String {

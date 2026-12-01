@@ -34,7 +34,6 @@ class SocialTokenVerifier(
     fun verify(
         provider: SocialProvider,
         idToken: String,
-        expectedNonce: String,
     ): VerifiedSocialIdentity {
         // 토큰 오류와 제공자 장애를 구분해 앱이 재로그인·재시도를 결정하게 한다.
         val jwt = try {
@@ -47,7 +46,7 @@ class SocialTokenVerifier(
         // 이메일 대신 제공자가 보장하는 계정 식별자로 회원을 찾는다.
         val socialId = jwt.subject?.takeIf { it.isNotBlank() }
             ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN, "${provider.name} sub 없음")
-        if (jwt.claims["nonce"] != expectedNonce) throw CustomException(ErrorCode.INVALID_ID_TOKEN)
+        // TODO(auth-nonce): Redis 장애에 로그인 가용성을 묶지 않는 요청 바인딩과 재전송 방어를 추가한다.
         val clientId = jwt.audience.orEmpty().singleOrNull()?.takeIf { it in allowedClientIds.getValue(provider) }
             ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN)
         return VerifiedSocialIdentity(provider, socialId, clientId)

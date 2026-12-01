@@ -286,26 +286,6 @@ class AccountLifecycleIntegrationTests(
     }
 
     @Test
-    fun loginChallengeIsConsumedExactlyOnceEvenForSimultaneousRequests() {
-        val challenge = postJson("/api/v1/auth/challenges", mapOf("provider" to "KAKAO")).second.path("data")
-        val nonce = challenge.path("nonce").asString()
-        given(socialTokenVerifier.verify(SocialProvider.KAKAO, "challenge-race", nonce))
-            .willReturn(VerifiedSocialIdentity(SocialProvider.KAKAO, "challenge-race", "test-kakao"))
-        val body = mapOf("provider" to "KAKAO", "idToken" to "challenge-race", "loginToken" to challenge.path("loginToken").asString())
-        assertThat(parallel({ postJson("/api/v1/auth/login", body).first }, { postJson("/api/v1/auth/login", body).first }))
-            .containsExactlyInAnyOrder(200, 401)
-    }
-
-    @Test
-    fun expiredOrWrongProviderChallengeIsRejected() {
-        val challenge = postJson("/api/v1/auth/challenges", mapOf("provider" to "KAKAO")).second.path("data")
-        val loginToken = challenge.path("loginToken").asString()
-        assertThat(postJson("/api/v1/auth/login", mapOf("provider" to "GOOGLE", "idToken" to "token", "loginToken" to loginToken)).first).isEqualTo(401)
-        redisTemplate.expire("auth:challenge:" + OpaqueTokens.hash(loginToken), Duration.ZERO)
-        assertThat(postJson("/api/v1/auth/login", mapOf("provider" to "KAKAO", "idToken" to "token", "loginToken" to loginToken)).first).isEqualTo(401)
-    }
-
-    @Test
     fun providerFailureDoesNotRollbackWithdrawalAndBlocksRejoinUntilRetrySucceeds() {
         val tokens = signupAccount("provider-outage", "수달")
         doThrow(IllegalStateException("provider down")).`when`(kakaoClient).unlink("provider-outage")
@@ -315,10 +295,9 @@ class AccountLifecycleIntegrationTests(
         assertThat(me(tokens.accessToken).path("status").asInt()).isEqualTo(401)
         assertThat(jdbcTemplate.queryForObject("select count(*) from social_unlink_tasks", Int::class.java)).isEqualTo(1)
 
-        val challenge = postJson("/api/v1/auth/challenges", mapOf("provider" to "KAKAO")).second.path("data")
-        given(socialTokenVerifier.verify(SocialProvider.KAKAO, "provider-outage", challenge.path("nonce").asString()))
+        given(socialTokenVerifier.verify(SocialProvider.KAKAO, "provider-outage"))
             .willReturn(VerifiedSocialIdentity(SocialProvider.KAKAO, "provider-outage", "test-kakao"))
-        val blocked = postJson("/api/v1/auth/login", mapOf("provider" to "KAKAO", "idToken" to "provider-outage", "loginToken" to challenge.path("loginToken").asString()))
+        val blocked = postJson("/api/v1/auth/login", mapOf("provider" to "KAKAO", "idToken" to "provider-outage"))
         assertThat(blocked.first).isEqualTo(409)
         assertThat(blocked.second.path("code").asString()).isEqualTo("WITHDRAWAL_PENDING")
 
@@ -359,13 +338,11 @@ class AccountLifecycleIntegrationTests(
 
     @Test
     fun appleCredentialIsEncryptedInRedisAndDatabaseAndQueuedOnWithdrawalFailure() {
-        val challenge = postJson("/api/v1/auth/challenges", mapOf("provider" to "APPLE")).second.path("data")
-        val nonce = challenge.path("nonce").asString()
         val verified = VerifiedSocialIdentity(SocialProvider.APPLE, "apple-account", "apple-app")
         val encrypted = tokenCipher.encrypt("apple-secret-refresh", "APPLE:apple-app:apple-account")
-        given(socialTokenVerifier.verify(SocialProvider.APPLE, "apple-id-token", nonce)).willReturn(verified)
-        given(appleClient.exchange("apple-code", verified, nonce)).willReturn(AppleCredential("apple-app", encrypted))
-        val loggedIn = postJson("/api/v1/auth/login", mapOf("provider" to "APPLE", "idToken" to "apple-id-token", "authorizationCode" to "apple-code", "loginToken" to challenge.path("loginToken").asString()))
+        given(socialTokenVerifier.verify(SocialProvider.APPLE, "apple-id-token")).willReturn(verified)
+        given(appleClient.exchange("apple-code", verified)).willReturn(AppleCredential("apple-app", encrypted))
+        val loggedIn = postJson("/api/v1/auth/login", mapOf("provider" to "APPLE", "idToken" to "apple-id-token", "authorizationCode" to "apple-code"))
         assertThat(loggedIn.first).isEqualTo(200)
         val signupToken = loggedIn.second.path("data").path("signupToken").asString()
         val redisValue = redisTemplate.opsForValue().get("auth:signup:" + OpaqueTokens.hash(signupToken))
@@ -452,10 +429,9 @@ class AccountLifecycleIntegrationTests(
     private fun login(
         identity: String,
     ): JsonNode {
-        val challenge = postJson("/api/v1/auth/challenges", mapOf("provider" to "KAKAO")).second.path("data")
-        given(socialTokenVerifier.verify(SocialProvider.KAKAO, identity, challenge.path("nonce").asString()))
+        given(socialTokenVerifier.verify(SocialProvider.KAKAO, identity))
             .willReturn(VerifiedSocialIdentity(SocialProvider.KAKAO, identity, "test-kakao"))
-        val response = postJson("/api/v1/auth/login", mapOf("provider" to "KAKAO", "idToken" to identity, "loginToken" to challenge.path("loginToken").asString()))
+        val response = postJson("/api/v1/auth/login", mapOf("provider" to "KAKAO", "idToken" to identity))
         assertThat(response.first).isEqualTo(200)
         return response.second
     }

@@ -43,7 +43,7 @@ class AppleOAuthClientTests : StringSpec({
             val server = MockRestServiceServer.bindTo(restTemplate).build()
             val verifier = mockk<SocialTokenVerifier>()
             val identity = VerifiedSocialIdentity(SocialProvider.APPLE, "apple-user", "apple-client")
-            every { verifier.verify(SocialProvider.APPLE, "returned-id-token", "nonce") } returns identity
+            every { verifier.verify(SocialProvider.APPLE, "returned-id-token") } returns identity
             val cipher = SocialTokenCipher(properties)
             val client = AppleOAuthClient(properties, restTemplate, verifier, cipher, Clock.fixed(Instant.parse("2026-11-30T12:00:00Z"), ZoneOffset.UTC))
 
@@ -65,7 +65,7 @@ class AppleOAuthClientTests : StringSpec({
                 form["token"] shouldBe "provider-refresh"
                 form["token_type_hint"] shouldBe "refresh_token"
             }.andRespond(withSuccess())
-            val credential = client.exchange("single-use-code", identity, "nonce")
+            val credential = client.exchange("single-use-code", identity)
             credential.encryptedRefreshToken.contains("provider-refresh") shouldBe false
             cipher.decrypt(credential.encryptedRefreshToken, "APPLE:apple-client:apple-user") shouldBe "provider-refresh"
             client.revoke("apple-user", credential)
@@ -88,11 +88,11 @@ class AppleOAuthClientTests : StringSpec({
             server.expect(requestTo(AppleOAuthClient.TOKEN_ENDPOINT))
                 .andRespond(withSuccess("""{"id_token":"other-id","refresh_token":"secret"}""", MediaType.APPLICATION_JSON))
             val verifier = mockk<SocialTokenVerifier>()
-            every { verifier.verify(SocialProvider.APPLE, "other-id", "nonce") } returns
+            every { verifier.verify(SocialProvider.APPLE, "other-id") } returns
                 VerifiedSocialIdentity(SocialProvider.APPLE, "another-user", "apple-client")
             val client = AppleOAuthClient(properties, restTemplate, verifier, SocialTokenCipher(properties), Clock.systemUTC())
             shouldThrow<CustomException> {
-                client.exchange("code", VerifiedSocialIdentity(SocialProvider.APPLE, "user", "apple-client"), "nonce")
+                client.exchange("code", VerifiedSocialIdentity(SocialProvider.APPLE, "user", "apple-client"))
             }.errorCode shouldBe ErrorCode.INVALID_ID_TOKEN
         } finally {
             Files.deleteIfExists(keyFile)

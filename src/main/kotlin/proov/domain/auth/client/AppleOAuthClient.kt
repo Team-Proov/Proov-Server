@@ -49,7 +49,6 @@ class AppleOAuthClient(
     fun exchange(
         authorizationCode: String,
         identity: VerifiedSocialIdentity,
-        nonce: String,
     ): AppleCredential {
         val form = form(identity.clientId)
         form.add("grant_type", "authorization_code")
@@ -66,7 +65,7 @@ class AppleOAuthClient(
         } catch (exception: RestClientException) {
             throw CustomException(ErrorCode.SOCIAL_LOGIN_UNAVAILABLE)
         } ?: throw CustomException(ErrorCode.SOCIAL_LOGIN_UNAVAILABLE)
-        val returnedIdentity = verifier.verify(SocialProvider.APPLE, response.path("id_token").asString(), nonce)
+        val returnedIdentity = verifier.verify(SocialProvider.APPLE, response.path("id_token").asString())
         // 임의 코드와 다른 사용자의 ID 토큰을 섞어 저장할 수 없도록 교환 결과도 대조한다.
         if (returnedIdentity != identity) throw CustomException(ErrorCode.INVALID_ID_TOKEN)
         val refreshToken = response.path("refresh_token").asString()

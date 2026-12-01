@@ -12,7 +12,6 @@ import proov.domain.auth.dto.response.LoginResponse
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.auth.service.AuthService
-import proov.domain.auth.store.LoginChallengeStore
 import proov.domain.auth.store.SignupTokenStore
 import proov.domain.auth.token.OpaqueTokens
 import proov.domain.user.dto.response.WithdrawalResponse
@@ -28,21 +27,18 @@ class AuthFacade(
     private val socialTokenVerifier: SocialTokenVerifier,
     private val signupTokenStore: SignupTokenStore,
     private val authService: AuthService,
-    private val challengeStore: LoginChallengeStore,
     private val appleClient: AppleOAuthClient,
     private val unlinkProcessor: SocialUnlinkProcessor,
 ) {
     fun login(
         command: LoginCommand,
     ): LoginResponse {
-        // 서버가 발급한 시도와 ID 토큰을 묶고, 검증이 끝난 시도는 한 번만 소비한다.
-        val challenge = challengeStore.find(command.loginToken, command.provider)
-        val verifiedIdentity = socialTokenVerifier.verify(command.provider, command.idToken, challenge.nonce)
-        challengeStore.consume(command.loginToken, challenge)
+        // 기존 회원 로그인은 Redis 장애의 영향을 받지 않도록 소셜 검증과 DB 처리만 거친다.
+        val verifiedIdentity = socialTokenVerifier.verify(command.provider, command.idToken)
         val appleCredential = if (command.provider == SocialProvider.APPLE) {
             val authorizationCode = command.authorizationCode?.takeIf { it.isNotBlank() }
                 ?: throw CustomException(ErrorCode.INVALID_INPUT)
-            appleClient.exchange(authorizationCode, verifiedIdentity, challenge.nonce)
+            appleClient.exchange(authorizationCode, verifiedIdentity)
         } else null
         val identity = SignupIdentity(command.provider, verifiedIdentity.socialId, appleCredential)
         val tokens = authService.login(identity)

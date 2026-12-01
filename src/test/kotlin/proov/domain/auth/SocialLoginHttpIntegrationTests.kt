@@ -3,6 +3,7 @@ package proov.domain.auth
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.RSASSASigner
+import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
 import com.nimbusds.jwt.JWTClaimsSet
@@ -22,6 +23,7 @@ import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestTemplate
+import proov.RedisContainer
 import proov.TestcontainersConfiguration
 import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.global.config.OAuthProperties
@@ -42,17 +44,16 @@ private val httpSigningKey = RSAKeyGenerator(2048).keyID("http-provider-key").ge
 class SocialLoginHttpIntegrationTests(
     @Value("\${local.server.port}") private val port: Int,
     @Autowired private val mapper: JsonMapper,
+    @Autowired private val redisContainer: RedisContainer,
 ) {
     private val client = HttpClient.newHttpClient()
 
     @Test
     fun signupRefreshLogoutAndWithdrawalOverRealHttp() {
-        val challenge = request("/api/v1/auth/challenges", mapOf("provider" to "GOOGLE")).second.path("data")
-        val loginBody = mapOf("provider" to "GOOGLE", "idToken" to idToken(challenge.path("nonce").asString()), "loginToken" to challenge.path("loginToken").asString())
+        val loginBody = mapOf("provider" to "GOOGLE", "idToken" to idToken())
         val login = request("/api/v1/auth/login", loginBody)
         assertThat(login.first).isEqualTo(200)
         assertThat(login.second.path("data").path("status").asString()).isEqualTo("SIGNUP_REQUIRED")
-        assertThat(request("/api/v1/auth/login", loginBody).first).isEqualTo(401)
 
         val signup = request("/api/v1/users", mapOf("signupToken" to login.second.path("data").path("signupToken").asString(), "nickname" to "HTTP 수달"))
         assertThat(signup.first).isEqualTo(201)
@@ -67,8 +68,7 @@ class SocialLoginHttpIntegrationTests(
         assertThat(request("/api/v1/auth/logout", emptyMap<String, String>(), refreshedAccess).first).isEqualTo(200)
         assertThat(request("/api/v1/users/me", null, refreshedAccess).first).isEqualTo(401)
 
-        val nextChallenge = request("/api/v1/auth/challenges", mapOf("provider" to "GOOGLE")).second.path("data")
-        val signedIn = request("/api/v1/auth/login", mapOf("provider" to "GOOGLE", "idToken" to idToken(nextChallenge.path("nonce").asString()), "loginToken" to nextChallenge.path("loginToken").asString()))
+        val signedIn = request("/api/v1/auth/login", mapOf("provider" to "GOOGLE", "idToken" to idToken()))
         val secondAccess = signedIn.second.path("data").path("tokens").path("accessToken").asString()
         val withdrawal = request("/api/v1/users/me/withdrawal", mapOf("reason" to "NOT_USING", "confirmed" to true), secondAccess)
         assertThat(withdrawal.first).isEqualTo(200)
@@ -77,11 +77,40 @@ class SocialLoginHttpIntegrationTests(
     }
 
     @Test
-    fun wrongNonceIsRejectedOverRealHttp() {
-        val challenge = request("/api/v1/auth/challenges", mapOf("provider" to "GOOGLE")).second.path("data")
-        val response = request("/api/v1/auth/login", mapOf("provider" to "GOOGLE", "idToken" to idToken("another-login"), "loginToken" to challenge.path("loginToken").asString()))
+    fun invalidSignatureIsRejectedOverRealHttp() {
+        val forgedKey = RSAKeyGenerator(2048).keyID(httpSigningKey.keyID).generate()
+        val response = request("/api/v1/auth/login", mapOf("provider" to "GOOGLE", "idToken" to idToken(signingKey = forgedKey)))
         assertThat(response.first).isEqualTo(401)
         assertThat(response.second.path("code").asString()).isEqualTo("INVALID_ID_TOKEN")
+    }
+
+    @Test
+    fun existingMemberCanLoginRefreshAndLogoutWhileRedisIsUnavailable() {
+        val login = request("/api/v1/auth/login", mapOf("provider" to "GOOGLE", "idToken" to idToken(subject = "redis-outage-user")))
+        val signup = request("/api/v1/users", mapOf("signupToken" to login.second.path("data").path("signupToken").asString(), "nickname" to "장애 확인 수달"))
+        assertThat(signup.first).isEqualTo(201)
+
+        // 실제 Redis를 멈춰 가입 저장소가 우연히 호출되어도 테스트가 성공하지 못하게 한다.
+        redisContainer.dockerClient.pauseContainerCmd(redisContainer.containerId).exec()
+        try {
+            val signedIn = request("/api/v1/auth/login", mapOf("provider" to "GOOGLE", "idToken" to idToken(subject = "redis-outage-user")))
+            assertThat(signedIn.first).isEqualTo(200)
+            assertThat(signedIn.second.path("data").path("status").asString()).isEqualTo("SIGNED_IN")
+            val tokens = signedIn.second.path("data").path("tokens")
+            assertThat(request("/api/v1/users/me", null, tokens.path("accessToken").asString()).first).isEqualTo(200)
+
+            val refreshed = request("/api/v1/auth/refresh", mapOf("refreshToken" to tokens.path("refreshToken").asString()))
+            assertThat(refreshed.first).isEqualTo(200)
+            val accessToken = refreshed.second.path("data").path("accessToken").asString()
+            assertThat(request("/api/v1/auth/logout", emptyMap<String, String>(), accessToken).first).isEqualTo(200)
+            assertThat(request("/api/v1/users/me", null, accessToken).first).isEqualTo(401)
+
+            val newMember = request("/api/v1/auth/login", mapOf("provider" to "GOOGLE", "idToken" to idToken(subject = "new-user-during-outage")))
+            assertThat(newMember.first).isEqualTo(503)
+            assertThat(newMember.second.path("code").asString()).isEqualTo("AUTH_STORAGE_UNAVAILABLE")
+        } finally {
+            redisContainer.dockerClient.unpauseContainerCmd(redisContainer.containerId).exec()
+        }
     }
 
     private fun request(
@@ -98,13 +127,14 @@ class SocialLoginHttpIntegrationTests(
     }
 
     private fun idToken(
-        nonce: String,
+        subject: String = "http-user",
+        signingKey: RSAKey = httpSigningKey,
     ): String {
-        val claims = JWTClaimsSet.Builder().issuer("https://accounts.google.com").subject("http-user")
-            .audience("http-google-app").claim("nonce", nonce)
+        val claims = JWTClaimsSet.Builder().issuer("https://accounts.google.com").subject(subject)
+            .audience("http-google-app")
             .issueTime(Date.from(Instant.now())).expirationTime(Date.from(Instant.now().plusSeconds(300))).build()
         return SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(httpSigningKey.keyID).build(), claims)
-            .apply { sign(RSASSASigner(httpSigningKey)) }.serialize()
+            .apply { sign(RSASSASigner(signingKey)) }.serialize()
     }
 }
 

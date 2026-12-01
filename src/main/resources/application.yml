@@ -36,7 +36,6 @@ spring:
 
 proov:
   auth:
-    login-challenge-ttl: ${LOGIN_CHALLENGE_TTL:5m}
     unlink-retry-delay: ${SOCIAL_UNLINK_RETRY_DELAY:30s}
     signup-token-ttl: ${SIGNUP_TOKEN_TTL:10m}
     refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}

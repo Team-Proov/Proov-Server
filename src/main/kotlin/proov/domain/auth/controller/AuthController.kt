@@ -12,10 +12,6 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.auth.dto.request.LoginRequest
-import proov.domain.auth.dto.request.LoginChallengeRequest
-import proov.domain.auth.dto.response.LoginChallengeResponse
-import proov.domain.auth.store.LoginChallengeStore
-import proov.domain.user.enums.SocialProvider
 import proov.domain.auth.dto.request.RefreshRequest
 import proov.domain.auth.dto.response.LoginResponse
 import proov.domain.auth.dto.response.TokenResponse
@@ -32,17 +28,7 @@ import proov.global.common.validation.requireText
 class AuthController(
     private val authFacade: AuthFacade,
     private val authService: AuthService,
-    private val challengeStore: LoginChallengeStore,
 ) {
-    @Operation(summary = "소셜 로그인 시도 발급", description = "SDK 로그인 전에 호출합니다. nonce를 SDK에 전달하고 loginToken을 로그인 요청에 제출합니다.")
-    @SecurityRequirements
-    @PostMapping("/challenges")
-    fun challenge(
-        @Valid @RequestBody request: LoginChallengeRequest,
-    ): ResponseEntity<ApiResponse<LoginChallengeResponse>> {
-        return ApiResponse.ok(challengeStore.issue(SocialProvider.ofIgnoreCase(request.provider)))
-    }
-
     @Operation(
         summary = "소셜 로그인",
         description = "200 응답의 status는 SIGNED_IN 또는 SIGNUP_REQUIRED입니다. 가입이 필요하면 Redis 가입 토큰을 반환합니다.",

@@ -9,8 +9,6 @@ import java.time.Duration
 @Validated
 @ConfigurationProperties(prefix = "proov.auth")
 data class AuthProperties(
-    /** ID 토큰을 해당 로그인 시도에 묶고 재전송 가능한 시간을 제한한다. */
-    val loginChallengeTtl: Duration = Duration.ofMinutes(5),
     /** 실패한 연결 해제를 주기적으로 수거하되 DB 폴링 빈도를 제한한다. */
     val unlinkRetryDelay: Duration = Duration.ofSeconds(30),
     /** 가입을 중단한 소셜 신원이 저장소에 무기한 남지 않도록 제한한다. */
@@ -22,6 +20,6 @@ data class AuthProperties(
 ) {
     @get:AssertTrue(message = "가입·재발급 유효기간은 양수이고 재사용 유예보다 길어야 합니다.")
     val isTimingValid: Boolean
-        get() = unlinkRetryDelay >= Duration.ofSeconds(1) && loginChallengeTtl >= Duration.ofSeconds(1) && signupTokenTtl >= Duration.ofSeconds(1) &&
+        get() = unlinkRetryDelay >= Duration.ofSeconds(1) && signupTokenTtl >= Duration.ofSeconds(1) &&
             refreshTokenTtl > refreshReuseGrace && refreshReuseGrace >= Duration.ofSeconds(1)
 }

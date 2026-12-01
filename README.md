@@ -15,12 +15,11 @@ DB는 PostgreSQL을 사용합니다. 로컬은 DDL_AUTO=update, dev/prod는 변�
 
 ## 소셜 로그인
 
-1. POST /api/v1/auth/challenges에 provider를 보냅니다.
-2. 응답의 nonce를 SDK 로그인 요청에 그대로 전달합니다. SDK가 자동으로 해시한다면 nonce가 이중 해시되지 않도록 설정합니다.
-3. POST /api/v1/auth/login에 provider, idToken, loginToken을 보냅니다. Apple은 authorizationCode도 필수입니다.
-4. SIGNED_IN이면 우리 토큰으로 API를 호출합니다. SIGNUP_REQUIRED이면 signupToken과 nickname으로 POST /api/v1/users를 호출합니다.
+1. 앱의 소셜 로그인 SDK에서 ID 토큰을 받습니다.
+2. POST /api/v1/auth/login에 provider와 idToken을 보냅니다. Apple은 authorizationCode도 필수입니다.
+3. SIGNED_IN이면 우리 토큰으로 API를 호출합니다. SIGNUP_REQUIRED이면 signupToken과 nickname으로 POST /api/v1/users를 호출합니다.
 
-로그인 시도는 기본 5분이며 서명 검증 후 한 번만 소비합니다. 가입 대기는 10분입니다. 카카오는 개발자 콘솔에서 OpenID Connect를 켜야 합니다. Google의 serverClientId를 사용한다면 Web Client ID를, Kakao SDK라면 초기화에 사용한 앱 키를 서버 audience 목록에 넣습니다.
+기존 회원 로그인은 Redis를 호출하지 않습니다. 신규 가입 대기는 Redis에 10분 보관하므로 Redis 장애 중에는 신규 가입을 진행할 수 없습니다. 카카오는 개발자 콘솔에서 OpenID Connect를 켜야 합니다. Google의 serverClientId를 사용한다면 Web Client ID를, Kakao SDK라면 초기화에 사용한 앱 키를 서버 audience 목록에 넣습니다.
 
 ## 환경변수와 키
 
@@ -78,4 +77,10 @@ Docker가 필요합니다. PostgreSQL 17과 Redis 7.4는 실제 컨테이너로,
 1. src/main/resources/db/manual/20261129_account_lifecycle.sql
 2. src/main/resources/db/manual/20261130_social_auth_hardening.sql
 
-기존 회원은 보존하며 ID는 TSID varchar(13)입니다. 이전 클라이언트는 loginToken과 Apple authorizationCode가 추가된 로그인 계약에 맞춰야 합니다. 사진 업로드와 아직 없는 모임 데이터 정리는 이 PR 범위가 아닙니다.
+기존 회원은 보존하며 ID는 TSID varchar(13)입니다. Apple 로그인은 authorizationCode가 필수인 계약에 맞춰야 합니다. 사진 업로드와 아직 없는 모임 데이터 정리는 이 PR 범위가 아닙니다.
+
+## 후속 보안 작업
+
+- [ ] `auth-nonce`: 로그인 요청과 ID 토큰을 묶는 nonce 검증과 재전송 방어를 추가합니다. 기존 회원 로그인이 Redis 장애에 의존하지 않는 저장 방식, Android와 iOS SDK의 전달 방식, 동시 제출과 장애 시 동작을 함께 검증합니다.
+
+현재는 ID 토큰의 서명, 발급자, audience, 만료와 필수 클레임을 검증하지만 로그인 시도별 nonce는 검증하지 않습니다. 특히 Google과 Kakao의 유효한 ID 토큰은 만료 전 재제출될 수 있으므로 토큰을 로그나 URL에 남기지 않아야 합니다. Apple의 일회용 인가 코드 교환과 계정 대조는 유지합니다.

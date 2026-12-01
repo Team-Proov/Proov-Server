@@ -42,7 +42,7 @@ class SocialTokenVerifierTests {
     fun returnsSubjectOfValidIdToken() {
         respondWithKeys()
 
-        assertThat(verifier.verify(SocialProvider.KAKAO, idToken(), NONCE).socialId).isEqualTo("kakao-user")
+        assertThat(verifier.verify(SocialProvider.KAKAO, idToken()).socialId).isEqualTo("kakao-user")
     }
     @Test
     fun verifiesAppleAndGoogleWithTheirOwnIssuerAndPublicKeyEndpoint() {
@@ -57,11 +57,11 @@ class SocialTokenVerifierTests {
                 google = OAuthProperties.Provider(listOf(CLIENT_ID)),
             ), http)
             val claims = JWTClaimsSet.Builder().issuer(metadata.issuers.first()).subject("social-user")
-                .audience(CLIENT_ID).claim("nonce", NONCE).issueTime(Date.from(Instant.now()))
+                .audience(CLIENT_ID).issueTime(Date.from(Instant.now()))
                 .expirationTime(Date.from(Instant.now().plusSeconds(300))).build()
             val token = SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.keyID).build(), claims)
                 .apply { sign(RSASSASigner(key)) }.serialize()
-            assertThat(verifier.verify(provider, token, NONCE).clientId).isEqualTo(CLIENT_ID)
+            assertThat(verifier.verify(provider, token).clientId).isEqualTo(CLIENT_ID)
             mockServer.verify()
         }
     }
@@ -106,13 +106,6 @@ class SocialTokenVerifierTests {
         assertErrorCode("not-a-jwt", ErrorCode.INVALID_ID_TOKEN)
     }
     @Test
-    fun rejectsMissingOrDifferentNonce() {
-        respondWithKeys()
-        assertErrorCode(idToken(nonce = null), ErrorCode.INVALID_ID_TOKEN)
-        assertErrorCode(idToken(nonce = "other-login"), ErrorCode.INVALID_ID_TOKEN)
-    }
-
-    @Test
     fun rejectsTokenSignedByUnknownKey() {
         respondWithKeys()
         val otherKey = RSAKeyGenerator(2048).keyID("test-key").generate()
@@ -134,7 +127,7 @@ class SocialTokenVerifierTests {
     }
 
     private fun assertErrorCode(idToken: String, errorCode: ErrorCode) {
-        assertThatThrownBy { verifier.verify(SocialProvider.KAKAO, idToken, NONCE) }
+        assertThatThrownBy { verifier.verify(SocialProvider.KAKAO, idToken) }
             .isInstanceOfSatisfying(CustomException::class.java) { assertThat(it.errorCode).isEqualTo(errorCode) }
     }
 
@@ -145,13 +138,11 @@ class SocialTokenVerifierTests {
         signingKey: RSAKey = key,
         includeExpiration: Boolean = true,
         includeIssuedAt: Boolean = true,
-        nonce: String? = NONCE,
     ): String {
         val claims = JWTClaimsSet.Builder()
             .issuer(issuer)
             .audience(audience)
             .subject("kakao-user")
-            .claim("nonce", nonce)
             .apply {
                 if (includeIssuedAt) issueTime(Date.from(expiresAt.minus(Duration.ofHours(2))))
                 if (includeExpiration) expirationTime(Date.from(expiresAt))
@@ -164,7 +155,6 @@ class SocialTokenVerifierTests {
 
     companion object {
         private const val CLIENT_ID = "kakao-app-key"
-        private const val NONCE = "server-nonce"
         private const val KAKAO_JWKS = "https://kauth.kakao.com/.well-known/jwks.json"
     }
 }
