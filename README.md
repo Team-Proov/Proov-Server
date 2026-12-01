@@ -76,6 +76,11 @@ Docker가 필요합니다. PostgreSQL 17과 Redis 7.4는 실제 컨테이너로,
 
 1. src/main/resources/db/manual/20261129_account_lifecycle.sql
 2. src/main/resources/db/manual/20261130_social_auth_hardening.sql
+3. src/main/resources/db/manual/20261201_domain_entities.sql
+
+새 엔티티의 컬럼과 인덱스는 Hibernate 매핑에서 생성했습니다. 테스트에서 SQL 적용 결과와 ORM 생성 스키마를 비교해 별도 정의가 어긋나지 않는지 확인합니다. 기존 Refresh Token 테이블이 있는 환경도 세션 관리 컬럼을 보완하며 행은 보존합니다.
+
+시각은 Instant와 PostgreSQL timestamptz를 사용합니다. 애플리케이션 DB 연결도 UTC로 고정하며, 클라이언트는 변환한 UTC 값을 전달합니다.
 
 기존 회원은 보존하며 ID는 TSID varchar(13)입니다. Apple 로그인은 authorizationCode가 필수인 계약에 맞춰야 합니다. 사진 업로드와 아직 없는 모임 데이터 정리는 이 PR 범위가 아닙니다.
 

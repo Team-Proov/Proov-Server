@@ -11,6 +11,7 @@ spring:
     password: ${DB_PASSWORD}
     hikari:
       connection-timeout: 3000
+      connection-init-sql: SET TIME ZONE 'UTC'
   data:
     redis:
       host: ${REDIS_HOST:localhost}
