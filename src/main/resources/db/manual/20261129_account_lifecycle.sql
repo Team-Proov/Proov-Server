@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL
 );
+-- 초기 Refresh Token 테이블이 이미 있는 환경도 행을 보존하면서 세션 관리 컬럼을 보완한다.
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS family_id varchar(13);
+UPDATE refresh_tokens SET family_id = id WHERE family_id IS NULL;
+ALTER TABLE refresh_tokens ALTER COLUMN family_id SET NOT NULL;
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS used_at timestamptz;
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS revoked_at timestamptz;
 CREATE INDEX IF NOT EXISTS idx_refresh_family ON refresh_tokens (family_id);
 CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens (user_id);
 
