@@ -27,6 +27,7 @@ class JwtAuthenticationEntryPoint(
         // 앱이 재인증 여부를 판단하도록 토큰 부재·만료·위변조를 구분한다.
         val errorCode = when {
             authException is InsufficientAuthenticationException -> ErrorCode.UNAUTHORIZED
+            authException.hasValidationError(ErrorCode.AUTH_STORAGE_UNAVAILABLE.name) -> ErrorCode.AUTH_STORAGE_UNAVAILABLE
             authException.isExpired() -> ErrorCode.EXPIRED_TOKEN
             else -> ErrorCode.INVALID_TOKEN
         }
@@ -38,5 +39,13 @@ class JwtAuthenticationEntryPoint(
         return generateSequence(this) { it.cause }
             .filterIsInstance<JwtValidationException>()
             .any { e -> e.errors.any { it.errorCode == AccessTokenExpiryValidator.EXPIRED_TOKEN } }
+    }
+
+    private fun Throwable.hasValidationError(
+        code: String,
+    ): Boolean {
+        return generateSequence(this) { it.cause }
+            .filterIsInstance<JwtValidationException>()
+            .any { exception -> exception.errors.any { it.errorCode == code } }
     }
 }

@@ -6,7 +6,9 @@ import jakarta.validation.ConstraintValidatorContext
 class EnumValidator : ConstraintValidator<ValidEnum, String> {
     private lateinit var names: List<String>
 
-    override fun initialize(annotation: ValidEnum) {
+    override fun initialize(
+        annotation: ValidEnum,
+    ) {
         names = annotation.enumClass.java.enumConstants.map { it.name }
     }
 

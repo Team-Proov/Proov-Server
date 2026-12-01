@@ -34,7 +34,7 @@ class SocialTokenVerifierTests {
     private val restTemplate = RestTemplate()
     private val server = MockRestServiceServer.bindTo(restTemplate).build()
     private val verifier = SocialTokenVerifier(
-        OAuthProperties(kakao = OAuthProperties.Provider(listOf(CLIENT_ID))),
+        OAuthProperties(kakao = OAuthProperties.Kakao(listOf(CLIENT_ID))),
         restTemplate,
     )
 
@@ -42,7 +42,28 @@ class SocialTokenVerifierTests {
     fun returnsSubjectOfValidIdToken() {
         respondWithKeys()
 
-        assertThat(verifier.verify(SocialProvider.KAKAO, idToken())).isEqualTo("kakao-user")
+        assertThat(verifier.verify(SocialProvider.KAKAO, idToken()).socialId).isEqualTo("kakao-user")
+    }
+    @Test
+    fun verifiesAppleAndGoogleWithTheirOwnIssuerAndPublicKeyEndpoint() {
+        for (provider in listOf(SocialProvider.APPLE, SocialProvider.GOOGLE)) {
+            val http = RestTemplate()
+            val mockServer = MockRestServiceServer.bindTo(http).build()
+            val metadata = OidcProvider.entries.first { it.socialProvider == provider }
+            mockServer.expect(requestTo(metadata.jwkSetUri))
+                .andRespond(withSuccess(JWKSet(key.toPublicJWK()).toString(), MediaType.APPLICATION_JSON))
+            val verifier = SocialTokenVerifier(OAuthProperties(
+                apple = OAuthProperties.Apple(clientIds = listOf(CLIENT_ID)),
+                google = OAuthProperties.Provider(listOf(CLIENT_ID)),
+            ), http)
+            val claims = JWTClaimsSet.Builder().issuer(metadata.issuers.first()).subject("social-user")
+                .audience(CLIENT_ID).issueTime(Date.from(Instant.now()))
+                .expirationTime(Date.from(Instant.now().plusSeconds(300))).build()
+            val token = SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.keyID).build(), claims)
+                .apply { sign(RSASSASigner(key)) }.serialize()
+            assertThat(verifier.verify(provider, token).clientId).isEqualTo(CLIENT_ID)
+            mockServer.verify()
+        }
     }
 
     @Test
@@ -84,7 +105,6 @@ class SocialTokenVerifierTests {
     fun rejectsMalformedToken() {
         assertErrorCode("not-a-jwt", ErrorCode.INVALID_ID_TOKEN)
     }
-
     @Test
     fun rejectsTokenSignedByUnknownKey() {
         respondWithKeys()

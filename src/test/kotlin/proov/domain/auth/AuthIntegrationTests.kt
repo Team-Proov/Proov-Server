@@ -28,6 +28,8 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.TestcontainersConfiguration
 import proov.domain.auth.oidc.SocialTokenVerifier
+import proov.domain.auth.dto.VerifiedSocialIdentity
+import proov.domain.auth.client.KakaoOAuthClient
 import proov.domain.user.enums.SocialProvider
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -47,28 +49,30 @@ class AuthIntegrationTests(
 
     @MockitoBean
     private lateinit var socialTokenVerifier: SocialTokenVerifier
+    @MockitoBean
+    private lateinit var kakaoClient: KakaoOAuthClient
 
     @BeforeEach
     fun setUp() {
+        jdbcTemplate.update("delete from refresh_tokens")
+        jdbcTemplate.update("delete from social_credentials")
+        jdbcTemplate.update("delete from social_unlink_tasks")
+        jdbcTemplate.update("delete from user_withdrawals")
         jdbcTemplate.update("delete from users")
         jdbcTemplate.update(
-            "insert into users (id, social_provider, social_id, created_at, updated_at) values (?, ?, ?, now(), now())",
+            "insert into users (id, social_provider, social_id, nickname, nickname_key, created_at, updated_at) values (?, ?, ?, '테스트 회원', '테스트 회원', now(), now())",
             USER_ID,
             SocialProvider.KAKAO.name,
             SOCIAL_ID,
         )
-        given(socialTokenVerifier.verify(SocialProvider.KAKAO, REGISTERED_ID_TOKEN)).willReturn(SOCIAL_ID)
-        given(socialTokenVerifier.verify(SocialProvider.KAKAO, UNREGISTERED_ID_TOKEN)).willReturn("unknown")
-        given(socialTokenVerifier.verify(SocialProvider.KAKAO, FORGED_ID_TOKEN))
-            .willThrow(CustomException(ErrorCode.INVALID_ID_TOKEN))
     }
 
     @Test
     fun loginIssuesAccessTokenForRegisteredUser() {
         mockMvc.perform(login("KAKAO", REGISTERED_ID_TOKEN))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
-            .andExpect(jsonPath("$.data.accessTokenExpiresAt").isNotEmpty)
+            .andExpect(jsonPath("$.data.tokens.accessToken").isNotEmpty)
+            .andExpect(jsonPath("$.data.tokens.accessTokenExpiresAt").isNotEmpty)
     }
 
     @Test
@@ -89,13 +93,16 @@ class AuthIntegrationTests(
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.provider.enum", containsInAnyOrder("APPLE", "KAKAO", "GOOGLE")))
             .andExpect(jsonPath("$.components.schemas.LoginRequest.required", containsInAnyOrder("provider", "idToken")))
+            .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.loginToken").doesNotExist())
+            .andExpect(jsonPath("$.paths['/api/v1/auth/challenges']").doesNotExist())
     }
 
     @Test
     fun loginRequiresSignupForUnknownSocialAccount() {
         mockMvc.perform(login("KAKAO", UNREGISTERED_ID_TOKEN))
-            .andExpect(status().isNotFound)
-            .andExpect(jsonPath("$.code").value("SIGNUP_REQUIRED"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("SIGNUP_REQUIRED"))
+            .andExpect(jsonPath("$.data.signupToken").isNotEmpty)
     }
 
     @Test
@@ -164,14 +171,23 @@ class AuthIntegrationTests(
             .andExpect(jsonPath("$.code").value("INVALID_TOKEN"))
     }
 
-    private fun login(provider: String, idToken: String) =
-        post("/api/v1/auth/login")
+    private fun login(provider: String, idToken: String): org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder {
+        if (idToken == FORGED_ID_TOKEN) {
+            given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken))
+                .willThrow(CustomException(ErrorCode.INVALID_ID_TOKEN))
+        } else {
+            val socialId = if (idToken == REGISTERED_ID_TOKEN) SOCIAL_ID else "unknown"
+            given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken))
+                .willReturn(VerifiedSocialIdentity(SocialProvider.KAKAO, socialId, "test-kakao"))
+        }
+        return post("/api/v1/auth/login")
             .contentType(MediaType.APPLICATION_JSON)
             .content("""{"provider":"$provider","idToken":"$idToken"}""")
+    }
 
     private fun loginAndGetAccessToken(): String {
         val body = mockMvc.perform(login("KAKAO", REGISTERED_ID_TOKEN)).andReturn().response.contentAsString
-        return jsonMapper.readTree(body).path("data").path("accessToken").asString()
+        return jsonMapper.readTree(body).path("data").path("tokens").path("accessToken").asString()
     }
 
     companion object {

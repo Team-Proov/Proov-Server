@@ -11,6 +11,15 @@ spring:
     password: ${DB_PASSWORD}
     hikari:
       connection-timeout: 3000
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}
+      connect-timeout: 1s
+      timeout: 1s
   jpa:
     open-in-view: false
     hibernate:
@@ -26,15 +35,26 @@ spring:
     locale-resolver: fixed
 
 proov:
+  auth:
+    unlink-retry-delay: ${SOCIAL_UNLINK_RETRY_DELAY:30s}
+    signup-token-ttl: ${SIGNUP_TOKEN_TTL:10m}
+    refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
+    refresh-reuse-grace: ${REFRESH_REUSE_GRACE:10s}
   jwt:
     issuer: proov
     secret: ${JWT_SECRET}
     access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:30m}
   oauth:
+    token-encryption-key: ${OAUTH_TOKEN_ENCRYPTION_KEY:}
     apple:
       client-ids: ${APPLE_CLIENT_IDS:}
+      team-id: ${APPLE_TEAM_ID:}
+      key-id: ${APPLE_KEY_ID:}
+      private-key-path: ${APPLE_PRIVATE_KEY_PATH:}
+      redirect-uri: ${APPLE_REDIRECT_URI:}
     kakao:
       client-ids: ${KAKAO_CLIENT_IDS:}
+      admin-key: ${KAKAO_ADMIN_KEY:}
     google:
       client-ids: ${GOOGLE_CLIENT_IDS:}
 

@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.jwt.JwtIssuerValidator
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import proov.global.auth.jwt.components.AccessTokenExpiryValidator
+import proov.global.auth.jwt.components.AccessTokenSessionValidator
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 
@@ -26,7 +27,9 @@ class JwtConfig(
     fun jwtEncoder(): JwtEncoder = NimbusJwtEncoder(ImmutableSecret(secretKey))
 
     @Bean
-    fun jwtDecoder(): JwtDecoder =
+    fun jwtDecoder(
+        sessionValidator: AccessTokenSessionValidator,
+    ): JwtDecoder =
         NimbusJwtDecoder.withSecretKey(secretKey)
             .macAlgorithm(MacAlgorithm.HS256)
             .build()
@@ -35,6 +38,7 @@ class JwtConfig(
                     DelegatingOAuth2TokenValidator(
                         AccessTokenExpiryValidator(),
                         JwtIssuerValidator(properties.issuer),
+                        sessionValidator,
                     ),
                 )
             }
