@@ -36,7 +36,7 @@ class SocialUnlinkTask protected constructor(
 ) : BaseCreatedEntity() {
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "연결 해제 작업 ID")
+    @Column(length = 13, columnDefinition = "varchar(13)", comment = "연결 해제 작업 IDX")
     lateinit var id: String
         protected set
 

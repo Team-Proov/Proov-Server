@@ -14,7 +14,7 @@ import proov.global.common.entity.BaseCreatedEntity
 @Entity
 @Table(name = "user_withdrawals")
 class UserWithdrawal protected constructor(
-    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", unique = true, comment = "회원 ID")
+    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", unique = true, comment = "회원 IDX")
     val userId: String,
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40, comment = "탈퇴 사유")
@@ -24,7 +24,7 @@ class UserWithdrawal protected constructor(
 ) : BaseCreatedEntity() {
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "탈퇴 이력 ID")
+    @Column(length = 13, columnDefinition = "varchar(13)", comment = "탈퇴 이력 IDX")
     lateinit var id: String
         protected set
 

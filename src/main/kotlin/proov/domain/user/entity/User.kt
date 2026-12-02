@@ -60,6 +60,15 @@ class User protected constructor(
     var signupTokenHash: String? = signupTokenHash
         protected set
 
+    // 온보딩을 마친 뒤 모임을 나가더라도 처음 단계로 돌아가지 않도록 완료 상태를 남긴다.
+    @Column(nullable = false, options = "DEFAULT false", comment = "온보딩 완료 여부")
+    var onboardingCompleted: Boolean = false
+        protected set
+
+    fun completeOnboarding() {
+        onboardingCompleted = true
+    }
+
     companion object {
         fun create(
             socialProvider: SocialProvider,

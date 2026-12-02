@@ -15,7 +15,7 @@ import proov.global.common.entity.BaseCreatedEntity
     uniqueConstraints = [UniqueConstraint(name = "uk_social_credential_client", columnNames = ["user_id", "client_id"])],
 )
 class SocialCredential protected constructor(
-    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", comment = "회원 ID")
+    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", comment = "회원 IDX")
     val userId: String,
     @Column(nullable = false, comment = "Apple 클라이언트 ID")
     val clientId: String,
@@ -23,7 +23,7 @@ class SocialCredential protected constructor(
 ) : BaseCreatedEntity() {
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "소셜 자격증명 ID")
+    @Column(length = 13, columnDefinition = "varchar(13)", comment = "소셜 자격증명 IDX")
     lateinit var id: String
         protected set
 

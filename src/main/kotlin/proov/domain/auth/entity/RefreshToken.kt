@@ -12,9 +12,9 @@ import java.time.Instant
 @Entity
 @Table(name = "refresh_tokens", indexes = [Index(name = "idx_refresh_family", columnList = "family_id"), Index(name = "idx_refresh_user", columnList = "user_id")])
 class RefreshToken protected constructor(
-    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", comment = "회원 ID")
+    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", comment = "회원 IDX")
     val userId: String,
-    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", comment = "로그인 세션 ID")
+    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", comment = "로그인 세션 IDX")
     val familyId: String,
     // 저장소 유출만으로 재발급할 수 없도록 난수 토큰의 해시만 저장한다.
     @Column(nullable = false, length = 64, unique = true, comment = "토큰 해시")
@@ -24,7 +24,7 @@ class RefreshToken protected constructor(
 ) : BaseCreatedEntity() {
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "재발급 토큰 ID")
+    @Column(length = 13, columnDefinition = "varchar(13)", comment = "재발급 토큰 IDX")
     lateinit var id: String
         protected set
 
