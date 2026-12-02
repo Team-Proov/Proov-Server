@@ -10,7 +10,7 @@ import java.time.Duration
 // Proov Access JWT의 발급과 검증이 같은 발급자, 서명키와 유효기간을 사용하도록 묶은 설정이다.
 @Validated
 @ConfigurationProperties(prefix = "proov.jwt")
-data class JwtProperties(
+class JwtProperties(
     // 발급 시 iss에 넣고 요청 인증 시 같은 값인지 비교한다.
     @field:NotBlank
     val issuer: String,

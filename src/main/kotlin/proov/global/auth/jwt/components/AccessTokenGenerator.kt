@@ -8,19 +8,20 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.stereotype.Component
 import proov.global.auth.jwt.config.JwtProperties
 import proov.global.auth.jwt.dto.TokenDto
-import java.time.Instant
+import java.time.Clock
 
 // 보호 API 호출에 쓸 Proov Access JWT를 발급한다. 제공자의 ID 토큰이나 재발급용 Refresh Token은 만들지 않는다.
 @Component
 class AccessTokenGenerator(
     private val jwtEncoder: JwtEncoder,
     private val properties: JwtProperties,
+    private val clock: Clock,
 ) {
     fun generate(
         userId: String,
     ): TokenDto {
         // 같은 발급 시각을 기준으로 iat와 exp를 만들어 설정된 유효기간이 일관되게 적용되게 한다.
-        val issuedAt = Instant.now()
+        val issuedAt = clock.instant()
         val expiresAt = issuedAt.plus(properties.accessTokenTtl)
 
         // sub에는 소셜 계정 번호가 아닌 Proov 회원 IDX를 넣어 이후 요청에서 우리 회원을 식별한다.

@@ -1,3 +1,6 @@
+import java.security.SecureRandom
+import java.util.Base64
+
 plugins {
 	kotlin("jvm") version "2.3.21"
 	kotlin("plugin.spring") version "2.3.21"
@@ -21,6 +24,9 @@ repositories {
 
 dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.springframework.boot:spring-boot-starter-restclient")
+	implementation("org.springframework.boot:spring-boot-starter-flyway")
+	implementation("org.flywaydb:flyway-database-postgresql")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -36,9 +42,12 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-starter-security-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
-	testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
-	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-postgresql")
+	testImplementation("io.kotest:kotest-runner-junit5:6.2.7")
+	testImplementation("io.kotest:kotest-assertions-core:6.2.7")
+	testImplementation("io.kotest:kotest-extensions-spring:6.2.7")
+	testImplementation("io.mockk:mockk:1.14.12")
+	testImplementation("com.ninja-squad:springmockk:5.0.1")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -64,4 +73,11 @@ tasks.bootJar {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	doFirst {
+		environment("SPRING_PROFILES_ACTIVE", "test")
+		environment("PROOV_CONFIG_IMPORT", "optional:file:.env.test[.properties]")
+		val randomBytes = ByteArray(48)
+		SecureRandom().nextBytes(randomBytes)
+		environment("TEST_JWT_SECRET_FALLBACK", Base64.getEncoder().encodeToString(randomBytes))
+	}
 }

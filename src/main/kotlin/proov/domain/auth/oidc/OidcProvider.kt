@@ -3,7 +3,8 @@ package proov.domain.auth.oidc
 import proov.domain.user.enums.SocialProvider
 import proov.global.config.OAuthProperties
 
-// 소셜 로그인 제공자별 신뢰 기준이다. 임의 URL을 조회하지 않도록 공개키 주소와 허용 발급자를 코드로 고정한다.
+// Apple, Kakao, Google의 공개키 조회 주소와 ID 토큰의 iss 비교값을 보관한다.
+// 앱이 보낸 주소로 요청하지 않고 여기 등록한 주소의 공개키로만 서명을 검증한다.
 enum class OidcProvider(
     val socialProvider: SocialProvider,
 

@@ -20,11 +20,21 @@ import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 import org.springframework.web.servlet.HandlerMapping
 import proov.global.common.logging.forSafeLogging
+import org.springframework.dao.DataAccessResourceFailureException
+import org.springframework.transaction.CannotCreateTransactionException
 
 // MVC와 Security에서 전달한 예외의 공통 응답과 실패 로그를 한곳에서 처리한다.
 @RestControllerAdvice
 class GlobalExceptionHandler {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    // 저장소 연결 실패는 잘못된 로그인으로 오인하지 않도록 재시도 가능한 503으로 구분한다.
+    @ExceptionHandler(DataAccessResourceFailureException::class, CannotCreateTransactionException::class)
+    fun handleStorageUnavailable(
+        exception: Exception,
+    ): ResponseEntity<ErrorResponse> {
+        return respond(exception, ErrorCode.AUTH_STORAGE_UNAVAILABLE)
+    }
 
     // 도메인에서 던진 커스텀 예외
     @ExceptionHandler(CustomException::class)

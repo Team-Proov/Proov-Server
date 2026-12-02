@@ -1,8 +1,18 @@
 spring:
+  config:
+    import: optional:file:.env.test[.properties]
+  datasource:
+    # Testcontainers 연결 정보가 대체한다. 로컬 또는 운영 DB 설정은 테스트에서 읽지 않는다.
+    url: jdbc:postgresql://localhost/unused
+    username: ""
+    password: ""
+  flyway:
+    # ORM 검증과 배포 SQL 검증을 분리한다. 마이그레이션 테스트에서는 실제 Flyway를 직접 실행한다.
+    enabled: false
   jpa:
     hibernate:
       ddl-auto: create-drop
 
 proov:
   jwt:
-    secret: test-secret-key-for-proov-server-tests-only
+    secret: "${TEST_JWT_SECRET:${TEST_JWT_SECRET_FALLBACK}}"

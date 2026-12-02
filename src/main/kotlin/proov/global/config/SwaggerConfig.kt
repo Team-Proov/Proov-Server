@@ -8,10 +8,24 @@ import io.swagger.v3.oas.models.security.SecurityScheme
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
+import org.springdoc.core.customizers.PropertyCustomizer
+import proov.global.common.validation.ValidEnum
 
 @Configuration
 @Profile("!prod")
 class SwaggerConfig {
+
+    @Bean
+    fun enumPropertyCustomizer(): PropertyCustomizer {
+        return PropertyCustomizer { property, annotatedType ->
+            // @ValidEnum에 등록한 enum에서 문서의 허용값도 가져와 DTO에 같은 목록을 두 번 적지 않는다.
+            val validEnum = annotatedType.ctxAnnotations.orEmpty().filterIsInstance<ValidEnum>().firstOrNull()
+            if (validEnum != null) {
+                property.enum = validEnum.enumClass.java.enumConstants.map { it.name }
+            }
+            property
+        }
+    }
 
     @Bean
     fun openApi(): OpenAPI {

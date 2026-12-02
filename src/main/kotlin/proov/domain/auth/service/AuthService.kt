@@ -16,6 +16,7 @@ class AuthService(
     private val socialTokenVerifier: SocialTokenVerifier,
     private val userRepository: UserRepository,
     private val accessTokenGenerator: AccessTokenGenerator,
+    private val loginChallengeService: LoginChallengeService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -23,7 +24,9 @@ class AuthService(
         command: LoginCommand,
     ): TokenResponse {
         // 외부 검증 중 DB 커넥션을 점유하지 않도록 트랜잭션 없이 먼저 검증한다.
-        val socialId = socialTokenVerifier.verify(command.provider, command.idToken)
+        val challenge = loginChallengeService.findAvailable(command.provider, command.loginToken)
+        val socialId = socialTokenVerifier.verify(command.provider, command.idToken, challenge.nonceHash)
+        loginChallengeService.consume(challenge.id)
 
         // 프로필을 받지 않은 사용자를 미리 생성하지 않도록 가입 여부를 확인한다.
         val user = userRepository.findBySocialProviderAndSocialId(command.provider, socialId)

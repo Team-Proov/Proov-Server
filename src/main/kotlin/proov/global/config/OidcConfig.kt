@@ -1,32 +1,42 @@
 package proov.global.config
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.restclient.RestTemplateBuilder
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.client.SimpleClientHttpRequestFactory
-import org.springframework.web.client.RestTemplate
+import org.springframework.scheduling.annotation.EnableScheduling
+import org.springframework.web.client.RestOperations
 import proov.domain.auth.oidc.SocialTokenVerifier
 import java.time.Duration
 
 // 소셜 검증기의 생성과 외부 공개키 조회 설정만 담당한다. 제공자별 로그인 규칙은 auth 도메인에 둔다.
 @Configuration
-@EnableConfigurationProperties(OAuthProperties::class)
+@EnableScheduling
+@EnableConfigurationProperties(OAuthProperties::class, LoginChallengeProperties::class)
 class OidcConfig {
+
+    @Bean
+    fun oidcRestOperations(
+        builder: RestTemplateBuilder,
+    ): RestOperations {
+        // Boot의 관측 설정을 유지해 공개키 요청도 로그인 요청의 traceId로 추적한다.
+        return builder.requestFactory {
+            SimpleClientHttpRequestFactory().apply {
+                setConnectTimeout(CONNECT_TIMEOUT)
+                setReadTimeout(READ_TIMEOUT)
+            }
+        }.build()
+    }
 
     @Bean
     fun socialTokenVerifier(
         properties: OAuthProperties,
+        @Qualifier("oidcRestOperations") restOperations: RestOperations,
     ): SocialTokenVerifier {
         // 제공자 지연이 로그인 요청 스레드를 오래 점유하지 않게 제한한다.
-        return SocialTokenVerifier(
-            properties,
-            RestTemplate(
-                SimpleClientHttpRequestFactory().apply {
-                    setConnectTimeout(CONNECT_TIMEOUT)
-                    setReadTimeout(READ_TIMEOUT)
-                },
-            ),
-        )
+        return SocialTokenVerifier(properties, restOperations)
     }
 
     companion object {
