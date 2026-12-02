@@ -64,4 +64,3 @@ create table if not exists login_challenges (
 
     create index if not exists IDXeavpjmyvuapwm7b8n65c4xw4a
        on login_challenges (expires_at);
-
