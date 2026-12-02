@@ -23,7 +23,7 @@ class User protected constructor(
 
     @Id
     @Tsid
-    @Column(length = 13, comment = "회원 ID")
+    @Column(length = 13, comment = "회원 IDX")
     // 저장 시 TSID를 할당하며, 외부에서 ID를 바꿔 회원 참조를 깨뜨리지 못하게 한다.
     lateinit var id: String
         protected set

@@ -10,6 +10,7 @@ import proov.global.auth.jwt.config.JwtProperties
 import proov.global.auth.jwt.dto.TokenDto
 import java.time.Instant
 
+// 보호 API 호출에 쓸 Proov Access JWT를 발급한다. 제공자의 ID 토큰이나 재발급용 Refresh Token은 만들지 않는다.
 @Component
 class AccessTokenGenerator(
     private val jwtEncoder: JwtEncoder,
@@ -18,16 +19,22 @@ class AccessTokenGenerator(
     fun generate(
         userId: String,
     ): TokenDto {
+        // 같은 발급 시각을 기준으로 iat와 exp를 만들어 설정된 유효기간이 일관되게 적용되게 한다.
         val issuedAt = Instant.now()
         val expiresAt = issuedAt.plus(properties.accessTokenTtl)
+
+        // sub에는 소셜 계정 번호가 아닌 Proov 회원 IDX를 넣어 이후 요청에서 우리 회원을 식별한다.
         val claims = JwtClaimsSet.builder()
             .issuer(properties.issuer)
             .subject(userId)
             .issuedAt(issuedAt)
             .expiresAt(expiresAt)
             .build()
+
+        // 외부 ID 토큰을 그대로 돌려주지 않고 Proov의 비밀키로 서명한 별도 JWT를 발급한다.
         val header = JwsHeader.with(MacAlgorithm.HS256).build()
         val accessTokenValue = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).tokenValue
+
         return TokenDto.of(accessTokenValue, expiresAt)
     }
 }

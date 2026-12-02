@@ -1,22 +1,24 @@
 package proov.global.config
 
+import jakarta.validation.Valid
+import jakarta.validation.constraints.AssertTrue
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.validation.annotation.Validated
-import jakarta.validation.constraints.AssertTrue
-import jakarta.validation.Valid
 
-/** 앱·환경마다 다른 Client ID를 외부에서 주입해 다른 앱의 ID 토큰 사용을 차단한다. */
+// 환경별 Client ID를 ID 토큰의 aud와 비교해 다른 앱에 발급된 토큰의 사용을 막는다.
 @Validated
 @ConfigurationProperties(prefix = "proov.oauth")
 data class OAuthProperties(
     @field:Valid
     val apple: Provider = Provider(),
+
     @field:Valid
     val kakao: Provider = Provider(),
+
     @field:Valid
     val google: Provider = Provider(),
 ) {
-    /** 여러 모바일 앱의 audience를 허용하며, 미설정 제공자는 검증기에서 모든 토큰을 거절한다. */
+    // 여러 앱의 audience를 허용한다. 빈 목록은 해당 제공자를 사용하지 않는 설정이며 모든 토큰을 거절한다.
     data class Provider(
         val clientIds: List<String> = emptyList(),
     ) {

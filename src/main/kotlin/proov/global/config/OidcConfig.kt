@@ -5,9 +5,10 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.RestTemplate
-import java.time.Duration
 import proov.domain.auth.oidc.SocialTokenVerifier
+import java.time.Duration
 
+// 소셜 검증기의 생성과 외부 공개키 조회 설정만 담당한다. 제공자별 로그인 규칙은 auth 도메인에 둔다.
 @Configuration
 @EnableConfigurationProperties(OAuthProperties::class)
 class OidcConfig {
@@ -29,7 +30,10 @@ class OidcConfig {
     }
 
     companion object {
+        // 공개키 서버와 연결을 맺을 때 최대 1초 기다린다.
         private val CONNECT_TIMEOUT = Duration.ofSeconds(1)
+
+        // 연결 후 응답 데이터를 읽는 대기를 3초로 제한한다. 로그인 요청 전체의 제한 시간은 아니다.
         private val READ_TIMEOUT = Duration.ofSeconds(3)
     }
 }

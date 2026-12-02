@@ -5,5 +5,8 @@ import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 
 interface UserRepository : JpaRepository<User, String> {
-    fun findBySocialProviderAndSocialId(socialProvider: SocialProvider, socialId: String): User?
+    fun findBySocialProviderAndSocialId(
+        socialProvider: SocialProvider,
+        socialId: String,
+    ): User?
 }

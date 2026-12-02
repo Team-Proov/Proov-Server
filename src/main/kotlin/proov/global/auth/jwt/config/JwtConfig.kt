@@ -15,6 +15,7 @@ import proov.global.auth.jwt.components.AccessTokenExpiryValidator
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 
+// Proov Access JWT의 서명과 검증을 연결한다. 외부 제공자의 ID 토큰 검증기는 별도로 구성한다.
 @Configuration
 @EnableConfigurationProperties(JwtProperties::class)
 class JwtConfig(
@@ -26,11 +27,11 @@ class JwtConfig(
     fun jwtEncoder(): JwtEncoder = NimbusJwtEncoder(ImmutableSecret(secretKey))
 
     @Bean
-    fun jwtDecoder(): JwtDecoder =
-        NimbusJwtDecoder.withSecretKey(secretKey)
+    fun jwtDecoder(): JwtDecoder = NimbusJwtDecoder.withSecretKey(secretKey)
             .macAlgorithm(MacAlgorithm.HS256)
             .build()
             .apply {
+                // 서명 검증 후 시간과 iss를 확인한다. 시간 검증만 별도로 조합해 만료 오류 코드를 구분한다.
                 setJwtValidator(
                     DelegatingOAuth2TokenValidator(
                         AccessTokenExpiryValidator(),
