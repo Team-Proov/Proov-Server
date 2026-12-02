@@ -1,5 +1,6 @@
 package proov.domain.auth.service
 
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import proov.domain.auth.dto.command.LoginCommand
 import proov.domain.auth.dto.response.TokenResponse
@@ -16,6 +17,8 @@ class AuthService(
     private val userRepository: UserRepository,
     private val accessTokenGenerator: AccessTokenGenerator,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     fun login(
         command: LoginCommand,
     ): TokenResponse {
@@ -28,6 +31,13 @@ class AuthService(
 
         // 외부 서비스 토큰을 노출하지 않고 우리 서버 전용 토큰을 발급한다.
         val accessToken = accessTokenGenerator.generate(user.id)
+
+        // 결과만 기록한다. 토큰, 소셜 계정 번호와 요청 객체는 로그에 남기지 않는다.
+        log.atInfo()
+            .addKeyValue("event.action", "auth.login.succeeded")
+            .addKeyValue("oauth.provider", command.provider.name)
+            .addKeyValue("user.id", user.id)
+            .log("로그인 성공")
 
         return TokenResponse.from(accessToken)
     }
