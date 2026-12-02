@@ -6,18 +6,27 @@ import org.hamcrest.Matchers.containsInAnyOrder
 import org.mockito.BDDMockito.given
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.core.annotation.Order
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.config.annotation.web.invoke
+import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.security.web.SecurityFilterChain
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -31,6 +40,8 @@ import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.auth.dto.VerifiedSocialIdentity
 import proov.domain.auth.client.KakaoOAuthClient
 import proov.domain.user.enums.SocialProvider
+import proov.global.auth.jwt.handler.JwtAccessDeniedHandler
+import proov.global.auth.jwt.handler.JwtAuthenticationEntryPoint
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.json.JsonMapper
@@ -39,7 +50,7 @@ import java.time.Instant
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(TestcontainersConfiguration::class)
+@Import(TestcontainersConfiguration::class, AuthIntegrationTests.AuthorizationProbeConfiguration::class)
 class AuthIntegrationTests(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
@@ -113,6 +124,21 @@ class AuthIntegrationTests(
     }
 
     @Test
+    fun providerFailureIsUnavailableRatherThanUnauthorized() {
+        mockMvc.perform(login("KAKAO", UNAVAILABLE_ID_TOKEN))
+            .andExpect(status().isServiceUnavailable)
+            .andExpect(jsonPath("$.code").value("SOCIAL_LOGIN_UNAVAILABLE"))
+    }
+
+    @Test
+    fun loginRejectsBlankIdTokenBeforeVerification() {
+        mockMvc.perform(login("KAKAO", " "))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.errors.idToken").exists())
+    }
+
+    @Test
     fun loginRejectsUnsupportedProvider() {
         mockMvc.perform(login("NAVER", REGISTERED_ID_TOKEN))
             .andExpect(status().isBadRequest)
@@ -130,6 +156,21 @@ class AuthIntegrationTests(
     @Test
     fun missingTokenIsUnauthorized() {
         mockMvc.perform(get(PROTECTED_PATH))
+            .andExpect(status().isUnauthorized)
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+    }
+
+    @Test
+    fun authenticatedRequestWithoutRequiredAuthorityIsForbidden() {
+        mockMvc.perform(get("/test/admin").with(jwt().authorities(SimpleGrantedAuthority("SCOPE_member"))))
+            .andExpect(status().isForbidden)
+            .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+            .andExpect(jsonPath("$.status").value(403))
+    }
+
+    @Test
+    fun anonymousRequestToTheSameAuthorityProtectedPathIsUnauthorized() {
+        mockMvc.perform(get("/test/admin"))
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
     }
@@ -175,6 +216,9 @@ class AuthIntegrationTests(
         if (idToken == FORGED_ID_TOKEN) {
             given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken))
                 .willThrow(CustomException(ErrorCode.INVALID_ID_TOKEN))
+        } else if (idToken == UNAVAILABLE_ID_TOKEN) {
+            given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken))
+                .willThrow(CustomException(ErrorCode.SOCIAL_LOGIN_UNAVAILABLE))
         } else {
             val socialId = if (idToken == REGISTERED_ID_TOKEN) SOCIAL_ID else "unknown"
             given(socialTokenVerifier.verify(SocialProvider.KAKAO, idToken))
@@ -190,12 +234,43 @@ class AuthIntegrationTests(
         return jsonMapper.readTree(body).path("data").path("tokens").path("accessToken").asString()
     }
 
+    // 운영에 새 권한 정책을 추가하지 않고 필터의 401과 403 분기를 검증하기 위한 테스트 전용 체인이다.
+    @TestConfiguration(proxyBeanMethods = false)
+    class AuthorizationProbeConfiguration {
+        @Bean
+        @Order(0)
+        fun authorizationProbeFilterChain(
+            http: HttpSecurity,
+            jwtAuthenticationEntryPoint: JwtAuthenticationEntryPoint,
+            jwtAccessDeniedHandler: JwtAccessDeniedHandler,
+        ): SecurityFilterChain {
+            http.securityMatcher("/test/admin")
+            http {
+                csrf { disable() }
+                sessionManagement { sessionCreationPolicy = SessionCreationPolicy.STATELESS }
+                authorizeHttpRequests {
+                    authorize(anyRequest, hasAuthority("SCOPE_admin"))
+                }
+                oauth2ResourceServer {
+                    jwt { }
+                    authenticationEntryPoint = jwtAuthenticationEntryPoint
+                }
+                exceptionHandling {
+                    authenticationEntryPoint = jwtAuthenticationEntryPoint
+                    accessDeniedHandler = jwtAccessDeniedHandler
+                }
+            }
+            return http.build()
+        }
+    }
+
     companion object {
         private const val USER_ID = "0ABCDEFGHJKMN"
         private const val SOCIAL_ID = "kakao-user"
         private const val REGISTERED_ID_TOKEN = "registered-id-token"
         private const val UNREGISTERED_ID_TOKEN = "unregistered-id-token"
         private const val FORGED_ID_TOKEN = "forged-id-token"
+        private const val UNAVAILABLE_ID_TOKEN = "unavailable-id-token"
         private const val PROTECTED_PATH = "/test/me"
     }
 }

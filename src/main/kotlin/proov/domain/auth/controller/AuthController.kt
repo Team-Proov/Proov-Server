@@ -38,8 +38,7 @@ class AuthController(
     fun login(
         @Valid @RequestBody request: LoginRequest,
     ): ResponseEntity<ApiResponse<LoginResponse>> {
-        val loginResponse = authFacade.login(request.toCommand())
-        return ApiResponse.ok(loginResponse)
+        return ApiResponse.ok(authFacade.login(request.toCommand()))
     }
 
     @Operation(

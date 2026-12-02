@@ -1,7 +1,7 @@
 package proov.domain.auth.dto.response
 
-import proov.global.auth.jwt.dto.TokenDto
 import io.swagger.v3.oas.annotations.media.Schema
+import proov.global.auth.jwt.dto.TokenDto
 import java.time.Instant
 
 data class TokenResponse(

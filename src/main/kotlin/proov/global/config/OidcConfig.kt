@@ -15,6 +15,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.Duration
 
+// 소셜 검증기와 외부 클라이언트를 구성한다. 제공자별 로그인 규칙은 auth 도메인에 둔다.
 @Configuration
 @EnableScheduling
 @EnableConfigurationProperties(OAuthProperties::class)
@@ -47,8 +48,16 @@ class OidcConfig {
     private fun externalClient(): RestOperations {
         // 외부 장애가 요청 스레드와 작업 임대를 오래 점유하지 않도록 제한한다.
         return RestTemplate(SimpleClientHttpRequestFactory().apply {
-            setConnectTimeout(Duration.ofSeconds(1))
-            setReadTimeout(Duration.ofSeconds(3))
+            setConnectTimeout(CONNECT_TIMEOUT)
+            setReadTimeout(READ_TIMEOUT)
         })
+    }
+
+    companion object {
+        // 외부 서버와 연결을 맺는 대기를 최대 1초로 제한한다.
+        private val CONNECT_TIMEOUT = Duration.ofSeconds(1)
+
+        // 연결 후 응답 읽기 대기를 3초로 제한한다. 전체 로그인 시간의 상한은 아니다.
+        private val READ_TIMEOUT = Duration.ofSeconds(3)
     }
 }

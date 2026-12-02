@@ -18,9 +18,8 @@ import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Instant
 
-/**
- * 외부 ID 토큰을 신뢰하기 전에 서명과 필수 클레임을 검증해 계정 위조를 막는다.
- */
+// 소셜 로그인에서만 쓰는 제공자별 검증기다. 공통 API 인증과 달리 외부 ID 토큰에서 계정 식별자를 얻는다.
+// 공개키 조회와 서명 검증은 Nimbus에 맡기고, 제공자별 검증 기준과 오류 분류를 담당한다.
 class SocialTokenVerifier(
     properties: OAuthProperties,
     restOperations: RestOperations,
@@ -28,31 +27,37 @@ class SocialTokenVerifier(
     private val log = LoggerFactory.getLogger(javaClass)
     private val allowedClientIds = OidcProvider.entries.associate { it.socialProvider to it.clientIds(properties) }
 
-    private val decoders: Map<SocialProvider, JwtDecoder> =
-        OidcProvider.entries.associate { it.socialProvider to decoder(it, it.clientIds(properties), restOperations) }
+    private val decoders: Map<SocialProvider, JwtDecoder> = OidcProvider.entries.associate { provider ->
+        provider.socialProvider to createDecoder(provider, provider.clientIds(properties), restOperations)
+    }
 
     fun verify(
         provider: SocialProvider,
         idToken: String,
     ): VerifiedSocialIdentity {
-        // 토큰 오류와 제공자 장애를 구분해 앱이 재로그인·재시도를 결정하게 한다.
+        // 외부 라이브러리의 실패를 로그인 오류로 번역한다. HTTP 응답 작성은 GlobalExceptionHandler가 맡는다.
         val jwt = try {
             decoders.getValue(provider).decode(idToken)
-        } catch (e: BadJwtException) {
-            throw CustomException(ErrorCode.INVALID_ID_TOKEN, "${provider.name} ${e.message}", e)
-        } catch (e: JwtException) {
-            throw CustomException(ErrorCode.SOCIAL_LOGIN_UNAVAILABLE, "${provider.name} ${e.message}", e)
+        } catch (exception: BadJwtException) {
+            // 형식, 서명과 클레임이 잘못된 토큰은 401로 구분해 새 로그인을 유도한다.
+            throw CustomException(ErrorCode.INVALID_ID_TOKEN, "${provider.name} ${exception.message}", exception)
+        } catch (exception: JwtException) {
+            // 공개키 조회 같은 검증 인프라 실패는 503으로 구분해 정상 토큰을 잘못된 토큰으로 취급하지 않는다.
+            throw CustomException(ErrorCode.SOCIAL_LOGIN_UNAVAILABLE, "${provider.name} ${exception.message}", exception)
         }
+
         // 이메일 대신 제공자가 보장하는 계정 식별자로 회원을 찾는다.
         val socialId = jwt.subject?.takeIf { it.isNotBlank() }
             ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN, "${provider.name} sub 없음")
+
         // TODO(auth-nonce): Redis 장애에 로그인 가용성을 묶지 않는 요청 바인딩과 재전송 방어를 추가한다.
         val clientId = jwt.audience.orEmpty().singleOrNull()?.takeIf { it in allowedClientIds.getValue(provider) }
             ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN)
+
         return VerifiedSocialIdentity(provider, socialId, clientId)
     }
 
-    private fun decoder(
+    private fun createDecoder(
         provider: OidcProvider,
         clientIds: List<String>,
         restOperations: RestOperations,
@@ -60,7 +65,10 @@ class SocialTokenVerifier(
         if (clientIds.isEmpty()) {
             log.warn("{} client ID가 설정되지 않아 이 제공자의 ID 토큰은 모두 거절합니다.", provider.name)
         }
+
         val claimConverter = MappedJwtClaimSetConverter.withDefaults(emptyMap())
+
+        // 요청의 URL을 사용하지 않고 고정된 제공자 공개키로 서명을 확인한다. 키 캐시와 갱신은 Nimbus가 담당한다.
         return NimbusJwtDecoder.withJwkSetUri(provider.jwkSetUri)
             .restOperations(restOperations)
             .build()
@@ -71,11 +79,20 @@ class SocialTokenVerifier(
                         if (JwtClaimNames.IAT !in claims) remove(JwtClaimNames.IAT)
                     }
                 }
+
+                // 서명이 맞아도 다른 앱용이거나 만료된 토큰이면 거절하도록 필수 클레임을 함께 검증한다.
                 setJwtValidator(
                     DelegatingOAuth2TokenValidator(
+                        // exp를 필수로 요구하고 exp와 nbf를 허용 시간 오차와 함께 검증한다.
                         JwtTimestampValidator().apply { setAllowEmptyExpiryClaim(false) },
+
+                        // JwtClaimValidator는 null을 거절하므로 이 조건은 원본 iat의 존재를 요구한다.
                         JwtClaimValidator<Instant>(JwtClaimNames.IAT) { true },
+
+                        // 토큰을 보낸 provider와 실제 발급자가 같은지 확인한다.
                         JwtClaimValidator<String>(JwtClaimNames.ISS) { it in provider.issuers },
+
+                        // aud 중 하나가 우리 앱의 Client ID와 일치해야 다른 앱의 토큰을 사용할 수 없다.
                         JwtClaimValidator<List<String>>(JwtClaimNames.AUD) { audiences -> audiences.any { it in clientIds } },
                     ),
                 )

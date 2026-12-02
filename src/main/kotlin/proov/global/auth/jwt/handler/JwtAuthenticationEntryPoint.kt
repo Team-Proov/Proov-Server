@@ -13,6 +13,8 @@ import proov.global.auth.jwt.components.AccessTokenExpiryValidator
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 
+// Security 필터의 인증 실패를 401 공통 응답으로 연결한다. Controller에서 제출받은 소셜 ID 토큰 오류는 이 경로가 아니다.
+// BearerTokenAuthenticationFilter 또는 ExceptionTranslationFilter → 이 진입점 → GlobalExceptionHandler 순서로 처리한다.
 @Component
 class JwtAuthenticationEntryPoint(
     @Qualifier("handlerExceptionResolver")
@@ -24,21 +26,24 @@ class JwtAuthenticationEntryPoint(
         response: HttpServletResponse,
         authException: AuthenticationException,
     ) {
-        // 앱이 재인증 여부를 판단하도록 토큰 부재·만료·위변조를 구분한다.
+        // 토큰 부재, 만료와 그 외 오류를 구분해야 앱이 로그인이나 재발급을 선택할 수 있다.
         val errorCode = when {
             authException is InsufficientAuthenticationException -> ErrorCode.UNAUTHORIZED
             authException.hasValidationError(ErrorCode.AUTH_STORAGE_UNAVAILABLE.name) -> ErrorCode.AUTH_STORAGE_UNAVAILABLE
-            authException.isExpired() -> ErrorCode.EXPIRED_TOKEN
+            authException.hasExpiredTokenError() -> ErrorCode.EXPIRED_TOKEN
             else -> ErrorCode.INVALID_TOKEN
         }
-        // 필터에서 발생한 예외도 공통 응답 형식을 유지한다.
+
+        // 필터는 DispatcherServlet보다 앞에서 실행되므로 MVC 예외 처리기로 명시적으로 전달한다.
         resolver.resolveException(request, response, null, CustomException(errorCode))
     }
 
-    private fun Throwable.isExpired(): Boolean {
+    private fun Throwable.hasExpiredTokenError(): Boolean {
         return generateSequence(this) { it.cause }
             .filterIsInstance<JwtValidationException>()
-            .any { e -> e.errors.any { it.errorCode == AccessTokenExpiryValidator.EXPIRED_TOKEN } }
+            .any { validationException ->
+                validationException.errors.any { it.errorCode == AccessTokenExpiryValidator.EXPIRED_TOKEN }
+            }
     }
 
     private fun Throwable.hasValidationError(

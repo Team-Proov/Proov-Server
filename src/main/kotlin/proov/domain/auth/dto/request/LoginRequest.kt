@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import proov.domain.auth.dto.command.LoginCommand
 import proov.domain.user.enums.SocialProvider
+import proov.global.common.extension.ofIgnoreCase
 import proov.global.common.validation.ValidEnum
 import proov.global.common.validation.requireText
 import proov.global.exception.CustomException
@@ -20,6 +21,7 @@ data class LoginRequest(
     @field:NotBlank
     @field:ValidEnum(SocialProvider::class)
     val provider: String?,
+
     @field:NotBlank
     @field:Size(max = 16_384)
     @field:Schema(description = "소셜 로그인 제공자가 발급한 ID 토큰", nullable = false, requiredMode = Schema.RequiredMode.REQUIRED)
@@ -29,7 +31,7 @@ data class LoginRequest(
     val authorizationCode: String? = null,
 ) {
     fun toCommand(): LoginCommand {
-        val socialProvider = SocialProvider.ofIgnoreCase(provider)
+        val socialProvider = ofIgnoreCase<SocialProvider>(provider)
         if (socialProvider == SocialProvider.APPLE && authorizationCode.isNullOrBlank()) {
             throw CustomException(ErrorCode.INVALID_INPUT)
         }

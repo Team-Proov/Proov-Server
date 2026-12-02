@@ -26,6 +26,7 @@ import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
 
+// 검증된 소셜 신원으로 회원과 세션을 처리한다. 외부 호출은 Facade에서 끝내고 여기서 DB 트랜잭션을 연다.
 @Service
 class AuthService(
     private val userRepository: UserRepository,

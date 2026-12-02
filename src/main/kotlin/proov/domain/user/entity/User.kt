@@ -33,7 +33,7 @@ class User protected constructor(
 
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "회원 ID")
+    @Column(length = 13, columnDefinition = "varchar(13)", comment = "회원 IDX")
     // 저장 시 TSID가 할당되며, 외부의 임의 변경으로 회원 참조가 깨지는 것을 막는다.
     lateinit var id: String
         protected set

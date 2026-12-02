@@ -102,6 +102,30 @@ class SocialTokenVerifierTests {
     }
 
     @Test
+    fun rejectsTokenWithoutSubject() {
+        respondWithKeys()
+
+        assertErrorCode(idToken(subject = null), ErrorCode.INVALID_ID_TOKEN)
+    }
+
+    @Test
+    fun rejectsTokenWithBlankSubject() {
+        respondWithKeys()
+
+        assertErrorCode(idToken(subject = " "), ErrorCode.INVALID_ID_TOKEN)
+    }
+
+    @Test
+    fun reusesCachedKeysAcrossLoginRequests() {
+        server.expect(ExpectedCount.once(), requestTo(KAKAO_JWKS))
+            .andRespond(withSuccess(JWKSet(key.toPublicJWK()).toString(), MediaType.APPLICATION_JSON))
+
+        assertThat(verifier.verify(SocialProvider.KAKAO, idToken()).socialId).isEqualTo("kakao-user")
+        assertThat(verifier.verify(SocialProvider.KAKAO, idToken()).socialId).isEqualTo("kakao-user")
+        server.verify()
+    }
+
+    @Test
     fun rejectsMalformedToken() {
         assertErrorCode("not-a-jwt", ErrorCode.INVALID_ID_TOKEN)
     }
@@ -138,11 +162,12 @@ class SocialTokenVerifierTests {
         signingKey: RSAKey = key,
         includeExpiration: Boolean = true,
         includeIssuedAt: Boolean = true,
+        subject: String? = "kakao-user",
     ): String {
         val claims = JWTClaimsSet.Builder()
             .issuer(issuer)
             .audience(audience)
-            .subject("kakao-user")
+            .subject(subject)
             .apply {
                 if (includeIssuedAt) issueTime(Date.from(expiresAt.minus(Duration.ofHours(2))))
                 if (includeExpiration) expirationTime(Date.from(expiresAt))
