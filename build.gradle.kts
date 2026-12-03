@@ -45,6 +45,7 @@ dependencies {
 	testImplementation("io.kotest:kotest-extensions-spring:6.2.7")
 	testImplementation("io.mockk:mockk:1.14.12")
 	testImplementation("com.ninja-squad:springmockk:5.0.1")
+	testImplementation("com.navercorp.fixturemonkey:fixture-monkey-starter-kotlin:1.2.3")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
