@@ -6,9 +6,6 @@ spring:
     url: jdbc:postgresql://localhost/unused
     username: ""
     password: ""
-  flyway:
-    # ORM 검증과 배포 SQL 검증을 분리한다. 마이그레이션 테스트에서는 실제 Flyway를 직접 실행한다.
-    enabled: false
   jpa:
     hibernate:
       ddl-auto: create-drop

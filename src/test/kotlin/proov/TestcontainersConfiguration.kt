@@ -18,6 +18,5 @@ class TestcontainersConfiguration {
         SecureRandom().nextBytes(passwordBytes)
         return PostgreSQLContainer(DockerImageName.parse("postgres:17"))
             .withPassword(Base64.getUrlEncoder().withoutPadding().encodeToString(passwordBytes))
-            .withInitScript("db/legacy-auth.sql")
     }
 }

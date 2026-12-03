@@ -16,25 +16,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.servlet.resource.NoResourceFoundException
-import org.springframework.web.context.request.RequestContextHolder
-import org.springframework.web.context.request.ServletRequestAttributes
-import org.springframework.web.servlet.HandlerMapping
-import proov.global.common.logging.forSafeLogging
-import org.springframework.dao.DataAccessResourceFailureException
-import org.springframework.transaction.CannotCreateTransactionException
 
-// MVC와 Security에서 전달한 예외의 공통 응답과 실패 로그를 한곳에서 처리한다.
+// MVC와 Security에서 전달한 예외를 같은 오류 응답으로 변환한다.
 @RestControllerAdvice
 class GlobalExceptionHandler {
     private val log = LoggerFactory.getLogger(javaClass)
-
-    // 저장소 연결 실패는 잘못된 로그인으로 오인하지 않도록 재시도 가능한 503으로 구분한다.
-    @ExceptionHandler(DataAccessResourceFailureException::class, CannotCreateTransactionException::class)
-    fun handleStorageUnavailable(
-        exception: Exception,
-    ): ResponseEntity<ErrorResponse> {
-        return respond(exception, ErrorCode.AUTH_STORAGE_UNAVAILABLE)
-    }
 
     // 도메인에서 던진 커스텀 예외
     @ExceptionHandler(CustomException::class)
@@ -115,7 +101,7 @@ class GlobalExceptionHandler {
     fun handleNotAcceptable(
         exception: HttpMediaTypeNotAcceptableException,
     ): ResponseEntity<Void> {
-        logFailure(exception, ErrorCode.NOT_ACCEPTABLE, emptyMap())
+        log.warn("[{}] {}", ErrorCode.NOT_ACCEPTABLE.code, exception.javaClass.simpleName)
         return ResponseEntity.status(exception.statusCode).headers(exception.headers).build()
     }
 
@@ -142,32 +128,12 @@ class GlobalExceptionHandler {
         errors: Map<String, String> = emptyMap(),
         headers: HttpHeaders = HttpHeaders(),
     ): ResponseEntity<ErrorResponse> {
-        // 실패는 응답을 만드는 경계에서 한 번만 기록하고 검증기나 보안 핸들러에서 중복으로 남기지 않는다.
-        logFailure(exception, errorCode, errors)
-        return ResponseEntity.status(errorCode.status).headers(headers).body(ErrorResponse.of(errorCode, errors))
-    }
-
-    private fun logFailure(
-        exception: Exception,
-        errorCode: BaseErrorCode,
-        errors: Map<String, String>,
-    ) {
-        val event = when {
-            errorCode.status.is5xxServerError -> log.atError().setCause(exception.forSafeLogging())
-            errorCode.status.value() == 401 || errorCode.status.value() == 403 -> log.atWarn()
-            else -> log.atInfo()
+        when {
+            errorCode.status.is5xxServerError -> log.error("[{}] {}", errorCode.code, exception.message, exception)
+            exception is CustomException -> log.warn("[{}] {}", errorCode.code, exception.message)
+            else -> log.warn("[{}] {} {}", errorCode.code, exception.javaClass.simpleName, errors.keys)
         }
-        val request = (RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes)?.request
 
-        // 원본 URL, 쿼리, 본문과 예외 메시지는 제외한다. traceId와 spanId는 기존 Micrometer MDC를 사용한다.
-        event.addKeyValue("event.action", "http.request.failed")
-            .addKeyValue("error.code", errorCode.code)
-            .addKeyValue("http.response.status_code", errorCode.status.value())
-            .addKeyValue("http.request.method", request?.method ?: "unknown")
-            .addKeyValue("http.route", request?.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) ?: "unmapped")
-            .addKeyValue("error.type", exception.javaClass.name)
-            .addKeyValue("error.cause_type", exception.cause?.javaClass?.name)
-            .addKeyValue("error.fields", errors.keys.sorted())
-            .log("요청 처리 실패 code={}", errorCode.code)
+        return ResponseEntity.status(errorCode.status).headers(headers).body(ErrorResponse.of(errorCode, errors))
     }
 }

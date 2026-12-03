@@ -12,7 +12,6 @@ import com.ninjasquad.springmockk.MockkBean
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.extensions.spring.SpringExtension
-import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.mockk.clearMocks
 import io.mockk.every
@@ -65,9 +64,6 @@ import java.util.UUID
     "proov.oauth.apple.client-ids=integration-client",
     "proov.oauth.kakao.client-ids=integration-client",
     "proov.oauth.google.client-ids=integration-client",
-    "spring.flyway.enabled=true",
-    "spring.flyway.baseline-on-migrate=true",
-    "spring.jpa.hibernate.ddl-auto=validate",
 ])
 @AutoConfigureMockMvc
 @ApplyExtension(SpringExtension::class)
@@ -86,14 +82,10 @@ class AuthIntegrationTests(
 
     init {
         beforeSpec {
-            // 실제 배포 경로인 Flyway 실행과 JPA validate가 끝난 뒤 기존 회원 보존을 확인한다.
-            jdbcTemplate.queryForObject("select social_id from users where id = '0ABCDEFGHJKM0'", String::class.java) shouldBe "legacy-social"
             jdbcTemplate.queryForObject("show timezone", String::class.java) shouldBe "UTC"
         }
 
         beforeTest {
-            jdbcTemplate.update("delete from login_challenges")
-            jdbcTemplate.update("delete from refresh_tokens")
             jdbcTemplate.update("delete from users")
             registerUser(SocialProvider.KAKAO, USER_ID)
             clearMocks(restOperations)
@@ -101,32 +93,11 @@ class AuthIntegrationTests(
                 ResponseEntity.ok(JWKSet(signingKey.toPublicJWK()).toString())
         }
 
-        describe("소셜 로그인 시도 발급") {
-            it("제공자별로 일회용 로그인 토큰과 nonce를 발급한다") {
-                for (provider in SocialProvider.entries) {
-                    mockMvc.perform(post(CHALLENGE_PATH).contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonMapper.writeValueAsString(mapOf("provider" to provider.name))))
-                        .andExpect(status().isOk)
-                        .andExpect(jsonPath("$.data.loginToken").isNotEmpty)
-                        .andExpect(jsonPath("$.data.nonce").isNotEmpty)
-                        .andExpect(jsonPath("$.data.expiresAt").isNotEmpty)
-                }
-            }
-
-            it("지원하지 않는 제공자는 400을 반환한다") {
-                mockMvc.perform(post(CHALLENGE_PATH).contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"provider":"NAVER"}"""))
-                    .andExpect(status().isBadRequest)
-                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
-            }
-        }
-
         describe("소셜 로그인") {
-            it("Apple, Kakao와 Google의 서명 및 nonce를 확인하고 우리 토큰을 발급한다") {
+            it("Apple, Kakao와 Google의 서명과 필수 클레임을 확인하고 우리 토큰을 발급한다") {
                 for ((index, provider) in SocialProvider.entries.withIndex()) {
                     if (provider != SocialProvider.KAKAO) registerUser(provider, OTHER_USER_IDS[index])
-                    val attempt = issueAttempt(provider)
-                    mockMvc.perform(loginRequest(attempt, idToken(provider, attempt.nonce)))
+                    mockMvc.perform(loginRequest(idToken(provider), providerName = provider.name))
                         .andExpect(status().isOk)
                         .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
                         .andExpect(jsonPath("$.data.accessTokenExpiresAt").isNotEmpty)
@@ -134,98 +105,54 @@ class AuthIntegrationTests(
             }
 
             it("소문자 제공자와 오래된 Bearer 헤더가 있어도 로그인한다") {
-                val attempt = issueAttempt()
-                mockMvc.perform(loginRequest(attempt, idToken(nonce = attempt.nonce), providerName = "kakao")
+                mockMvc.perform(loginRequest(idToken(), providerName = "kakao")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt"))
                     .andExpect(status().isOk)
             }
 
             it("미가입 계정은 회원을 만들지 않고 404를 반환한다") {
-                val attempt = issueAttempt()
-                mockMvc.perform(loginRequest(attempt, idToken(nonce = attempt.nonce, subject = "unknown-user")))
+                mockMvc.perform(loginRequest(idToken(subject = "unknown-user")))
                     .andExpect(status().isNotFound)
                     .andExpect(jsonPath("$.code").value("SIGNUP_REQUIRED"))
             }
 
             it("다른 앱이나 발급자의 ID 토큰은 거절한다") {
                 for (tokenKind in listOf("audience", "issuer")) {
-                    val attempt = issueAttempt()
-                    val token = idToken(nonce = attempt.nonce,
+                    val token = idToken(
                         audience = if (tokenKind == "audience") "other-client" else CLIENT_ID,
                         issuer = if (tokenKind == "issuer") "https://other.example" else null)
-                    assertLoginError(attempt, token, "INVALID_ID_TOKEN")
+                    assertLoginError(token, "INVALID_ID_TOKEN")
                 }
             }
 
             it("만료 또는 필수 클레임 누락을 거절한다") {
                 for (tokenKind in listOf("expired", "no-exp", "no-iat", "no-sub", "blank-sub")) {
-                    val attempt = issueAttempt()
-                    val token = idToken(nonce = attempt.nonce,
+                    val token = idToken(
                         expiresAt = if (tokenKind == "expired") Instant.now().minusSeconds(3600) else Instant.now().plusSeconds(3600),
                         includeExpiration = tokenKind != "no-exp", includeIssuedAt = tokenKind != "no-iat",
                         subject = when (tokenKind) { "no-sub" -> null; "blank-sub" -> " "; else -> SOCIAL_ID })
-                    assertLoginError(attempt, token, "INVALID_ID_TOKEN")
+                    assertLoginError(token, "INVALID_ID_TOKEN")
                 }
             }
 
             it("형식이나 서명이 잘못된 토큰을 거절한다") {
-                val malformedAttempt = issueAttempt()
-                assertLoginError(malformedAttempt, "not-a-jwt", "INVALID_ID_TOKEN")
+                assertLoginError("not-a-jwt", "INVALID_ID_TOKEN")
 
-                val forgedAttempt = issueAttempt()
                 val otherKey = RSAKeyGenerator(2048).keyID(signingKey.keyID).generate()
-                assertLoginError(forgedAttempt, idToken(nonce = forgedAttempt.nonce, key = otherKey), "INVALID_ID_TOKEN")
-            }
-
-            it("nonce가 없거나 다른 로그인 시도의 nonce면 거절한다") {
-                for (nonce in listOf(null, "another-login-nonce")) {
-                    val attempt = issueAttempt()
-                    assertLoginError(attempt, idToken(nonce = nonce), "INVALID_ID_TOKEN")
-                }
-            }
-
-            it("사용한 로그인 시도와 다른 제공자의 시도를 거절한다") {
-                val attempt = issueAttempt()
-                val token = idToken(nonce = attempt.nonce)
-                mockMvc.perform(loginRequest(attempt, token)).andExpect(status().isOk)
-                assertLoginError(attempt, token, "LOGIN_ATTEMPT_INVALID")
-
-                val appleAttempt = issueAttempt(SocialProvider.APPLE)
-                assertLoginError(appleAttempt, idToken(nonce = appleAttempt.nonce), "LOGIN_ATTEMPT_INVALID", providerName = "KAKAO")
-            }
-
-            it("검증 전에 만료된 로그인 시도를 거절한다") {
-                val attempt = issueAttempt()
-                jdbcTemplate.update("update login_challenges set expires_at = now() - interval '1 minute'")
-                assertLoginError(attempt, idToken(nonce = attempt.nonce), "LOGIN_ATTEMPT_INVALID")
-            }
-
-            it("동시에 같은 시도를 제출해도 한 요청만 성공한다") {
-                val attempt = issueAttempt()
-                val token = idToken(nonce = attempt.nonce)
-                val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
-                try {
-                    val results = (1..2).map {
-                        executor.submit<Int> { mockMvc.perform(loginRequest(attempt, token)).andReturn().response.status }
-                    }.map { it.get() }.sorted()
-                    results.shouldContainExactly(listOf(200, 401))
-                } finally {
-                    executor.shutdownNow()
-                }
+                assertLoginError(idToken(key = otherKey), "INVALID_ID_TOKEN")
             }
 
             it("공개키 조회 장애는 잘못된 토큰이 아닌 503으로 응답한다") {
-                val attempt = issueAttempt()
                 val unknownKey = RSAKeyGenerator(2048).keyID(UUID.randomUUID().toString()).generate()
                 every { restOperations.exchange(any<RequestEntity<*>>(), String::class.java) } throws ResourceAccessException("unavailable")
-                mockMvc.perform(loginRequest(attempt, idToken(nonce = attempt.nonce, key = unknownKey)))
+                mockMvc.perform(loginRequest(idToken(key = unknownKey)))
                     .andExpect(status().isServiceUnavailable)
                     .andExpect(jsonPath("$.code").value("SOCIAL_LOGIN_UNAVAILABLE"))
             }
 
             it("필수값의 누락, null과 공백을 400으로 처리한다") {
-                for (body in listOf("""{}""", """{"provider":null,"idToken":"x","loginToken":"x"}""",
-                    """{"provider":"KAKAO","idToken":" ","loginToken":"x"}""")) {
+                for (body in listOf("""{}""", """{"provider":null,"idToken":"x"}""",
+                    """{"provider":"KAKAO","idToken":" "}""")) {
                     mockMvc.perform(post(LOGIN_PATH).contentType(MediaType.APPLICATION_JSON).content(body))
                         .andExpect(status().isBadRequest)
                         .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
@@ -238,7 +165,7 @@ class AuthIntegrationTests(
                     .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.provider.enum",
                         containsInAnyOrder("APPLE", "KAKAO", "GOOGLE")))
                     .andExpect(jsonPath("$.components.schemas.LoginRequest.required",
-                        containsInAnyOrder("provider", "idToken", "loginToken")))
+                        containsInAnyOrder("provider", "idToken")))
             }
         }
 
@@ -277,39 +204,26 @@ class AuthIntegrationTests(
         }
     }
 
-    private fun issueAttempt(
-        provider: SocialProvider = SocialProvider.KAKAO,
-    ): Attempt {
-        val body = mockMvc.perform(post(CHALLENGE_PATH).contentType(MediaType.APPLICATION_JSON)
-            .content(jsonMapper.writeValueAsString(mapOf("provider" to provider.name))))
-            .andExpect(status().isOk).andReturn().response.contentAsString
-        val data = jsonMapper.readTree(body).path("data")
-        return Attempt(provider, data.path("loginToken").asString(), data.path("nonce").asString())
-    }
-
     private fun loginRequest(
-        attempt: Attempt,
         idToken: String,
-        providerName: String = attempt.provider.name,
+        providerName: String = SocialProvider.KAKAO.name,
     ): org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder {
         return post(LOGIN_PATH).contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsString(
-            mapOf("provider" to providerName, "idToken" to idToken, "loginToken" to attempt.loginToken),
+            mapOf("provider" to providerName, "idToken" to idToken),
         ))
     }
 
     private fun assertLoginError(
-        attempt: Attempt,
         token: String,
         errorCode: String,
-        providerName: String = attempt.provider.name,
+        providerName: String = SocialProvider.KAKAO.name,
     ) {
-        mockMvc.perform(loginRequest(attempt, token, providerName)).andExpect(status().isUnauthorized)
+        mockMvc.perform(loginRequest(token, providerName)).andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.code").value(errorCode))
     }
 
     private fun accessToken(): String {
-        val attempt = issueAttempt()
-        val body = mockMvc.perform(loginRequest(attempt, idToken(nonce = attempt.nonce)))
+        val body = mockMvc.perform(loginRequest(idToken()))
             .andExpect(status().isOk).andReturn().response.contentAsString
         return jsonMapper.readTree(body).path("data").path("accessToken").asString()
     }
@@ -324,7 +238,6 @@ class AuthIntegrationTests(
 
     private fun idToken(
         provider: SocialProvider = SocialProvider.KAKAO,
-        nonce: String?,
         audience: String = CLIENT_ID,
         issuer: String? = null,
         expiresAt: Instant = Instant.now().plusSeconds(3600),
@@ -335,19 +248,13 @@ class AuthIntegrationTests(
     ): String {
         val metadata = OidcProvider.entries.first { it.socialProvider == provider }
         val claims = JWTClaimsSet.Builder().issuer(issuer ?: metadata.issuers.first()).audience(audience)
-            .subject(subject).claim("nonce", nonce).apply {
+            .subject(subject).apply {
                 if (includeIssuedAt) issueTime(Date.from(Instant.now().minusSeconds(60)))
                 if (includeExpiration) expirationTime(Date.from(expiresAt))
             }.build()
         return SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.keyID).build(), claims)
             .apply { sign(RSASSASigner(key)) }.serialize()
     }
-
-    private class Attempt(
-        val provider: SocialProvider,
-        val loginToken: String,
-        val nonce: String,
-    )
 
     // 실제 운영 권한을 추가하지 않고 401과 403을 요청 수준에서 구분하기 위한 테스트 전용 체인이다.
     @TestConfiguration(proxyBeanMethods = false)
@@ -379,7 +286,6 @@ class AuthIntegrationTests(
 
     companion object {
         private const val LOGIN_PATH = "/api/v1/auth/login"
-        private const val CHALLENGE_PATH = "/api/v1/auth/challenges"
         private const val CLIENT_ID = "integration-client"
         private const val SOCIAL_ID = "social-user"
         private const val USER_ID = "0ABCDEFGHJKMN"
