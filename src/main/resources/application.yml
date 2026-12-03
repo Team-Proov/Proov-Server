@@ -12,6 +12,10 @@ spring:
     hikari:
       connection-timeout: 3000
       connection-init-sql: SET TIME ZONE 'UTC'
+  flyway:
+    # 기존 DB를 자동으로 신뢰하지 않는다. 백업과 스키마 확인을 마친 환경에서 최초 한 번만 활성화한다.
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
+    baseline-version: 0
   jpa:
     open-in-view: false
     hibernate:
@@ -27,6 +31,10 @@ spring:
     locale-resolver: fixed
 
 proov:
+  auth:
+    login-challenge:
+      ttl: ${LOGIN_CHALLENGE_TTL:5m}
+      cleanup-delay: ${LOGIN_CHALLENGE_CLEANUP_DELAY:1m}
   jwt:
     issuer: proov
     secret: ${JWT_SECRET}

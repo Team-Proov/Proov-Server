@@ -10,8 +10,11 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.auth.dto.request.LoginRequest
+import proov.domain.auth.dto.request.LoginChallengeRequest
+import proov.domain.auth.dto.response.LoginChallengeResponse
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.service.AuthService
+import proov.domain.auth.service.LoginChallengeService
 import proov.global.common.response.ApiResponse
 
 @Tag(name = "Auth", description = "소셜 로그인")
@@ -20,7 +23,16 @@ import proov.global.common.response.ApiResponse
 @RequestMapping("/api/v1/auth")
 class AuthController(
     private val authService: AuthService,
+    private val loginChallengeService: LoginChallengeService,
 ) {
+
+    @Operation(summary = "소셜 로그인 시도 발급", description = "nonce를 SDK에 전달하고 로그인 시 loginToken을 함께 보냅니다. 기본 5분 동안 한 번만 사용할 수 있습니다.")
+    @PostMapping("/challenges")
+    fun challenge(
+        @Valid @RequestBody request: LoginChallengeRequest,
+    ): ResponseEntity<ApiResponse<LoginChallengeResponse>> {
+        return ApiResponse.ok(loginChallengeService.issue(request.toCommand()))
+    }
 
     @Operation(
         summary = "소셜 로그인",

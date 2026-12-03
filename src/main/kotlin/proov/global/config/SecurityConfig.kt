@@ -38,6 +38,7 @@ class SecurityConfig(
             authorizeHttpRequests {
                 PERMIT_ALL.forEach { authorize(it, permitAll) }
                 authorize(HttpMethod.POST, LOGIN_PATH, permitAll)
+                authorize(HttpMethod.POST, LOGIN_CHALLENGE_PATH, permitAll)
                 authorize(anyRequest, authenticated)
             }
 
@@ -48,7 +49,7 @@ class SecurityConfig(
                 // 로그인은 본문의 ID 토큰으로 인증한다. 앱에 남은 오래된 Bearer 헤더가 새 로그인을 막지 않게 한다.
                 bearerTokenResolver = BearerTokenResolver { request ->
                     val requestPath = request.requestURI.removePrefix(request.contextPath)
-                    if (request.method == HttpMethod.POST.name() && requestPath == LOGIN_PATH) {
+                    if (request.method == HttpMethod.POST.name() && requestPath in PUBLIC_AUTH_PATHS) {
                         null
                     } else {
                         defaultBearerTokenResolver.resolve(request)
@@ -73,6 +74,8 @@ class SecurityConfig(
 
     companion object {
         private const val LOGIN_PATH = "/api/v1/auth/login"
+        private const val LOGIN_CHALLENGE_PATH = "/api/v1/auth/challenges"
+        private val PUBLIC_AUTH_PATHS = setOf(LOGIN_PATH, LOGIN_CHALLENGE_PATH)
         private val PERMIT_ALL = arrayOf(
             // 인증 없이 API 문서를 확인할 수 있도록 공개한다. 문서 Bean은 prod에서 비활성화한다.
             "/swagger-ui.html",
