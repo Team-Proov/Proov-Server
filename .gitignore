@@ -12,6 +12,7 @@ build/
 .env
 .env.*
 !.env.sample
+!.env.test.sample
 
 ### IntelliJ IDEA ###
 .idea
