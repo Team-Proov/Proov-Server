@@ -8,6 +8,8 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtEncoder
+import org.springframework.security.oauth2.jwt.JwtClaimNames
+import org.springframework.security.oauth2.jwt.JwtClaimValidator
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
@@ -36,6 +38,9 @@ class JwtConfig(
                 DelegatingOAuth2TokenValidator(
                     AccessTokenExpiryValidator(),
                     JwtIssuerValidator(properties.issuer),
+
+                    // 컨트롤러에 도달하기 전에 회원 IDX가 없는 토큰을 401로 거절한다.
+                    JwtClaimValidator<String>(JwtClaimNames.SUB) { it.isNotBlank() },
                 ),
             )
         }
