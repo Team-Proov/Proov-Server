@@ -32,7 +32,7 @@ class JwtSecurityIntegrationTest(
     @Autowired private val jsonMapper: JsonMapper,
 ) : IntegrationSpec() {
     init {
-        context("보호 API의 Access Token 인증") {
+        context("로그인이 필요한 API의 Access Token 인증") {
             test("우리 토큰으로 회원 IDX를 확인한다") {
                 // given
                 val token = accessTokenGenerator.generate(USER_ID).value
@@ -83,6 +83,18 @@ class JwtSecurityIntegrationTest(
                 val response = getWithToken("/test/me", token)
 
                 assertError(response, ErrorCode.EXPIRED_TOKEN)
+            }
+
+            test("회원 IDX가 없으면 프로필 컨트롤러에 도달하기 전에 거절한다") {
+                val token = accessToken { claims { it.remove("sub") } }
+
+                assertError(getWithToken("/api/v1/users/me", token), ErrorCode.INVALID_TOKEN)
+            }
+
+            test("회원 IDX가 공백이면 프로필 컨트롤러에 도달하기 전에 거절한다") {
+                val token = accessToken { subject("   ") }
+
+                assertError(getWithToken("/api/v1/users/me", token), ErrorCode.INVALID_TOKEN)
             }
 
             test("만료 시각이 없으면 401 INVALID_TOKEN을 반환한다") {
