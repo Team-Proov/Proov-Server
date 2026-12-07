@@ -9,6 +9,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldHaveLength
 import io.kotest.matchers.string.shouldNotBeBlank
+import io.kotest.assertions.throwables.shouldThrow
 import io.mockk.clearMocks
 import io.mockk.every
 import org.springframework.beans.factory.annotation.Autowired
@@ -25,6 +26,7 @@ import proov.IntegrationSpec
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.dto.request.SignupRequest
 import proov.domain.user.repository.UserRepository
+import proov.domain.user.service.UserService
 import proov.fixtures.OidcTokenFixture
 import proov.fixtures.loginRequestFixture
 import proov.fixtures.signupRequestFixture
@@ -45,6 +47,7 @@ class AuthControllerSignupTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val userRepository: UserRepository,
     @Autowired private val jsonMapper: JsonMapper,
+    @Autowired private val userService: UserService,
 ) : IntegrationSpec() {
     @field:MockkBean(name = "oidcRestOperations")
     private lateinit var restOperations: RestOperations
@@ -199,11 +202,34 @@ class AuthControllerSignupTest(
                 userRepository.findAll().single().nickname shouldBe "가".repeat(15)
             }
 
+            test("분해된 한글은 NFC로 합친 뒤 15자를 검사한다") {
+                register("decomposed-account", "\u1100\u1161\u11A8".repeat(15))
+                userRepository.findAll().single().nickname shouldBe "각".repeat(15)
+            }
+
+            test("원문 100자는 정리 후 저장하고 101자는 정리 전에 거절한다") {
+                register("raw-limit-account", " ".repeat(99) + "가")
+                assertError(signup(request("raw-over-limit-account", " ".repeat(100) + "나")), ErrorCode.INVALID_INPUT)
+                userRepository.count() shouldBe 1L
+            }
+
+            test("정리 후 16자인 닉네임은 길이 오류로 거절한다") {
+                assertError(signup(request("normalized-over-limit", "가".repeat(16))), ErrorCode.NICKNAME_LENGTH)
+            }
+
+            listOf("♥", "©", "™", "☀", "✔", "♡", "☆").forEach { symbol ->
+                test("텍스트 기호 $symbol 은 가입과 사용 가능 여부 조회에서 허용한다") {
+                    data(availability(symbol)).path("available").asBoolean() shouldBe true
+                    register("text-symbol-account", symbol)
+                    data(availability(symbol)).path("available").asBoolean() shouldBe false
+                }
+            }
+
             test("공백만 입력한 닉네임은 미입력으로 거절한다") {
                 assertError(signup(request("blank-account", "   ")), ErrorCode.INVALID_INPUT)
             }
 
-            listOf("가은😀", "가은1️⃣").forEach { nickname ->
+            listOf("가은😀", "가은1️⃣", "가은1\u20E3", "가은💗", "가은🇰🇷").forEach { nickname ->
                 test("이모지 닉네임 $nickname 거절") {
                     assertError(signup(request("emoji-account", nickname)), ErrorCode.NICKNAME_EMOJI_NOT_ALLOWED)
                 }
@@ -211,6 +237,24 @@ class AuthControllerSignupTest(
 
             test("눈에 보이지 않는 제어 문자만으로 가입할 수 없다") {
                 assertError(signup(request("invisible-account", "\u200B")), ErrorCode.NICKNAME_INVALID_CHAR)
+            }
+
+            listOf(0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180D, 0x180E, 0x180F, 0x200B, 0x2800, 0x3164, 0xFE00, 0xFE0F, 0xFFA0, 0xE0100, 0xE01EF).forEach { codePoint ->
+                test("U+${codePoint.toString(16).uppercase()} 단독 입력과 기존 닉네임 뒤에 붙이는 우회를 두 API 모두 거절한다") {
+                    register("visible-account", "민경")
+                    val invisible = String(Character.toChars(codePoint))
+
+                    listOf(invisible, "민경" + invisible).forEach { nickname ->
+                        assertError(signup(request("invisible-account", nickname)), ErrorCode.NICKNAME_INVALID_CHAR)
+                        assertError(availability(nickname), ErrorCode.NICKNAME_INVALID_CHAR)
+                    }
+                    userRepository.count() shouldBe 1L
+                }
+            }
+
+            test("텍스트 기호를 이모지로 바꾸는 선택자도 거절한다") {
+                assertError(signup(request("emoji-selector", "♥\uFE0F")), ErrorCode.NICKNAME_INVALID_CHAR)
+                assertError(availability("♥\uFE0F"), ErrorCode.NICKNAME_INVALID_CHAR)
             }
 
             test("정규화한 닉네임이 중복되면 수정 후 다시 제출할 수 있다") {
@@ -241,7 +285,67 @@ class AuthControllerSignupTest(
             }
 
             test("중복 확인의 과도하게 긴 입력은 거절한다") {
-                assertError(availability("가".repeat(1000)), ErrorCode.NICKNAME_LENGTH)
+                assertError(availability("가".repeat(1000)), ErrorCode.INVALID_INPUT)
+            }
+
+            test("중복 확인도 원문 100자와 정리 후 15자 제한을 구분한다") {
+                data(availability(" ".repeat(99) + "가")).path("available").asBoolean() shouldBe true
+                assertError(availability(" ".repeat(100) + "가"), ErrorCode.INVALID_INPUT)
+                assertError(availability("가".repeat(16)), ErrorCode.NICKNAME_LENGTH)
+            }
+        }
+
+        test("서비스를 직접 호출해도 과도한 원문은 DB에 보내기 전에 거절한다") {
+            shouldThrow<proov.global.exception.CustomException> {
+                userService.isNicknameAvailable(" ".repeat(100) + "가")
+            }.errorCode shouldBe ErrorCode.INVALID_INPUT
+        }
+
+        context("공개 API의 메서드와 context path") {
+            test("context path가 있어도 로그인은 오래된 Bearer 헤더를 무시한다") {
+                val response = mockMvc.post("/proov/api/v1/auth/login") {
+                    contextPath = "/proov"
+                    header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = jsonMapper.writeValueAsString(socialRequest("context-login"))
+                }.andReturn().response
+
+                response.status shouldBe 200
+            }
+
+            test("context path가 있어도 회원가입은 오래된 Bearer 헤더를 무시한다") {
+                val response = mockMvc.post("/proov/api/v1/auth/signup") {
+                    contextPath = "/proov"
+                    header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = jsonMapper.writeValueAsString(request("context-signup"))
+                }.andReturn().response
+
+                response.status shouldBe 201
+            }
+
+            test("context path가 있어도 닉네임 조회는 오래된 Bearer 헤더를 무시한다") {
+                val response = mockMvc.get("/proov/api/v1/nicknames/availability") {
+                    contextPath = "/proov"
+                    header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt")
+                    param("value", "수달")
+                }.andReturn().response
+
+                response.status shouldBe 200
+            }
+
+            listOf("/api/v1/auth/login", "/api/v1/auth/signup").forEach { path ->
+                test("GET $path 는 POST 공개 설정을 공유하지 않는다") {
+                    assertError(mockMvc.get(path).andReturn().response, ErrorCode.UNAUTHORIZED)
+                }
+            }
+
+            test("POST 닉네임 조회는 GET 공개 설정을 공유하지 않는다") {
+                assertError(mockMvc.post("/api/v1/nicknames/availability").andReturn().response, ErrorCode.UNAUTHORIZED)
+            }
+
+            test("context path가 있는 프로필 조회도 인증 없이 접근할 수 없다") {
+                assertError(mockMvc.get("/proov/api/v1/users/me") { contextPath = "/proov" }.andReturn().response, ErrorCode.UNAUTHORIZED)
             }
         }
 

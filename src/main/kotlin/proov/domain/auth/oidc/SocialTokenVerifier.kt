@@ -25,7 +25,6 @@ class SocialTokenVerifier(
     restOperations: RestOperations,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val allowedClientIds = OidcProvider.entries.associate { it.socialProvider to it.clientIds(properties) }
 
     private val decoders: Map<SocialProvider, JwtDecoder> = OidcProvider.entries.associate { provider ->
         provider.socialProvider to createDecoder(provider, provider.clientIds(properties), restOperations)
@@ -50,10 +49,7 @@ class SocialTokenVerifier(
         val socialId = jwt.subject?.takeIf { it.isNotBlank() }
             ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN, "${provider.name} sub 없음")
 
-        val clientId = jwt.audience.orEmpty().singleOrNull()?.takeIf { it in allowedClientIds.getValue(provider) }
-            ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN)
-
-        return VerifiedSocialAccount.of(provider, socialId, clientId)
+        return VerifiedSocialAccount.of(provider, socialId)
     }
 
     private fun createDecoder(
@@ -91,8 +87,8 @@ class SocialTokenVerifier(
                         // 토큰을 보낸 provider와 실제 발급자가 같은지 확인한다.
                         JwtClaimValidator<String>(JwtClaimNames.ISS) { it in provider.issuers },
 
-                        // aud 중 하나가 우리 앱의 Client ID와 일치해야 다른 앱의 토큰을 사용할 수 없다.
-                        JwtClaimValidator<List<String>>(JwtClaimNames.AUD) { audiences -> audiences.any { it in clientIds } },
+                        // 검증한 앱 대상을 하나로 확정해야 다른 앱용 토큰이나 모호한 audience를 허용하지 않는다.
+                        JwtClaimValidator<List<String>>(JwtClaimNames.AUD) { audiences -> audiences.singleOrNull() in clientIds },
                     ),
                 )
             }

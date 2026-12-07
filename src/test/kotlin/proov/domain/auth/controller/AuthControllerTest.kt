@@ -162,6 +162,7 @@ class AuthControllerTest(
             context("ID 토큰 검증 실패") {
                 val invalidClaims: Map<String, JWTClaimsSet.Builder.() -> Unit> = linkedMapOf(
                     "다른 앱의 audience" to { audience("another-client") },
+                    "우리 앱과 다른 앱이 섞인 audience" to { audience(listOf("integration-client", "another-client")) },
                     "다른 서비스의 issuer" to { issuer("https://another.example") },
                     "만료된 exp" to { expirationTime(Date.from(Instant.now().minusSeconds(3600))) },
                     "누락된 exp" to { expirationTime(null) },
