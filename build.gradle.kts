@@ -1,3 +1,6 @@
+import java.security.SecureRandom
+import java.util.Base64
+
 plugins {
 	kotlin("jvm") version "2.3.21"
 	kotlin("plugin.spring") version "2.3.21"
@@ -24,6 +27,8 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
+	implementation("org.springframework.boot:spring-boot-starter-security")
+	implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
 	implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
 	implementation("io.hypersistence:hypersistence-utils-hibernate-73:3.16.0")
@@ -31,11 +36,16 @@ dependencies {
 	implementation("org.jetbrains.kotlin:kotlin-reflect")
 	runtimeOnly("org.postgresql:postgresql")
 	testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+	testImplementation("org.springframework.boot:spring-boot-starter-security-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
-	testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
-	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-postgresql")
+	testImplementation("io.kotest:kotest-runner-junit5:6.2.7")
+	testImplementation("io.kotest:kotest-assertions-core:6.2.7")
+	testImplementation("io.kotest:kotest-extensions-spring:6.2.7")
+	testImplementation("io.mockk:mockk:1.14.12")
+	testImplementation("com.ninja-squad:springmockk:5.0.1")
+	testImplementation("com.navercorp.fixturemonkey:fixture-monkey-starter-kotlin:1.2.3")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -61,4 +71,11 @@ tasks.bootJar {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	doFirst {
+		environment("SPRING_PROFILES_ACTIVE", "test")
+		environment("PROOV_CONFIG_IMPORT", "optional:file:.env.test[.properties]")
+		val randomBytes = ByteArray(48)
+		SecureRandom().nextBytes(randomBytes)
+		environment("TEST_JWT_SECRET_FALLBACK", Base64.getEncoder().encodeToString(randomBytes))
+	}
 }

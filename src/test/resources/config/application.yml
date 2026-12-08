@@ -1,0 +1,15 @@
+spring:
+  config:
+    import: optional:file:.env.test[.properties]
+  datasource:
+    # Testcontainers 연결 정보가 대체한다. 로컬 또는 운영 DB 설정은 테스트에서 읽지 않는다.
+    url: jdbc:postgresql://localhost/unused
+    username: ""
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+proov:
+  jwt:
+    secret: "${TEST_JWT_SECRET:${TEST_JWT_SECRET_FALLBACK}}"
