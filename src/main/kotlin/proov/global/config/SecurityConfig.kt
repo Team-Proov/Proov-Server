@@ -9,6 +9,8 @@ import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver
 import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+import org.springframework.security.web.util.matcher.RequestMatcher
 import proov.global.auth.jwt.handler.JwtAccessDeniedHandler
 import proov.global.auth.jwt.handler.JwtAuthenticationEntryPoint
 
@@ -37,7 +39,7 @@ class SecurityConfig(
             // 로그인과 공개 운영 경로만 익명으로 허용한다. 현재 나머지 경로는 인증 여부만 확인한다.
             authorizeHttpRequests {
                 PERMIT_ALL.forEach { authorize(it, permitAll) }
-                authorize(HttpMethod.POST, LOGIN_PATH, permitAll)
+                PUBLIC_API.forEach { authorize(it, permitAll) }
                 authorize(anyRequest, authenticated)
             }
 
@@ -47,8 +49,7 @@ class SecurityConfig(
 
                 // 로그인은 본문의 ID 토큰으로 인증한다. 앱에 남은 오래된 Bearer 헤더가 새 로그인을 막지 않게 한다.
                 bearerTokenResolver = BearerTokenResolver { request ->
-                    val requestPath = request.requestURI.removePrefix(request.contextPath)
-                    if (request.method == HttpMethod.POST.name() && requestPath == LOGIN_PATH) {
+                    if (PUBLIC_API.any { it.matches(request) }) {
                         null
                     } else {
                         defaultBearerTokenResolver.resolve(request)
@@ -72,7 +73,15 @@ class SecurityConfig(
     }
 
     companion object {
-        private const val LOGIN_PATH = "/api/v1/auth/login"
+        // 공개 여부와 Bearer 인증 생략이 같은 HTTP 메서드와 경로를 사용한다.
+        private val PUBLIC_API: List<RequestMatcher> = PathPatternRequestMatcher.withDefaults().run {
+            listOf(
+                matcher(HttpMethod.POST, "/api/v1/auth/login"),
+                matcher(HttpMethod.POST, "/api/v1/auth/signup"),
+                matcher(HttpMethod.GET, "/api/v1/nicknames/availability"),
+            )
+        }
+
         private val PERMIT_ALL = arrayOf(
             // 인증 없이 API 문서를 확인할 수 있도록 공개한다. 문서 Bean은 prod에서 비활성화한다.
             "/swagger-ui.html",

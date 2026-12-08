@@ -9,27 +9,37 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
-import proov.domain.auth.dto.request.LoginRequest
+import proov.domain.auth.dto.request.SignupRequest
 import proov.domain.auth.dto.response.TokenResponse
-import proov.domain.auth.service.AuthService
+import proov.domain.auth.dto.request.LoginRequest
+import proov.domain.auth.dto.response.LoginResponse
+import proov.domain.auth.facade.AuthFacade
 import proov.global.common.response.ApiResponse
 
-@Tag(name = "Auth", description = "소셜 로그인")
+@Tag(name = "Auth", description = "소셜 로그인과 회원가입")
 @SecurityRequirements
 @RestController
 @RequestMapping("/api/v1/auth")
 class AuthController(
-    private val authService: AuthService,
+    private val authFacade: AuthFacade,
 ) {
 
     @Operation(
-        summary = "소셜 로그인",
-        description = "애플, 카카오, 구글 ID 토큰으로 로그인합니다. 가입되지 않은 계정이면 404 SIGNUP_REQUIRED를 반환합니다.",
+        summary = "소셜 로그인 API",
+        description = "기존 회원은 로그인 토큰을, 미가입 계정은 프로필 입력이 필요하다는 결과만 반환합니다.",
     )
     @PostMapping("/login")
     fun login(
         @Valid @RequestBody request: LoginRequest,
+    ): ResponseEntity<ApiResponse<LoginResponse>> {
+        return ApiResponse.ok(authFacade.login(request.toCommand()))
+    }
+
+    @Operation(summary = "회원가입 API", description = "소셜 ID 토큰을 서버에서 검증한 뒤 닉네임을 저장하고 로그인 토큰을 발급합니다.")
+    @PostMapping("/signup")
+    fun signup(
+        @Valid @RequestBody request: SignupRequest,
     ): ResponseEntity<ApiResponse<TokenResponse>> {
-        return ApiResponse.ok(authService.login(request.toCommand()))
+        return ApiResponse.created(authFacade.signup(request.toCommand()))
     }
 }

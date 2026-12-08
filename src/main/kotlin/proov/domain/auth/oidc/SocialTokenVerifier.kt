@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.web.client.RestOperations
 import proov.domain.user.enums.SocialProvider
+import proov.domain.auth.dto.VerifiedSocialAccount
 import proov.global.config.OAuthProperties
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -32,7 +33,7 @@ class SocialTokenVerifier(
     fun verify(
         provider: SocialProvider,
         idToken: String,
-    ): String {
+    ): VerifiedSocialAccount {
         // 외부 라이브러리의 실패를 로그인 오류로 번역한다. HTTP 응답 작성은 GlobalExceptionHandler가 맡는다.
         val jwt = try {
             decoders.getValue(provider).decode(idToken)
@@ -45,8 +46,10 @@ class SocialTokenVerifier(
         }
 
         // 이메일 대신 제공자가 보장하는 계정 식별자로 회원을 찾는다.
-        return jwt.subject?.takeIf { it.isNotBlank() }
+        val socialId = jwt.subject?.takeIf { it.isNotBlank() }
             ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN, "${provider.name} sub 없음")
+
+        return VerifiedSocialAccount.of(provider, socialId)
     }
 
     private fun createDecoder(
@@ -84,8 +87,8 @@ class SocialTokenVerifier(
                         // 토큰을 보낸 provider와 실제 발급자가 같은지 확인한다.
                         JwtClaimValidator<String>(JwtClaimNames.ISS) { it in provider.issuers },
 
-                        // aud 중 하나가 우리 앱의 Client ID와 일치해야 다른 앱의 토큰을 사용할 수 없다.
-                        JwtClaimValidator<List<String>>(JwtClaimNames.AUD) { audiences -> audiences.any { it in clientIds } },
+                        // 검증한 앱 대상을 하나로 확정해야 다른 앱용 토큰이나 모호한 audience를 허용하지 않는다.
+                        JwtClaimValidator<List<String>>(JwtClaimNames.AUD) { audiences -> audiences.singleOrNull() in clientIds },
                     ),
                 )
             }

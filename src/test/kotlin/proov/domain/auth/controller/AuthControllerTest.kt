@@ -76,7 +76,7 @@ class AuthControllerTest(
 
                         // then
                         val body = jsonMapper.readTree(response.contentAsString)
-                        val data = body.path("data")
+                        val data = body.path("data").path("tokens")
                         val accessToken = jwtDecoder.decode(data.path("accessToken").asString())
                         assertSoftly {
                             response.status shouldBe HttpStatus.OK.value()
@@ -143,7 +143,7 @@ class AuthControllerTest(
             }
 
             context("가입하지 않은 계정") {
-                test("404 SIGNUP_REQUIRED를 반환하고 회원을 생성하지 않는다") {
+                test("미가입 여부만 반환하고 회원은 아직 생성하지 않는다") {
                     // given
                     val request = loginRequestFixture(tokens.idToken(socialId = "new-social-user"))
 
@@ -151,7 +151,10 @@ class AuthControllerTest(
                     val response = login(request)
 
                     // then
-                    assertError(response, ErrorCode.SIGNUP_REQUIRED)
+                    val data = jsonMapper.readTree(response.contentAsString).path("data")
+                    response.status shouldBe HttpStatus.OK.value()
+                    data.path("isCompletedSignUp").asBoolean() shouldBe false
+                    data.has("signupToken") shouldBe false
                     userRepository.count() shouldBe 0L
                 }
             }
@@ -159,6 +162,7 @@ class AuthControllerTest(
             context("ID 토큰 검증 실패") {
                 val invalidClaims: Map<String, JWTClaimsSet.Builder.() -> Unit> = linkedMapOf(
                     "다른 앱의 audience" to { audience("another-client") },
+                    "우리 앱과 다른 앱이 섞인 audience" to { audience(listOf("integration-client", "another-client")) },
                     "다른 서비스의 issuer" to { issuer("https://another.example") },
                     "만료된 exp" to { expirationTime(Date.from(Instant.now().minusSeconds(3600))) },
                     "누락된 exp" to { expirationTime(null) },
@@ -239,6 +243,7 @@ class AuthControllerTest(
         context("API 문서와 DB 설정") {
             test("Swagger는 검증에 사용하는 enum 목록과 필수값을 표시한다") {
                 val response = mockMvc.get("/v3/api-docs").andReturn().response
+                val paths = jsonMapper.readTree(response.contentAsString).path("paths")
                 val schema = jsonMapper.readTree(response.contentAsString)
                     .path("components").path("schemas").path("LoginRequest")
 
@@ -246,6 +251,8 @@ class AuthControllerTest(
                     response.status shouldBe HttpStatus.OK.value()
                     schema.path("properties").path("provider").path("enum").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("APPLE", "KAKAO", "GOOGLE")
+                    paths.path("/api/v1/auth/signup").has("post") shouldBe true
+                    paths.has("/api/v1/users") shouldBe false
                     schema.path("required").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("provider", "idToken")
                 }

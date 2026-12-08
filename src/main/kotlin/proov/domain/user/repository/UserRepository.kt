@@ -9,4 +9,8 @@ interface UserRepository : JpaRepository<User, String> {
         socialProvider: SocialProvider,
         socialId: String,
     ): User?
+
+    fun existsByNicknameKey(
+        nicknameKey: String,
+    ): Boolean
 }
