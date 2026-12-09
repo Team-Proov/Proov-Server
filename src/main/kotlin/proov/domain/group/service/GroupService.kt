@@ -62,17 +62,17 @@ class GroupService(
         userId: String,
         inviteCode: String,
     ): GroupPreviewResponse {
-        val group = groupRepository.findByInviteCode(inviteCode) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
-        if (group.endedAt != null) {
+        val preview = groupRepository.findInvitationPreview(inviteCode, userId, GroupMemberRole.OWNER)
+            ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+        if (preview.targetGroup.endedAt != null) {
             throw CustomException(ErrorCode.GROUP_CLOSED)
         }
 
         return GroupPreviewResponse.from(
-            group,
-            memberRepository.findNicknameByGroupIdAndRole(group.id, GroupMemberRole.OWNER)
-                ?: throw CustomException(ErrorCode.GROUP_CLOSED),
-            memberRepository.countByGroupId(group.id),
-            memberRepository.findByGroupIdAndUserId(group.id, userId) != null,
+            preview.targetGroup,
+            preview.ownerNickname ?: throw CustomException(ErrorCode.GROUP_CLOSED),
+            preview.memberCount,
+            preview.joined,
         )
     }
 }

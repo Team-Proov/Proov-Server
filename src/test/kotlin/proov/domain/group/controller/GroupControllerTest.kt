@@ -316,6 +316,20 @@ class GroupControllerTest(
                 data(response).path("isJoined").asBoolean() shouldBe false
             }
 
+            test("가입 직후 초대 확인의 참여 여부와 현재 인원, 만석 여부가 일치한다") {
+                val owner = createUser()
+                val member = createUser()
+                val code = data(create(owner, mapOf("name" to "모임", "capacity" to 2))).code()
+
+                join(member, code).status shouldBe 200
+
+                val preview = data(lookup(member, code))
+                preview.path("memberCount").asLong() shouldBe 2L
+                preview.path("isJoined").asBoolean() shouldBe true
+                preview.path("isFull").asBoolean() shouldBe true
+                preview.path("ownerNickname").asString() shouldBe "모임회원1"
+            }
+
             test("존재하지 않는 초대 코드는 404이다") {
                 assertError(
                     lookup(
