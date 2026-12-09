@@ -8,51 +8,69 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
-import jakarta.validation.constraints.Pattern
 import org.hibernate.annotations.SQLDelete
 import proov.domain.cheer.enums.CheerType
 import proov.domain.verification.entity.Verification
 import proov.global.common.entity.BaseEntity
-import proov.global.common.validation.TsidFormat
 
 @Entity
 @Table(
-    name = Cheer.TABLE_NAME,
+    name = "cheers",
     comment = "응원",
     indexes = [
-        Index(columnList = "sender_user_id, pledge_id"),
-        Index(columnList = "pledge_id, type, created_at DESC, id DESC"),
-        Index(columnList = "verification_id, created_at DESC, id DESC", options = "WHERE verification_id IS NOT NULL"),
+        Index(columnList = "sender_user_id, promise_id"),
+        Index(columnList = "promise_id, type, created_at DESC, id DESC"),
+        Index(
+            columnList = "verification_id, created_at DESC, id DESC",
+            options = "WHERE verification_id IS NOT NULL",
+        ),
     ],
 )
-@SQLDelete(sql = "UPDATE ${Cheer.TABLE_NAME} SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-class Cheer protected constructor(
-    @field:Pattern(regexp = TsidFormat.PATTERN)
-    @Column(nullable = false, length = 13, columnDefinition = "varchar(13)", updatable = false, comment = "보낸 회원 IDX")
+@SQLDelete(sql = "UPDATE cheers SET deleted_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ?")
+class Cheer private constructor(
+    @Column(
+        nullable = false,
+        length = 13,
+        updatable = false,
+        comment = "보낸 회원 IDX",
+    )
     val senderUserId: String,
 
-    @field:Pattern(regexp = TsidFormat.PATTERN)
-    @Column(name = "pledge_id", nullable = false, length = 13, columnDefinition = "varchar(13)", updatable = false, comment = "공약 IDX")
+    @Column(
+        nullable = false,
+        length = 13,
+        updatable = false,
+        comment = "공약 IDX",
+    )
     val promiseId: String,
 
-    @field:Pattern(regexp = TsidFormat.PATTERN)
-    @Column(length = 13, columnDefinition = "varchar(13)", updatable = false, comment = "인증 IDX")
+    @Column(
+        length = 13,
+        updatable = false,
+        comment = "인증 IDX",
+    )
     val verificationId: String?,
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20, updatable = false, comment = "응원 종류")
+    @Column(
+        nullable = false,
+        length = 20,
+        updatable = false,
+        comment = "응원 종류",
+    )
     val type: CheerType,
 ) : BaseEntity() {
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "응원 IDX")
+    @Column(
+        length = 13,
+        comment = "응원 IDX",
+    )
     lateinit var id: String
         protected set
 
     companion object {
-        const val TABLE_NAME = "cheers"
-
-        fun create(
+        fun createForPromise(
             senderUserId: String,
             promiseId: String,
             type: CheerType,
@@ -65,7 +83,7 @@ class Cheer protected constructor(
             )
         }
 
-        fun create(
+        fun createForVerification(
             senderUserId: String,
             verification: Verification,
             type: CheerType,
