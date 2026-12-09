@@ -27,14 +27,11 @@ class GroupReadRepository(
 ) {
     data class Header(
         val summary: GroupSummaryResponse,
-
         val viewerMemberId: String,
-
         val viewerTimeZone: ZoneId?,
     )
     data class PromiseRow(
         val promise: GroupPromiseResponse,
-
         val groupAveragePercent: Int,
     )
 
@@ -57,18 +54,9 @@ class GroupReadRepository(
             $MEMBER_COUNTS ORDER BY $order
             """,
         )
-            .param(
-                "userId",
-                userId,
-            )
-            .param(
-                "limit",
-                limit,
-            )
-            .param(
-                "offset",
-                offset,
-            )
+            .param("userId", userId)
+            .param("limit", limit)
+            .param("offset", offset)
             .query { row, _ -> header(row) }.list()
     }
 
@@ -77,27 +65,22 @@ class GroupReadRepository(
         groupId: String,
     ): Header? {
         return jdbcClient.sql("WITH page AS ($VISIBLE_GROUPS AND r.id = :groupId) $MEMBER_COUNTS")
-            .param(
-                "userId",
-                userId,
-            )
-            .param(
-                "groupId",
-                groupId,
-            )
+            .param("userId", userId)
+            .param("groupId", groupId)
             .query { row, _ -> header(row) }.optional().orElse(null)
     }
 
-    fun averageProgress(groupIds: List<String>): Map<String, Int> {
+    fun averageProgress(
+        groupIds: List<String>,
+    ): Map<String, Int> {
         return jdbcClient.sql("$PROMISE_PROGRESS SELECT group_id, round(avg(percent)) AS average FROM progress GROUP BY group_id")
-            .param(
-                "groupIds",
-                groupIds,
-            )
+            .param("groupIds", groupIds)
             .query { row, _ -> row.getString("group_id") to row.getInt("average") }.list().toMap()
     }
 
-    fun findPromises(groupId: String): List<PromiseRow> {
+    fun findPromises(
+        groupId: String,
+    ): List<PromiseRow> {
         return jdbcClient.sql(
             """
                 $PROMISE_PROGRESS
@@ -131,7 +114,9 @@ class GroupReadRepository(
         }.list()
     }
 
-    fun findMembers(groupId: String): List<GroupParticipantResponse> {
+    fun findMembers(
+        groupId: String,
+    ): List<GroupParticipantResponse> {
         return jdbcClient.sql(
             """
                 SELECT m.id, m.role, u.nickname
@@ -140,10 +125,7 @@ class GroupReadRepository(
                 WHERE m.group_id = :groupId AND m.deleted_at IS NULL
                 ORDER BY (m.role = 'OWNER') DESC, m.created_at, m.id
                 """,
-        ).param(
-            "groupId",
-            groupId,
-        ).query { row, _ ->
+        ).param("groupId", groupId).query { row, _ ->
             GroupParticipantResponse(
                 groupMemberId = row.getString("id"),
                 nickname = row.getString("nickname"),
@@ -169,10 +151,7 @@ class GroupReadRepository(
                 ORDER BY v.verified_at DESC, v.id DESC
                 LIMIT 10
                 """,
-        ).param(
-            "groupId",
-            groupId,
-        )
+        ).param("groupId", groupId)
             .param(
                 "start",
                 start.atOffset(ZoneOffset.UTC),
@@ -193,7 +172,9 @@ class GroupReadRepository(
             }.list()
     }
 
-    private fun header(row: ResultSet): Header {
+    private fun header(
+        row: ResultSet,
+    ): Header {
         return Header(
             summary = GroupSummaryResponse(
                 groupId = row.getString("group_id"),
