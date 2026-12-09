@@ -43,18 +43,9 @@ class PromiseRepositoryCustomImpl(
                   and exists (select 1 from locked_memberships where id = :sourceMembershipId)
             """,
         )
-            .param(
-                "userId",
-                userId,
-            )
-            .param(
-                "sourceMembershipId",
-                sourceMembershipId,
-            )
-            .param(
-                "destinationGroupId",
-                destinationGroupId,
-            )
+            .param("userId", userId)
+            .param("sourceMembershipId", sourceMembershipId)
+            .param("destinationGroupId", destinationGroupId)
             .query(String::class.java)
             .optional()
             .orElse(null)
@@ -95,18 +86,12 @@ class PromiseRepositoryCustomImpl(
                        ), 0) as "currentStreakDays"
             """,
         )
-            .param(
-                "promiseId",
-                promiseId,
-            )
+            .param("promiseId", promiseId)
             .param(
                 "zoneId",
                 zoneId.toPostgresTimeZone(),
             )
-            .param(
-                "today",
-                today,
-            )
+            .param("today", today)
             .query { row, _ ->
                 PromiseActivity(
                     verificationCount = row.getLong("verificationCount"),

@@ -11,12 +11,7 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
         cursor: VerificationCursor?,
         limit: Int,
     ): List<VerificationRecord> {
-        return findRecords(
-            "v.promiseId = :scopeId",
-            promiseId,
-            cursor,
-            limit,
-        )
+        return findRecords("v.promiseId = :scopeId", promiseId, cursor, limit)
     }
 
     override fun findUserRecords(
@@ -24,12 +19,7 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
         cursor: VerificationCursor?,
         limit: Int,
     ): List<VerificationRecord> {
-        return findRecords(
-            "m.userId = :scopeId",
-            userId,
-            cursor,
-            limit,
-        )
+        return findRecords("m.userId = :scopeId", userId, cursor, limit)
     }
 
     private fun findRecords(
@@ -60,20 +50,11 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
             statement,
             VerificationRecord::class.java,
         )
-            .setParameter(
-                "scopeId",
-                scopeId,
-            )
+            .setParameter("scopeId", scopeId)
             .setMaxResults(limit)
         if (cursor != null) {
-            query.setParameter(
-                "beforeTime",
-                cursor.verifiedAt,
-            )
-            query.setParameter(
-                "beforeId",
-                cursor.verificationId,
-            )
+            query.setParameter("beforeTime", cursor.verifiedAt)
+            query.setParameter("beforeId", cursor.verificationId)
         }
 
         return query.resultList

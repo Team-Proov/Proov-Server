@@ -21,11 +21,8 @@ import java.time.temporal.ChronoUnit
 @Service
 class VerificationService(
     private val verificationRepository: VerificationRepository,
-
     private val promiseRepository: PromiseRepository,
-
     private val userRepository: UserRepository,
-
     private val clock: Clock,
 ) {
     // 회원을 먼저 잠가 탈퇴 및 다른 공약의 첫 인증과 직렬화한다. 공약과 참여 잠금은 공약 이동이나 모임 종료와 인증 등록의 순서를 보장한다.
@@ -37,11 +34,7 @@ class VerificationService(
     ): VerificationCreatedResponse {
         val owner = userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         val promise = promiseRepository.findForUpdate(promiseId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
-        if (promiseRepository.lockOwnerMembership(
-            promise.groupMemberId,
-            userId,
-        ) == null
-        ) {
+        if (promiseRepository.lockOwnerMembership(promise.groupMemberId, userId) == null) {
             throw CustomException(ErrorCode.FORBIDDEN)
         }
 
@@ -51,20 +44,11 @@ class VerificationService(
             throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
         }
 
-        val verification = Verification.create(
-            promiseId,
-            content,
-            verifiedAt,
-        )
+        val verification = Verification.create(promiseId, content, verifiedAt)
         verificationRepository.save(verification)
         owner.completeOnboarding()
 
-        return VerificationCreatedResponse(
-            verification.id,
-            promiseId,
-            verifiedAt,
-            verifiedOn,
-        )
+        return VerificationCreatedResponse(verification.id, promiseId, verifiedAt, verifiedOn)
     }
 
     // 접근 확인과 페이지 조회가 같은 스냅샷을 사용해 그 사이의 탈퇴나 공약 이동으로 다른 모임의 기록을 보여주지 않는다.
@@ -78,20 +62,14 @@ class VerificationService(
         cursor: String?,
         size: Int,
     ): VerificationPageResponse {
-        promiseRepository.findVisibleDetail(
-            promiseId,
-            userId,
-        ) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
+        promiseRepository.findVisibleDetail(promiseId, userId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         val records = verificationRepository.findPromiseRecords(
             promiseId,
             VerificationCursor.parse(cursor),
             size + 1,
         )
 
-        return page(
-            records,
-            size,
-        )
+        return page(records, size)
     }
 
     @Transactional(readOnly = true)
@@ -106,10 +84,7 @@ class VerificationService(
             size + 1,
         )
 
-        return page(
-            records,
-            size,
-        )
+        return page(records, size)
     }
 
     private fun page(
@@ -130,18 +105,12 @@ class VerificationService(
         }
         val nextCursor = if (records.size > size) {
             val last = visible.last()
-            VerificationCursor(
-                last.verifiedAt,
-                last.verificationId,
-            ).encode()
+            VerificationCursor(last.verifiedAt, last.verificationId).encode()
         } else {
             null
         }
 
-        return VerificationPageResponse(
-            visible,
-            nextCursor,
-        )
+        return VerificationPageResponse(visible, nextCursor)
     }
 
     companion object {

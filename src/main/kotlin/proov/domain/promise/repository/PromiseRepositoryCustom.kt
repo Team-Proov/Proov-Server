@@ -19,6 +19,5 @@ interface PromiseRepositoryCustom {
 
 data class PromiseActivity(
     val verificationCount: Long,
-
     val currentStreakDays: Int,
 )
