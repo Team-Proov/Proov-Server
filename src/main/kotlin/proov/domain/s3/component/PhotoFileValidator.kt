@@ -32,7 +32,7 @@ internal object PhotoFileValidator {
         }
         val contentType = "image/$format"
         // 확장자와 요청 헤더, 실제 디코더가 모두 같은 형식이어야 저장한다.
-        if (!contentType.equals(file.contentType, ignoreCase = true)) {
+        if (file.contentType?.lowercase() != contentType) {
             throw CustomException(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
         }
 
@@ -62,7 +62,7 @@ internal object PhotoFileValidator {
             ?: throw CustomException(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
         try {
             // 확장자와 달리 인식되는 파일은 허용하지 않는다.
-            if (!format.equals(reader.formatName, ignoreCase = true)) {
+            if (reader.formatName.lowercase() != format) {
                 throw CustomException(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
             }
             // 일부 디코더는 파일의 끝이 잘려도 미리보기를 반환한다.
