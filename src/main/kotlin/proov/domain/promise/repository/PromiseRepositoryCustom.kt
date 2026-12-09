@@ -20,12 +20,12 @@ interface PromiseRepositoryCustom {
 
 data class PromiseActivity(
     val verificationCount: Long = 0,
-
     val currentStreakDays: Int = 0,
-
     val todayVerificationCount: Long = 0,
 ) {
-    fun achievementRate(targetVerificationCount: Long): Int {
+    fun achievementRate(
+        targetVerificationCount: Long,
+    ): Int {
         return (verificationCount * 100.0 / targetVerificationCount).coerceAtMost(100.0).roundToInt()
     }
 }

@@ -33,7 +33,9 @@ interface PromiseRepository :
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Promise p where p.id = :promiseId")
-    fun findForUpdate(promiseId: String): Promise?
+    fun findForUpdate(
+        promiseId: String,
+    ): Promise?
 
     @Query(
         value = """
@@ -64,7 +66,9 @@ interface PromiseRepository :
         order by p.createdAt desc, p.id desc
     """,
     )
-    fun findHomePromises(userId: String): List<GroupPromise>
+    fun findHomePromises(
+        userId: String,
+    ): List<GroupPromise>
 
     @Query(
         """

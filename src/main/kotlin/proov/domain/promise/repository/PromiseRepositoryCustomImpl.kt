@@ -44,18 +44,9 @@ class PromiseRepositoryCustomImpl(
                   and exists (select 1 from locked_memberships where id = :sourceMembershipId)
             """,
         )
-            .param(
-                "userId",
-                userId,
-            )
-            .param(
-                "sourceMembershipId",
-                sourceMembershipId,
-            )
-            .param(
-                "destinationGroupId",
-                destinationGroupId,
-            )
+            .param("userId", userId)
+            .param("sourceMembershipId", sourceMembershipId)
+            .param("destinationGroupId", destinationGroupId)
             .query(String::class.java)
             .optional()
             .orElse(null)
@@ -109,10 +100,7 @@ class PromiseRepositoryCustomImpl(
                 "zoneId",
                 zoneId.toPostgresTimeZone(),
             )
-            .param(
-                "today",
-                today,
-            )
+            .param("today", today)
             .query { row, _ ->
                 row.getString("promise_id") to PromiseActivity(
                     verificationCount = row.getLong("total"),

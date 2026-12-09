@@ -23,9 +23,7 @@ import kotlin.reflect.KClass
 @ReportAsSingleViolation
 annotation class ValidPromiseTitle(
     val message: String = "공약 제목은 화면 글자 기준 1자 이상 15자까지이며 제어 문자를 사용할 수 없습니다.",
-
     val groups: Array<KClass<*>> = [],
-
     val payload: Array<KClass<out Payload>> = [],
 )
 
@@ -39,20 +37,12 @@ class PromiseTitleValidator : ConstraintValidator<ValidPromiseTitle, String> {
         }
 
         // 과도한 원문은 정규화 전에 거절하고, NFC 보정 후에도 DB 저장 길이를 다시 확인한다.
-        if (value.codePointCount(
-            0,
-            value.length,
-        ) > Promise.MAX_TITLE_STORAGE_LENGTH
-        ) {
+        if (value.codePointCount(0, value.length) > Promise.MAX_TITLE_STORAGE_LENGTH) {
             return false
         }
 
         val normalizedTitle = Promise.normalizeTitle(value)
-        if (normalizedTitle.codePointCount(
-            0,
-            normalizedTitle.length,
-        ) > Promise.MAX_TITLE_STORAGE_LENGTH
-        ) {
+        if (normalizedTitle.codePointCount(0, normalizedTitle.length) > Promise.MAX_TITLE_STORAGE_LENGTH) {
             return false
         }
 
