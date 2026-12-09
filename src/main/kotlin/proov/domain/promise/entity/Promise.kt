@@ -36,75 +36,124 @@ class Promise private constructor(
 ) : BaseEntity() {
     @Id
     @Tsid
-    @Column(
-        length = 13,
-        comment = "공약 IDX",
-    )
+    @Column(length = 13, comment = "공약 IDX")
     lateinit var id: String
         protected set
 
     // 참여를 참조하면 회원과 모임을 따로 중복 저장하거나 서로 다른 조합으로 갱신하지 않아도 된다.
-    @Column(
-        nullable = false,
-        length = 13,
-        comment = "모임 참여 IDX",
-    )
+    @Column(nullable = false, length = 13, comment = "모임 참여 IDX")
     var groupMemberId: String = groupMemberId
         protected set
 
     @field:ValidPromiseTitle
-    @Column(
-        nullable = false,
-        length = MAX_TITLE_STORAGE_LENGTH,
-        comment = "공약 제목",
-    )
+    @Column(nullable = false, length = MAX_TITLE_STORAGE_LENGTH, comment = "공약 제목")
     var title: String = title
         protected set
 
     // 주 7일은 매일과 같으므로 별도 주기 타입을 중복 저장하지 않는다.
-    @Column(
-        nullable = false,
-        comment = "주간 목표 일수",
-    )
+    @Column(nullable = false, comment = "주간 목표 일수")
     var weeklyTargetDays: Int = weeklyTargetDays
         protected set
 
-    @Column(
-        nullable = false,
-        comment = "하루 목표 인증 횟수",
-    )
+    @Column(nullable = false, comment = "하루 목표 인증 횟수")
     var dailyTargetCount: Int = dailyTargetCount
         protected set
 
-    @Column(
-        nullable = false,
-        comment = "공약 시작일",
-    )
+    @Column(nullable = false, comment = "공약 시작일")
     var startsOn: LocalDate = startsOn
         protected set
 
-    @Column(
-        nullable = false,
-        comment = "공약 마지막 인증일",
-    )
+    @Column(nullable = false, comment = "공약 마지막 인증일")
     var endsOn: LocalDate = endsOn
         protected set
 
-    @Column(
-        nullable = false,
-        comment = "공약 수정 횟수",
-    )
+    @Column(nullable = false, comment = "공약 수정 횟수")
     var revisionCount: Int = 0
         protected set
 
     // 같은 버전을 읽은 두 요청이 서로의 변경을 덮어쓰지 못하게 한다.
     @Version
-    @Column(
-        nullable = false,
-        comment = "공약 수정 버전",
-    )
+    @Column(nullable = false, comment = "공약 수정 버전")
     var version: Long = 0
         protected set
+
+    companion object {
+        const val MAX_TITLE_STORAGE_LENGTH = 120
+        const val MIN_WEEKLY_TARGET_DAYS = 1
+        const val MAX_WEEKLY_TARGET_DAYS = 7
+        const val MIN_DAILY_TARGET_COUNT = 1
+        const val MIN_DAILY_PERIOD_DAYS = 3
+        const val MIN_WEEKLY_PERIOD_DAYS = 7
+        const val MAX_PERIOD_DAYS = 84
+        const val MAX_START_ADVANCE_DAYS = 30
+        const val MAX_REVISIONS = 3
+        private const val DEFAULT_PERIOD_WEEKS = 4L
+
+        fun create(
+            groupMemberId: String,
+            title: String,
+            weeklyTargetDays: Int,
+            dailyTargetCount: Int,
+            startsOn: LocalDate,
+            endsOn: LocalDate? = null,
+            today: LocalDate,
+        ): Promise {
+            val period = resolvePeriod(weeklyTargetDays, dailyTargetCount, startsOn, endsOn, today)
+
+            return Promise(
+                groupMemberId = groupMemberId,
+                title = normalizeTitle(title),
+                weeklyTargetDays = weeklyTargetDays,
+                dailyTargetCount = dailyTargetCount,
+                startsOn = period.start,
+                endsOn = period.endInclusive,
+            )
+        }
+
+        fun normalizeTitle(
+            title: String,
+        ): String {
+            return Normalizer.normalize(
+                title.trim(),
+                Normalizer.Form.NFC,
+            )
+        }
+
+        private fun resolvePeriod(
+            weeklyTargetDays: Int,
+            dailyTargetCount: Int,
+            startsOn: LocalDate,
+            requestedEnd: LocalDate?,
+            today: LocalDate,
+            existingStart: LocalDate? = null,
+        ): ClosedRange<LocalDate> {
+            require(weeklyTargetDays in MIN_WEEKLY_TARGET_DAYS..MAX_WEEKLY_TARGET_DAYS) { "주간 목표 일수는 1일 이상 7일까지입니다." }
+            require(dailyTargetCount >= MIN_DAILY_TARGET_COUNT) { "하루 목표 인증 횟수는 양수여야 합니다." }
+
+            val isDailyTarget = weeklyTargetDays == MAX_WEEKLY_TARGET_DAYS
+            val minimumDays = if (isDailyTarget) {
+                MIN_DAILY_PERIOD_DAYS
+            } else {
+                MIN_WEEKLY_PERIOD_DAYS
+            }
+            val endsOn = requestedEnd ?: startsOn.plusWeeks(DEFAULT_PERIOD_WEEKS).minusDays(1)
+            val periodDays = ChronoUnit.DAYS.between(startsOn, endsOn) + 1
+            require(periodDays in minimumDays.toLong()..MAX_PERIOD_DAYS.toLong()) { "공약 기간은 ${minimumDays}일 이상 ${MAX_PERIOD_DAYS}일 이하여야 합니다." }
+
+            // 오늘은 호출부가 회원의 시간대로 계산한다. 이미 시작한 공약은 수정해도 기존 시작일을 유지할 수 있다.
+            if (startsOn != existingStart) {
+                require(startsOn in today..today.plusDays(MAX_START_ADVANCE_DAYS.toLong())) { "공약 시작일은 오늘부터 30일 이내여야 합니다." }
+            }
+            val daysUntilNextMonday = DayOfWeek.SUNDAY.value - startsOn.dayOfWeek.value + 1
+            val keepsStartedPeriod = startsOn == existingStart && !startsOn.isAfter(today)
+            if (!isDailyTarget && !keepsStartedPeriod && daysUntilNextMonday < weeklyTargetDays) {
+                // 첫 주에 목표를 채울 수 없으면 두 날짜를 함께 다음 주로 이동한다.
+                return startsOn.plusDays(daysUntilNextMonday.toLong())..endsOn.plusDays(daysUntilNextMonday.toLong())
+            }
+
+            return startsOn..endsOn
+        }
+    }
 
     fun revise(
         groupMemberId: String,
@@ -155,10 +204,7 @@ class Promise private constructor(
                 weekStart.with(DayOfWeek.SUNDAY),
                 endsOn,
             )
-            val daysInPromise = ChronoUnit.DAYS.between(
-                weekStart,
-                weekEnd,
-            ) + 1
+            val daysInPromise = ChronoUnit.DAYS.between(weekStart, weekEnd) + 1
             targetDays += minOf(
                 weeklyTargetDays.toLong(),
                 daysInPromise,
@@ -167,90 +213,5 @@ class Promise private constructor(
         }
 
         return targetDays * dailyTargetCount
-    }
-
-    companion object {
-        const val MAX_TITLE_STORAGE_LENGTH = 120
-        const val MIN_WEEKLY_TARGET_DAYS = 1
-        const val MAX_WEEKLY_TARGET_DAYS = 7
-        const val MIN_DAILY_TARGET_COUNT = 1
-        const val MIN_DAILY_PERIOD_DAYS = 3
-        const val MIN_WEEKLY_PERIOD_DAYS = 7
-        const val MAX_PERIOD_DAYS = 84
-        const val MAX_START_ADVANCE_DAYS = 30
-        const val MAX_REVISIONS = 3
-        private const val DEFAULT_PERIOD_WEEKS = 4L
-
-        fun create(
-            groupMemberId: String,
-            title: String,
-            weeklyTargetDays: Int,
-            dailyTargetCount: Int,
-            startsOn: LocalDate,
-            endsOn: LocalDate? = null,
-            today: LocalDate,
-        ): Promise {
-            val period = resolvePeriod(
-                weeklyTargetDays,
-                dailyTargetCount,
-                startsOn,
-                endsOn,
-                today,
-            )
-
-            return Promise(
-                groupMemberId = groupMemberId,
-                title = normalizeTitle(title),
-                weeklyTargetDays = weeklyTargetDays,
-                dailyTargetCount = dailyTargetCount,
-                startsOn = period.start,
-                endsOn = period.endInclusive,
-            )
-        }
-
-        fun normalizeTitle(title: String): String {
-            return Normalizer.normalize(
-                title.trim(),
-                Normalizer.Form.NFC,
-            )
-        }
-
-        private fun resolvePeriod(
-            weeklyTargetDays: Int,
-            dailyTargetCount: Int,
-            startsOn: LocalDate,
-            requestedEnd: LocalDate?,
-            today: LocalDate,
-            existingStart: LocalDate? = null,
-        ): ClosedRange<LocalDate> {
-            require(weeklyTargetDays in MIN_WEEKLY_TARGET_DAYS..MAX_WEEKLY_TARGET_DAYS) { "주간 목표 일수는 1일 이상 7일까지입니다." }
-            require(dailyTargetCount >= MIN_DAILY_TARGET_COUNT) { "하루 목표 인증 횟수는 양수여야 합니다." }
-
-            val isDailyTarget = weeklyTargetDays == MAX_WEEKLY_TARGET_DAYS
-            val minimumDays = if (isDailyTarget) {
-                MIN_DAILY_PERIOD_DAYS
-            } else {
-                MIN_WEEKLY_PERIOD_DAYS
-            }
-            val endsOn = requestedEnd ?: startsOn.plusWeeks(DEFAULT_PERIOD_WEEKS).minusDays(1)
-            val periodDays = ChronoUnit.DAYS.between(
-                startsOn,
-                endsOn,
-            ) + 1
-            require(periodDays in minimumDays.toLong()..MAX_PERIOD_DAYS.toLong()) { "공약 기간은 ${minimumDays}일 이상 ${MAX_PERIOD_DAYS}일 이하여야 합니다." }
-
-            // 오늘은 호출부가 회원의 시간대로 계산한다. 이미 시작한 공약은 수정해도 기존 시작일을 유지할 수 있다.
-            if (startsOn != existingStart) {
-                require(startsOn in today..today.plusDays(MAX_START_ADVANCE_DAYS.toLong())) { "공약 시작일은 오늘부터 30일 이내여야 합니다." }
-            }
-            val daysUntilNextMonday = DayOfWeek.SUNDAY.value - startsOn.dayOfWeek.value + 1
-            val keepsStartedPeriod = startsOn == existingStart && !startsOn.isAfter(today)
-            if (!isDailyTarget && !keepsStartedPeriod && daysUntilNextMonday < weeklyTargetDays) {
-                // 첫 주에 목표를 채울 수 없으면 두 날짜를 함께 다음 주로 이동한다.
-                return startsOn.plusDays(daysUntilNextMonday.toLong())..endsOn.plusDays(daysUntilNextMonday.toLong())
-            }
-
-            return startsOn..endsOn
-        }
     }
 }
