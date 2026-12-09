@@ -246,7 +246,7 @@ class PromiseControllerTest(
                             }
                         })
                         awaitBlockedGroupUpdate()
-                        em.createNativeQuery("select id from room_members where room_id = :groupId and user_id = :userId for update nowait")
+                        em.createNativeQuery("select id from group_members where group_id = :groupId and user_id = :userId for update nowait")
                             .setParameter("groupId", groupId)
                             .setParameter("userId", owner.id)
                             .singleResult
@@ -460,7 +460,7 @@ class PromiseControllerTest(
     private fun lockGroupForWithdrawal(
         groupId: String,
     ) {
-        em.createNativeQuery("select id from rooms where id = :groupId for update nowait")
+        em.createNativeQuery("select id from groups where id = :groupId for update nowait")
             .setParameter("groupId", groupId).singleResult
     }
 
