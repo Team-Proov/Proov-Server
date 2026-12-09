@@ -13,6 +13,7 @@ import proov.global.exception.ErrorCode
 @Component
 class GroupFacade(
     private val groupService: GroupService,
+
     private val inviteCodeGenerator: InviteCodeGenerator,
 ) {
     fun create(
@@ -48,6 +49,6 @@ class GroupFacade(
 
     companion object {
         private const val MAX_CODE_GENERATION_ATTEMPTS = 3
-        private const val INVITE_CODE_CONSTRAINT = "uk_rooms_invite_code"
+        private const val INVITE_CODE_CONSTRAINT = "uk_groups_invite_code"
     }
 }

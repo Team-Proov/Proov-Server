@@ -14,6 +14,13 @@ interface UserRepository : JpaRepository<User, String> {
     ): User?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select member from User member where member.socialProvider = :socialProvider and member.socialId = :socialId")
+    fun findBySocialAccountForUpdate(
+        socialProvider: SocialProvider,
+        socialId: String,
+    ): User?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select member from User member where member.id = :userId")
     fun findByIdForUpdate(
         userId: String,

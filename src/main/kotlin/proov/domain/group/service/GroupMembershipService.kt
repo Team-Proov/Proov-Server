@@ -18,8 +18,11 @@ import java.time.Clock
 @Service
 class GroupMembershipService(
     private val groupRepository: GroupRepository,
+
     private val memberRepository: GroupMemberRepository,
+
     private val userRepository: UserRepository,
+
     private val clock: Clock,
 ) {
     @Transactional
@@ -36,7 +39,10 @@ class GroupMembershipService(
         }
 
         // 이미 참여한 요청은 새 참여를 만들지 않고 기존 결과를 반환한다. 정원이 찼어도 재시도할 수 있다.
-        val existingMember = memberRepository.findByGroupIdAndUserId(group.id, userId)
+        val existingMember = memberRepository.findByGroupIdAndUserId(
+            group.id,
+            userId,
+        )
         if (existingMember != null) {
             return GroupJoinedResponse.from(existingMember)
         }
@@ -46,7 +52,10 @@ class GroupMembershipService(
         }
 
         val joinedMember = memberRepository.saveAndFlush(
-            GroupMember.create(group.id, userId),
+            GroupMember.create(
+                group.id,
+                userId,
+            ),
         )
 
         return GroupJoinedResponse.from(joinedMember)
@@ -54,9 +63,7 @@ class GroupMembershipService(
 
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
-    fun removeMembershipsOnWithdrawal(
-        event: UserWithdrawn,
-    ) {
+    fun removeMembershipsOnWithdrawal(event: UserWithdrawn) {
         // 계정 탈퇴의 회원 잠금 이후에 호출한다. 여러 모임은 같은 IDX 순서로 잠가 교착을 피한다.
         val memberships = memberRepository.findByUserIdOrderByGroupId(event.userId)
         for (member in memberships) {

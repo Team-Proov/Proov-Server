@@ -2,6 +2,7 @@ package proov.domain.group.dto.command
 
 class CreateGroupCommand private constructor(
     val name: String,
+
     val capacity: Int,
 ) {
     companion object {
@@ -9,7 +10,10 @@ class CreateGroupCommand private constructor(
             name: String,
             capacity: Int,
         ): CreateGroupCommand {
-            return CreateGroupCommand(name, capacity)
+            return CreateGroupCommand(
+                name,
+                capacity,
+            )
         }
     }
 }

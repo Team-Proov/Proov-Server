@@ -34,7 +34,9 @@ import proov.global.common.validation.TsidFormat
 @RequestMapping("/api/v1/groups")
 class GroupController(
     private val groupFacade: GroupFacade,
+
     private val groupService: GroupService,
+
     private val membershipService: GroupMembershipService,
 ) {
     @Operation(summary = "모임 생성 API")

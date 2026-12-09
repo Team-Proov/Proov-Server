@@ -498,7 +498,7 @@ class GroupControllerTest(
                 val member = createUser()
                 val group = data(create(owner))
                 database.update(
-                    "update rooms set ended_at = now() where id = ?",
+                    "update groups set ended_at = now() where id = ?",
                     group.id(),
                 )
 

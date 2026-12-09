@@ -9,11 +9,7 @@ interface GroupMemberRepository : JpaRepository<GroupMember, String> {
         userId: String,
     ): GroupMember?
 
-    fun countByGroupId(
-        groupId: String,
-    ): Long
+    fun countByGroupId(groupId: String): Long
 
-    fun findByUserIdOrderByGroupId(
-        userId: String,
-    ): List<GroupMember>
+    fun findByUserIdOrderByGroupId(userId: String): List<GroupMember>
 }

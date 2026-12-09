@@ -13,7 +13,7 @@ interface GroupRepository : JpaRepository<Group, String> {
         """
             select g as targetGroup, max(u.nickname) filter (where m.role = :ownerRole) as ownerNickname,
                    count(m.id) as memberCount, count(m.id) filter (where m.userId = :userId) > 0 as joined
-            from ProovGroup g
+            from Group g
             left join GroupMember m on m.groupId = g.id
             left join User u on u.id = m.userId
             where g.inviteCode = :inviteCode
@@ -26,21 +26,15 @@ interface GroupRepository : JpaRepository<Group, String> {
         ownerRole: GroupMemberRole,
     ): InvitationPreview?
 
-    fun existsByInviteCode(
-        inviteCode: String,
-    ): Boolean
+    fun existsByInviteCode(inviteCode: String): Boolean
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select groupEntity from ProovGroup groupEntity where groupEntity.inviteCode = :inviteCode")
-    fun findByInviteCodeForUpdate(
-        inviteCode: String,
-    ): Group?
+    @Query("select groupEntity from Group groupEntity where groupEntity.inviteCode = :inviteCode")
+    fun findByInviteCodeForUpdate(inviteCode: String): Group?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select groupEntity from ProovGroup groupEntity where groupEntity.id = :groupId")
-    fun findByIdForUpdate(
-        groupId: String,
-    ): Group?
+    @Query("select groupEntity from Group groupEntity where groupEntity.id = :groupId")
+    fun findByIdForUpdate(groupId: String): Group?
 }
 
 interface InvitationPreview {

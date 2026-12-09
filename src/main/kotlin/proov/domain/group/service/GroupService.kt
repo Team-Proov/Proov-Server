@@ -18,7 +18,9 @@ import proov.global.exception.ErrorCode
 @Service
 class GroupService(
     private val groupRepository: GroupRepository,
+
     private val memberRepository: GroupMemberRepository,
+
     private val userRepository: UserRepository,
 ) {
     @Transactional
@@ -31,13 +33,24 @@ class GroupService(
         userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
 
         val group = groupRepository.saveAndFlush(
-            Group.create(command.name, inviteCode, command.capacity),
+            Group.create(
+                command.name,
+                inviteCode,
+                command.capacity,
+            ),
         )
         val owner = memberRepository.saveAndFlush(
-            GroupMember.create(group.id, userId, GroupMemberRole.OWNER),
+            GroupMember.create(
+                group.id,
+                userId,
+                GroupMemberRole.OWNER,
+            ),
         )
 
-        return GroupCreatedResponse.from(group, owner)
+        return GroupCreatedResponse.from(
+            group,
+            owner,
+        )
     }
 
     @Transactional(readOnly = true)
@@ -49,7 +62,10 @@ class GroupService(
         if (group.endedAt != null) {
             throw CustomException(ErrorCode.GROUP_CLOSED)
         }
-        if (memberRepository.findByGroupIdAndUserId(groupId, userId) == null
+        if (memberRepository.findByGroupIdAndUserId(
+            groupId,
+            userId,
+        ) == null
         ) {
             throw CustomException(ErrorCode.GROUP_ACCESS_DENIED)
         }
@@ -62,7 +78,11 @@ class GroupService(
         userId: String,
         inviteCode: String,
     ): GroupPreviewResponse {
-        val preview = groupRepository.findInvitationPreview(inviteCode, userId, GroupMemberRole.OWNER)
+        val preview = groupRepository.findInvitationPreview(
+            inviteCode,
+            userId,
+            GroupMemberRole.OWNER,
+        )
             ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
         if (preview.targetGroup.endedAt != null) {
             throw CustomException(ErrorCode.GROUP_CLOSED)

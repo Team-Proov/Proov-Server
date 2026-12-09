@@ -15,6 +15,9 @@ data class CreateGroupRequest(
     val capacity: Int = Group.DEFAULT_CAPACITY,
 ) {
     fun toCommand(): CreateGroupCommand {
-        return CreateGroupCommand.of(name, capacity)
+        return CreateGroupCommand.of(
+            name,
+            capacity,
+        )
     }
 }
