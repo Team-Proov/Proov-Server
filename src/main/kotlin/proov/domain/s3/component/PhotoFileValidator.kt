@@ -17,7 +17,7 @@ internal object PhotoFileValidator {
     fun validate(
         file: MultipartFile,
     ): String {
-        // 파일을 읽기 전에 크기를 제한해 과도한 메모리·디코딩 비용을 막는다.
+        // 파일을 읽기 전에 크기를 제한해 과도한 메모리 사용량과 디코딩 비용을 막는다.
         if (file.size > MAX_BYTES) {
             throw CustomException(ErrorCode.PAYLOAD_TOO_LARGE)
         }
@@ -31,12 +31,8 @@ internal object PhotoFileValidator {
             else -> throw CustomException(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
         }
         val contentType = "image/$format"
-        // 확장자·요청 헤더·실제 디코더가 모두 같은 형식이어야 저장한다.
-        if (!contentType.equals(
-            file.contentType,
-            ignoreCase = true,
-        )
-        ) {
+        // 확장자와 요청 헤더, 실제 디코더가 모두 같은 형식이어야 저장한다.
+        if (!contentType.equals(file.contentType, ignoreCase = true)) {
             throw CustomException(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
         }
 
@@ -66,11 +62,7 @@ internal object PhotoFileValidator {
             ?: throw CustomException(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
         try {
             // 확장자와 달리 인식되는 파일은 허용하지 않는다.
-            if (!format.equals(
-                reader.formatName,
-                ignoreCase = true,
-            )
-            ) {
+            if (!format.equals(reader.formatName, ignoreCase = true)) {
                 throw CustomException(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
             }
             // 일부 디코더는 파일의 끝이 잘려도 미리보기를 반환한다.
@@ -92,15 +84,12 @@ internal object PhotoFileValidator {
             val width = reader.getWidth(0)
             val height = reader.getHeight(0)
             // 압축 파일은 작아도 펼친 픽셀 수가 클 수 있으므로 해상도 상한도 적용한다.
-            if (maxOf(width, height) > MAX_SIDE || width.toLong() * height > MAX_PIXELS
-            ) {
+            if (maxOf(width, height) > MAX_SIDE || width.toLong() * height > MAX_PIXELS) {
                 throw CustomException(ErrorCode.PAYLOAD_TOO_LARGE)
             }
             var damaged = false
             reader.addIIOReadWarningListener { _, _ -> damaged = true }
-            val sample = (
-                maxOf(width, height) - 1
-                ) / PREVIEW_SIDE + 1
+            val sample = (maxOf(width, height) - 1) / PREVIEW_SIDE + 1
             val params = reader.defaultReadParam.apply {
                 setSourceSubsampling(sample, sample, 0, 0)
             }

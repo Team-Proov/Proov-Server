@@ -14,6 +14,7 @@ import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import proov.common.IntegrationSpec
 import proov.domain.user.entity.User
@@ -104,14 +105,27 @@ class S3ControllerTest(
 
         test("사진 두 장을 한꺼번에 보내면 저장하지 않고 400을 응답한다") {
             val member = member()
-            val upload = multipart(PATH).file(imageFile()).file(imageFile()).with(jwt().jwt { it.subject(member.id) })
-            mockMvc.perform(upload).andReturn().response.status shouldBe 400
+            val extra = MockMultipartFile("other", "extra.png", "image/png", imageFile().bytes)
+            for (secondFile in listOf(imageFile(), extra)) {
+                val upload = multipart(PATH).file(imageFile()).file(secondFile).with(jwt().jwt { it.subject(member.id) })
+                val response = mockMvc.perform(upload).andReturn().response
+                response.status shouldBe 400
+                json.readTree(response.contentAsString).path("code").asString() shouldBe "INVALID_INPUT"
+            }
             verify(exactly = 0) {
                 s3.putObject(
                     any<PutObjectRequest>(),
                     any<RequestBody>(),
                 )
             }
+        }
+
+        test("OpenAPI의 multipart file 필드는 사진 한 장으로 선언한다") {
+            val response = mockMvc.get("/v3/api-docs").andReturn().response
+            response.status shouldBe 200
+            val upload = json.readTree(response.contentAsString).path("paths").path(PATH).path("post")
+            val schema = upload.path("requestBody").path("content").path("multipart/form-data").path("schema")
+            schema.path("properties").path("file").path("type").asString() shouldBe "string"
         }
 
         test("S3 전송이 실패하면 사진 식별자 대신 503을 응답한다") {
