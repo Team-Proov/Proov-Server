@@ -23,7 +23,10 @@ class CheerService(
         promiseId: String,
         request: SendCheerRequest,
     ): CheerSentResponse {
-        val recipientId = cheerRepository.lockCheerRecipient(promiseId, senderId)
+        val recipientId = cheerRepository.lockCheerRecipient(
+            promiseId,
+            senderId,
+        )
             ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         if (recipientId == senderId) {
             throw CustomException(ErrorCode.FORBIDDEN)
@@ -31,11 +34,22 @@ class CheerService(
 
         val verificationId = request.verificationId
         val cheer = if (verificationId == null) {
-            Cheer.create(senderId, promiseId, request.type)
+            Cheer.createForPromise(
+                senderId,
+                promiseId,
+                request.type,
+            )
         } else {
-            val verification = cheerRepository.findVerificationForCheer(verificationId, promiseId)
+            val verification = cheerRepository.findVerificationForCheer(
+                verificationId,
+                promiseId,
+            )
                 ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
-            Cheer.create(senderId, verification, request.type)
+            Cheer.createForVerification(
+                senderId,
+                verification,
+                request.type,
+            )
         }
 
         return CheerSentResponse(cheerRepository.save(cheer).id)
@@ -46,7 +60,10 @@ class CheerService(
         userId: String,
         promiseId: String,
     ): MyPromiseCheerResponse {
-        return cheerRepository.findMyPromiseCheer(userId, promiseId)
+        return cheerRepository.findMyPromiseCheer(
+            userId,
+            promiseId,
+        )
             ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
     }
 
@@ -58,13 +75,26 @@ class CheerService(
         userId: String,
         promiseId: String?,
     ): List<ReceivedCheerResponse> {
-        if (promiseId != null && !cheerRepository.isOwnedPromise(userId, promiseId)) {
+        if (promiseId != null && !cheerRepository.isOwnedPromise(
+            userId,
+            promiseId,
+        )
+        ) {
             throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         }
 
         // 받은 종류만 표시한다. 마지막 수신 시각이 같으면 앱의 종류 표시 순서를 따른다.
-        return cheerRepository.countReceivedByType(userId, promiseId)
+        return cheerRepository.countReceivedByType(
+            userId,
+            promiseId,
+        )
             .sortedWith(compareByDescending<ReceivedCheerCount> { it.lastReceivedAt }.thenBy { it.type })
-            .map { ReceivedCheerResponse(it.type, it.receivedCount, it.lastReceivedAt) }
+            .map {
+                ReceivedCheerResponse(
+                    it.type,
+                    it.receivedCount,
+                    it.lastReceivedAt,
+                )
+            }
     }
 }

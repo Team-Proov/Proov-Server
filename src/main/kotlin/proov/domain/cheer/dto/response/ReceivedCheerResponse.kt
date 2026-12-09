@@ -5,6 +5,8 @@ import java.time.Instant
 
 data class ReceivedCheerResponse(
     val type: CheerType,
+
     val count: Long,
+
     val lastReceivedAt: Instant,
 )

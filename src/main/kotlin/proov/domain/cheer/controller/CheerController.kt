@@ -60,7 +60,12 @@ class CheerController(
     ): ResponseEntity<ApiResponse<MyPromiseCheerResponse>> {
         val userId = jwt.requireUserId()
 
-        return ApiResponse.ok(cheerService.getMyPromiseCheer(userId, promiseId))
+        return ApiResponse.ok(
+            cheerService.getMyPromiseCheer(
+                userId,
+                promiseId,
+            ),
+        )
     }
 
     @Operation(

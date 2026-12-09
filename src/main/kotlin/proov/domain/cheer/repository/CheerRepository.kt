@@ -20,20 +20,20 @@ interface CheerRepository : JpaRepository<Cheer, String> {
     @Query(
         value = """
             with target as materialized (
-                select p.room_member_id from ${Promise.TABLE_NAME} p
+                select p.group_member_id from promises p
                 where p.id = :promiseId and p.deleted_at is null for share of p
             ), open_group as materialized (
                 select g.id, m.id as recipient_membership_id
-                from target t join ${GroupMember.TABLE_NAME} m on m.id = t.room_member_id
-                join ${Group.TABLE_NAME} g on g.id = m.room_id
+                from target t join group_members m on m.id = t.group_member_id
+                join groups g on g.id = m.group_id
                 where m.deleted_at is null and g.deleted_at is null and g.ended_at is null for share of g
             )
             select recipient.user_id
             from open_group g
-            join ${GroupMember.TABLE_NAME} recipient on recipient.id = g.recipient_membership_id
-            join ${GroupMember.TABLE_NAME} sender on sender.room_id = g.id and sender.user_id = :senderId
-            join ${User.TABLE_NAME} recipient_user on recipient_user.id = recipient.user_id
-            join ${User.TABLE_NAME} sender_user on sender_user.id = sender.user_id
+            join group_members recipient on recipient.id = g.recipient_membership_id
+            join group_members sender on sender.group_id = g.id and sender.user_id = :senderId
+            join users recipient_user on recipient_user.id = recipient.user_id
+            join users sender_user on sender_user.id = sender.user_id
             where recipient.deleted_at is null and sender.deleted_at is null
               and recipient_user.deleted_at is null and sender_user.deleted_at is null
             for share of recipient, sender
@@ -56,7 +56,7 @@ interface CheerRepository : JpaRepository<Cheer, String> {
         """
             select count(p) > 0 from Promise p
             join GroupMember owner on owner.id = p.groupMemberId
-            join ProovGroup g on g.id = owner.groupId
+            join Group g on g.id = owner.groupId
             where p.id = :promiseId and owner.userId = :userId
         """,
     )
@@ -73,7 +73,7 @@ interface CheerRepository : JpaRepository<Cheer, String> {
             from Promise p
             join GroupMember owner on owner.id = p.groupMemberId
             join User recipient on recipient.id = owner.userId
-            join ProovGroup g on g.id = owner.groupId
+            join Group g on g.id = owner.groupId
             join GroupMember viewer on viewer.groupId = g.id and viewer.userId = :userId
             join User sender on sender.id = viewer.userId
             left join Cheer cheer on cheer.id = (
@@ -96,7 +96,7 @@ interface CheerRepository : JpaRepository<Cheer, String> {
             select c.type as type, count(c) as receivedCount, max(c.createdAt) as lastReceivedAt
             from Cheer c join Promise p on p.id = c.promiseId
             join GroupMember owner on owner.id = p.groupMemberId
-            join ProovGroup g on g.id = owner.groupId
+            join Group g on g.id = owner.groupId
             join User sender on sender.id = c.senderUserId
             left join Verification v on v.id = c.verificationId and v.promiseId = p.id
             where owner.userId = :userId and p.id = coalesce(:promiseId, p.id)
