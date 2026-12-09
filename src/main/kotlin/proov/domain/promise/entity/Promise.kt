@@ -110,11 +110,12 @@ class Promise private constructor(
             )
         }
 
-        fun normalizeTitle(
+        // iOS 입력 규칙과 저장 값이 같도록 앞뒤·연속 공백과 한글 조합을 정리한다.
+        internal fun normalizeTitle(
             title: String,
         ): String {
             return Normalizer.normalize(
-                title.trim(),
+                title.trim().replace(CONSECUTIVE_SPACES, " "),
                 Normalizer.Form.NFC,
             )
         }
@@ -153,6 +154,8 @@ class Promise private constructor(
 
             return startsOn..endsOn
         }
+
+        private val CONSECUTIVE_SPACES = Regex("[\\p{Zs}]+")
     }
 
     fun revise(
