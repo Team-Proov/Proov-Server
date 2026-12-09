@@ -10,13 +10,17 @@ import proov.domain.promise.entity.Promise
 import java.time.ZoneId
 
 interface PromiseRepository : JpaRepository<Promise, String>, PromiseRepositoryCustom {
-    // 동시에 탈퇴하거나 종료해도 저장 전까지 참여와 모임 상태를 유지한다.
+    // 탈퇴와 같은 순서로 모임 행을 먼저 잠근다. 참여와 모임 상태는 현재 트랜잭션이 끝날 때까지 유지된다.
     @Query(
         value = """
-        select m.id from ${GroupMember.TABLE_NAME} m join ${Group.TABLE_NAME} r on r.id = m.room_id
-        where m.user_id = :userId and m.room_id = :groupId and m.deleted_at is null
-          and r.ended_at is null and r.deleted_at is null
-        for share of m, r
+        with locked_group as materialized (
+            select r.id from ${Group.TABLE_NAME} r
+            where r.id = :groupId and r.ended_at is null and r.deleted_at is null
+            for share of r
+        )
+        select m.id from locked_group r join ${GroupMember.TABLE_NAME} m on m.room_id = r.id
+        where m.user_id = :userId and m.deleted_at is null
+        for share of m
     """,
         nativeQuery = true,
     )
@@ -33,10 +37,15 @@ interface PromiseRepository : JpaRepository<Promise, String>, PromiseRepositoryC
 
     @Query(
         value = """
-        select m.id from ${GroupMember.TABLE_NAME} m join ${Group.TABLE_NAME} r on r.id = m.room_id
+        with locked_group as materialized (
+            select r.id from ${Group.TABLE_NAME} r join ${GroupMember.TABLE_NAME} owner on owner.room_id = r.id
+            where owner.id = :membershipId and owner.user_id = :userId and owner.deleted_at is null
+              and r.ended_at is null and r.deleted_at is null
+            for share of r
+        )
+        select m.id from locked_group r join ${GroupMember.TABLE_NAME} m on m.room_id = r.id
         where m.id = :membershipId and m.user_id = :userId and m.deleted_at is null
-          and r.ended_at is null and r.deleted_at is null
-        for share of m, r
+        for share of m
     """,
         nativeQuery = true,
     )

@@ -120,6 +120,27 @@ class PromiseControllerTest(
             detail.path("currentStreakDays").asInt() shouldBe 2
         }
 
+        test("고정 오프셋 회원의 자정 직전과 직후 인증을 서로 다른 날짜로 집계한다") {
+            val zones = listOf("+09:00" to "ABC12345", "UTC-05:30" to "ABD12345")
+            for ((zoneId, code) in zones) {
+                val zone = ZoneId.of(zoneId)
+                val owner = account(code, zone)
+                val groupId = group(code, owner)
+                val localToday = LocalDate.now(zone)
+                val response = call(HttpMethod.POST, base, owner.id, values(groupId, localToday))
+                val id = data(response).path("promiseId").asString()
+                val midnight = localToday.atStartOfDay(zone).toInstant()
+                tx.executeWithoutResult {
+                    for (time in listOf(midnight.minusSeconds(1), midnight)) {
+                        em.persist(Verification.create(id, "자정 전후에 기록한 실천 인증 내용입니다.", time))
+                    }
+                }
+                val detail = data(call(HttpMethod.GET, "$base/$id", owner.id))
+                detail.path("verificationCount").asLong() shouldBe 2L
+                detail.path("currentStreakDays").asInt() shouldBe 2
+            }
+        }
+
         test("인증, 모임 참여, 소유권과 수정 대상 모임의 참여 상태를 검사한다") {
             val owner = account("owner")
             val friend = account("friend")
@@ -205,6 +226,38 @@ class PromiseControllerTest(
                     newFriend.id,
                 ),
             ).path("groupId").asString() shouldBe newGroup
+        }
+
+        test("공약 생성과 삭제는 모임 잠금을 기다리면서 탈퇴에 필요한 참여 행을 먼저 점유하지 않는다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val body = values(groupId)
+            val promiseId = data(call(HttpMethod.POST, base, owner.id, body)).path("promiseId").asString()
+            val pool = Executors.newSingleThreadExecutor()
+            try {
+                for (method in listOf(HttpMethod.POST, HttpMethod.DELETE)) {
+                    val pending = tx.execute {
+                        lockGroupForWithdrawal(groupId)
+                        val response = pool.submit(Callable {
+                            if (method == HttpMethod.POST) {
+                                call(method, base, owner.id, body)
+                            } else {
+                                call(method, "$base/$promiseId", owner.id)
+                            }
+                        })
+                        awaitBlockedGroupUpdate()
+                        em.createNativeQuery("select id from room_members where room_id = :groupId and user_id = :userId for update nowait")
+                            .setParameter("groupId", groupId)
+                            .setParameter("userId", owner.id)
+                            .singleResult
+                        response
+                    }!!
+                    pending.get(15, TimeUnit.SECONDS).status shouldBe if (method == HttpMethod.POST) 201 else 200
+                }
+            } finally {
+                pool.shutdownNow()
+                pool.awaitTermination(15, TimeUnit.SECONDS) shouldBe true
+            }
         }
 
         test("큰 ID의 모임에서 작은 ID의 모임으로 공약을 옮길 때 회원탈퇴와 같은 순서로 잠근다") {

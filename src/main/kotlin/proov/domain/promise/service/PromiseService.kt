@@ -99,7 +99,7 @@ class PromiseService(
         val promise = promiseDetail.promise
         val zone = promiseDetail.ownerTimeZone ?: DEFAULT_TIME_ZONE
         val today = LocalDate.now(clock.withZone(zone))
-        val activity = promiseRepository.summarizeActivity(promiseId, zone.id, today)
+        val activity = promiseRepository.summarizeActivity(promiseId, zone, today)
         val target = promise.targetVerificationCount()
         val percent = (activity.verificationCount * 100.0 / target).coerceAtMost(100.0).roundToInt()
 

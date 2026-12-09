@@ -6,6 +6,7 @@ import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.verification.entity.Verification
 import java.time.LocalDate
+import java.time.ZoneId
 
 @Repository
 class PromiseRepositoryCustomImpl(
@@ -52,7 +53,7 @@ class PromiseRepositoryCustomImpl(
 
     override fun summarizeActivity(
         promiseId: String,
-        zoneId: String,
+        zoneId: ZoneId,
         today: LocalDate,
     ): PromiseActivity {
         // 회원의 현지 날짜로 묶은 뒤 날짜와 순번의 차이가 같은 행들을 연속 인증 구간으로 계산한다.
@@ -86,7 +87,7 @@ class PromiseRepositoryCustomImpl(
             """,
         )
             .param("promiseId", promiseId)
-            .param("zoneId", zoneId)
+            .param("zoneId", zoneId.toPostgresTimeZone())
             .param("today", today)
             .query { row, _ ->
                 PromiseActivity(

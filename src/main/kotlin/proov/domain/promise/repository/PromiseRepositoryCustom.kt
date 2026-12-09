@@ -1,6 +1,7 @@
 package proov.domain.promise.repository
 
 import java.time.LocalDate
+import java.time.ZoneId
 
 interface PromiseRepositoryCustom {
     fun lockDestinationMembership(
@@ -11,7 +12,7 @@ interface PromiseRepositoryCustom {
 
     fun summarizeActivity(
         promiseId: String,
-        zoneId: String,
+        zoneId: ZoneId,
         today: LocalDate,
     ): PromiseActivity
 }
