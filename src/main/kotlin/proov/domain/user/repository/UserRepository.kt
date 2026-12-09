@@ -29,4 +29,10 @@ interface UserRepository : JpaRepository<User, String> {
     fun existsByNicknameKey(
         nicknameKey: String,
     ): Boolean
+
+    // 닉네임 유니크 인덱스에서 사용 중인 키만 한 번에 읽는다.
+    @Query("select member.nicknameKey from User member where member.nicknameKey in :candidateKeys")
+    fun findTakenNicknameKeys(
+        candidateKeys: Set<String>,
+    ): Set<String>
 }

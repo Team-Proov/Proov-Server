@@ -86,6 +86,7 @@ class SecurityConfig(
                 matcher(HttpMethod.POST, "/api/v1/auth/refresh"),
                 matcher(HttpMethod.POST, "/api/v1/auth/logout"),
                 matcher(HttpMethod.GET, "/api/v1/nicknames/availability"),
+                matcher(HttpMethod.GET, "/api/v1/nicknames/suggestion"),
             )
         }
 

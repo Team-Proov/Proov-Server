@@ -2,6 +2,7 @@ package proov.domain.user.service
 
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.user.component.AnonymousNicknameGenerator
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
@@ -62,6 +63,19 @@ class UserService(
         userId: String,
     ): User {
         return userRepository.findById(userId).orElseThrow { CustomException(ErrorCode.UNAUTHORIZED) }
+    }
+
+    // 화면에 보일 후보만 추천한다. 회원 생성과 최종 중복 판정은 기존 가입 트랜잭션에서 수행한다.
+    @Transactional(readOnly = true)
+    fun suggestNickname(): String {
+        val candidates = AnonymousNicknameGenerator.generateCandidates()
+            .map(::normalizeAndValidateNickname)
+            .associateBy(::createNicknameComparisonKey)
+        val takenKeys = userRepository.findTakenNicknameKeys(candidates.keys)
+
+        // 후보를 모두 사용 중이면 다른 회원의 닉네임을 추천하지 않고 앱이 다시 요청할 수 있게 한다.
+        return candidates.entries.firstOrNull { it.key !in takenKeys }?.value
+            ?: throw CustomException(ErrorCode.SERVICE_UNAVAILABLE)
     }
 
     @Transactional(readOnly = true)

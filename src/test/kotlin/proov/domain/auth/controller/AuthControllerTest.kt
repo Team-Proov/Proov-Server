@@ -21,6 +21,7 @@ import io.mockk.every
 import io.mockk.slot
 import io.mockk.verify
 import org.mockito.Mockito.doThrow
+import org.mockito.Mockito
 import org.mockito.Mockito.reset
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
@@ -375,6 +376,68 @@ class AuthControllerTest(
                     "show timezone",
                     String::class.java,
                 ) shouldBe "UTC"
+            }
+        }
+
+        context("가입 전 익명 닉네임 추천") {
+            afterEach { reset(userRepository) }
+
+            fun suggestion(): MockHttpServletResponse {
+                return mockMvc.get("/api/v1/nicknames/suggestion") {
+                    header(HttpHeaders.AUTHORIZATION, "Bearer expired-token")
+                }.andReturn().response
+            }
+
+            test("추천을 예약하지 않고, 선택한 닉네임은 실제 가입 후 내 프로필에 표시한다") {
+                val response = suggestion()
+                response.status shouldBe 200
+                response.getHeader(HttpHeaders.CACHE_CONTROL).orEmpty().contains("no-store") shouldBe true
+                val nickname = data(response).path("nickname").asString()
+                userRepository.count() shouldBe 0L
+                data(availability(nickname)).path("available").asBoolean() shouldBe true
+
+                val signedUp = signUp(request("suggested-nickname", nickname))
+                signedUp.status shouldBe 201
+                val profile = me(data(signedUp).path("accessToken").asString())
+                data(profile).path("nickname").asString() shouldBe nickname
+
+                assertError(signUp(request("second-signup", nickname)), ErrorCode.NICKNAME_TAKEN)
+            }
+
+            test("추천을 수정한 회원은 바꾼 이름으로 가입하고 원래 추천은 계속 사용 가능하다") {
+                val nickname = data(suggestion()).path("nickname").asString()
+                val signedUp = signUp(request("edited-nickname", "  내가   고른 이름 "))
+
+                signedUp.status shouldBe 201
+                val profile = me(data(signedUp).path("accessToken").asString())
+                data(profile).path("nickname").asString() shouldBe "내가 고른 이름"
+                data(availability(nickname)).path("available").asBoolean() shouldBe true
+            }
+
+            test("짧은 후보가 모두 사용 중이면 숫자 후보를 한 번의 조회로 찾는다") {
+                Mockito.doAnswer { invocation ->
+                    invocation.getArgument<Set<String>>(0).filterNot { it.last().isDigit() }.toSet()
+                }.`when`(userRepository).findTakenNicknameKeys(Mockito.anySet())
+
+                val response = suggestion()
+
+                response.status shouldBe 200
+                data(response).path("nickname").asString().last().isDigit() shouldBe true
+                Mockito.verify(userRepository).findTakenNicknameKeys(Mockito.anySet())
+            }
+
+            test("모든 후보가 사용 중이면 추가 조회 없이 재시도할 수 있는 오류를 준다") {
+                Mockito.doAnswer { invocation -> invocation.getArgument<Set<String>>(0) }
+                    .`when`(userRepository).findTakenNicknameKeys(Mockito.anySet())
+
+                assertError(suggestion(), ErrorCode.SERVICE_UNAVAILABLE)
+                Mockito.verify(userRepository).findTakenNicknameKeys(Mockito.anySet())
+            }
+
+            test("추천 GET 이외의 메서드는 가입 전 공개되지 않는다") {
+                val response = mockMvc.post("/api/v1/nicknames/suggestion").andReturn().response
+
+                assertError(response, ErrorCode.UNAUTHORIZED)
             }
         }
 
