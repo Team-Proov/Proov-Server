@@ -1,0 +1,91 @@
+package proov.domain.cheer.repository
+
+import jakarta.persistence.LockModeType
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Query
+import proov.domain.cheer.entity.Cheer
+import proov.domain.cheer.enums.CheerType
+import proov.domain.group.entity.Group
+import proov.domain.group.entity.GroupMember
+import proov.domain.promise.entity.Promise
+import proov.domain.user.entity.User
+import proov.domain.verification.entity.Verification
+import java.time.Instant
+
+interface CheerRepository : JpaRepository<Cheer, String> {
+    // PostgreSQL의 MATERIALIZED CTE와 FOR SHARE로 공약, 모임, 참여 행을 순서대로 잠근다.
+    // 저장을 마칠 때까지 공약 이동, 모임 종료, 참여 철회가 대상 확인과 경합하지 않게 한다.
+    @Query(
+        value = """
+            with target as materialized (
+                select p.room_member_id from ${Promise.TABLE_NAME} p
+                where p.id = :promiseId and p.deleted_at is null for share of p
+            ), open_group as materialized (
+                select g.id, m.id as recipient_membership_id
+                from target t join ${GroupMember.TABLE_NAME} m on m.id = t.room_member_id
+                join ${Group.TABLE_NAME} g on g.id = m.room_id
+                where m.deleted_at is null and g.deleted_at is null and g.ended_at is null for share of g
+            )
+            select recipient.user_id
+            from open_group g
+            join ${GroupMember.TABLE_NAME} recipient on recipient.id = g.recipient_membership_id
+            join ${GroupMember.TABLE_NAME} sender on sender.room_id = g.id and sender.user_id = :senderId
+            join ${User.TABLE_NAME} recipient_user on recipient_user.id = recipient.user_id
+            join ${User.TABLE_NAME} sender_user on sender_user.id = sender.user_id
+            where recipient.deleted_at is null and sender.deleted_at is null
+              and recipient_user.deleted_at is null and sender_user.deleted_at is null
+            for share of recipient, sender
+        """,
+        nativeQuery = true,
+    )
+    fun lockCheerRecipient(
+        promiseId: String,
+        senderId: String,
+    ): String?
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select v from Verification v where v.id = :verificationId and v.promiseId = :promiseId")
+    fun findVerificationForCheer(
+        verificationId: String,
+        promiseId: String,
+    ): Verification?
+
+    @Query(
+        """
+            select count(p) > 0 from Promise p
+            join GroupMember owner on owner.id = p.groupMemberId
+            join ProovGroup g on g.id = owner.groupId
+            where p.id = :promiseId and owner.userId = :userId
+        """,
+    )
+    fun isOwnedPromise(
+        userId: String,
+        promiseId: String,
+    ): Boolean
+
+    // 삭제된 대상이나 탈퇴한 발신자의 응원을 제외하고 DB에서 종류별 개수와 마지막 수신 시각만 읽는다.
+    @Query(
+        """
+            select c.type as type, count(c) as receivedCount, max(c.createdAt) as lastReceivedAt
+            from Cheer c join Promise p on p.id = c.promiseId
+            join GroupMember owner on owner.id = p.groupMemberId
+            join ProovGroup g on g.id = owner.groupId
+            join User sender on sender.id = c.senderUserId
+            left join Verification v on v.id = c.verificationId and v.promiseId = p.id
+            where owner.userId = :userId and p.id = coalesce(:promiseId, p.id)
+              and (c.verificationId is null or v.id is not null)
+            group by c.type
+        """,
+    )
+    fun countReceivedByType(
+        userId: String,
+        promiseId: String?,
+    ): List<ReceivedCheerCount>
+}
+
+interface ReceivedCheerCount {
+    val type: CheerType
+    val receivedCount: Long
+    val lastReceivedAt: Instant
+}
