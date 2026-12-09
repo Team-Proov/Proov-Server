@@ -4,12 +4,14 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManager
+import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
@@ -29,6 +31,7 @@ import java.time.Instant
 import java.time.LocalDate
 
 @ApplyExtension(SpringExtension::class)
+@TestPropertySource(properties = ["spring.jpa.properties.hibernate.generate_statistics=true", "spring.jpa.properties.hibernate.session.events.log=false"])
 class CheerControllerTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val mapper: JsonMapper,
@@ -64,6 +67,43 @@ class CheerControllerTest(
                 entities.remove(entities.find(GroupMember::class.java, target.friendMembershipId))
             }
             send(target.friendId, target.promiseId).status shouldBe 404
+        }
+
+        test("공약에 직접 보낸 내 최근 응원만 복원하고 다른 회원과 인증에 보낸 응원은 제외한다") {
+            val target = createTarget()
+            val path = "/api/v1/promises/${target.promiseId}/cheers/me"
+            val otherId = account("다른친구")
+            call(HttpMethod.GET, path, null).status shouldBe 401
+            call(HttpMethod.GET, path, otherId).status shouldBe 404
+            transactions.executeWithoutResult { entities.persist(GroupMember.create(target.groupId, otherId)) }
+            send(otherId, target.promiseId, CheerType.GREAT_JOB).status shouldBe 201
+            send(target.friendId, target.promiseId, CheerType.CHEER_UP, target.verificationId).status shouldBe 201
+
+            fun readStatus(): JsonNode {
+                val response = call(HttpMethod.GET, path, target.friendId)
+                response.status shouldBe 200
+                return mapper.readTree(response.contentAsByteArray).path("data")
+            }
+
+            val statistics = entities.entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+            val queriesBefore = statistics.prepareStatementCount
+            val empty = readStatus()
+            statistics.prepareStatementCount - queriesBefore shouldBe 1L
+            empty.path("promiseId").asString() shouldBe target.promiseId
+            empty.path("lastSentType").isNull shouldBe true
+            empty.path("lastSentAt").isNull shouldBe true
+            val earlier = createCheer(target, target.promiseId, CheerType.KEEP_GOING)
+            val later = createCheer(target, target.promiseId, CheerType.CONGRATULATIONS)
+            val sameTime = Instant.parse("2026-01-01T00:00:00Z")
+            setCreatedAt(earlier, sameTime)
+            setCreatedAt(later, sameTime)
+            readStatus().path("lastSentType").asString() shouldBe "CONGRATULATIONS"
+            readStatus().path("lastSentAt").asString() shouldBe sameTime.toString()
+            transactions.executeWithoutResult { entities.remove(entities.find(Cheer::class.java, later)) }
+            readStatus().path("lastSentType").asString() shouldBe "KEEP_GOING"
+
+            transactions.executeWithoutResult { entities.remove(entities.find(GroupMember::class.java, target.friendMembershipId)) }
+            call(HttpMethod.GET, path, target.friendId).status shouldBe 404
         }
 
         test("종료한 모임에 새 응원은 보낼 수 없고 기존 응원은 받은함에서 볼 수 있다") {

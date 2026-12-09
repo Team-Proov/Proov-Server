@@ -21,6 +21,7 @@ import proov.global.common.validation.TsidFormat
     comment = "응원",
     indexes = [
         Index(columnList = "sender_user_id, pledge_id"),
+        Index(columnList = "sender_user_id, pledge_id, created_at DESC, id DESC", options = "WHERE verification_id IS NULL AND deleted_at IS NULL"),
         Index(columnList = "pledge_id, type, created_at DESC, id DESC"),
         Index(columnList = "verification_id, created_at DESC, id DESC", options = "WHERE verification_id IS NOT NULL"),
     ],

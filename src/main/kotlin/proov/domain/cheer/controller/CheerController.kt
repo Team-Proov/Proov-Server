@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.cheer.dto.request.SendCheerRequest
 import proov.domain.cheer.dto.response.CheerSentResponse
+import proov.domain.cheer.dto.response.MyPromiseCheerResponse
 import proov.domain.cheer.dto.response.ReceivedCheerResponse
 import proov.domain.cheer.service.CheerService
 import proov.global.auth.jwt.components.requireUserId
@@ -46,6 +47,20 @@ class CheerController(
         )
 
         return ApiResponse.created(sent)
+    }
+
+    @Operation(
+        summary = "내가 공약에 보낸 응원 조회 API",
+        description = "모임에서 볼 수 있는 공약에 내가 직접 보낸 가장 최근 응원의 종류와 시각을 반환합니다. 보낸 적이 없으면 두 값은 null입니다.",
+    )
+    @GetMapping("/api/v1/promises/{promiseId}/cheers/me")
+    fun getMyPromiseCheer(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) promiseId: String,
+    ): ResponseEntity<ApiResponse<MyPromiseCheerResponse>> {
+        val userId = jwt.requireUserId()
+
+        return ApiResponse.ok(cheerService.getMyPromiseCheer(userId, promiseId))
     }
 
     @Operation(

@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
+import proov.domain.cheer.dto.response.MyPromiseCheerResponse
 import proov.domain.cheer.entity.Cheer
 import proov.domain.cheer.enums.CheerType
 import proov.domain.group.entity.Group
@@ -63,6 +64,31 @@ interface CheerRepository : JpaRepository<Cheer, String> {
         userId: String,
         promiseId: String,
     ): Boolean
+
+    // 접근 가능한 공약을 기준으로 조회해 응원 이력이 없어도 한 행을 반환한다.
+    // 인덱스 순서로 내가 공약에 직접 보낸 마지막 한 건만 읽고, 인증에 보낸 응원은 제외한다.
+    @Query(
+        """
+            select new proov.domain.cheer.dto.response.MyPromiseCheerResponse(p.id, cheer.type, cheer.createdAt)
+            from Promise p
+            join GroupMember owner on owner.id = p.groupMemberId
+            join User recipient on recipient.id = owner.userId
+            join ProovGroup g on g.id = owner.groupId
+            join GroupMember viewer on viewer.groupId = g.id and viewer.userId = :userId
+            join User sender on sender.id = viewer.userId
+            left join Cheer cheer on cheer.id = (
+                select latest.id from Cheer latest
+                where latest.senderUserId = :userId and latest.promiseId = :promiseId and latest.verificationId is null
+                order by latest.createdAt desc, latest.id desc
+                limit 1
+            )
+            where p.id = :promiseId
+        """,
+    )
+    fun findMyPromiseCheer(
+        userId: String,
+        promiseId: String,
+    ): MyPromiseCheerResponse?
 
     // 삭제된 대상이나 탈퇴한 발신자의 응원을 제외하고 DB에서 종류별 개수와 마지막 수신 시각만 읽는다.
     @Query(

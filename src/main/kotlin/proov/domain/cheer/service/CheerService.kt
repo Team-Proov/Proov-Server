@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.cheer.dto.request.SendCheerRequest
 import proov.domain.cheer.dto.response.CheerSentResponse
+import proov.domain.cheer.dto.response.MyPromiseCheerResponse
 import proov.domain.cheer.dto.response.ReceivedCheerResponse
 import proov.domain.cheer.entity.Cheer
 import proov.domain.cheer.repository.CheerRepository
@@ -38,6 +39,15 @@ class CheerService(
         }
 
         return CheerSentResponse(cheerRepository.save(cheer).id)
+    }
+
+    @Transactional(readOnly = true)
+    fun getMyPromiseCheer(
+        userId: String,
+        promiseId: String,
+    ): MyPromiseCheerResponse {
+        return cheerRepository.findMyPromiseCheer(userId, promiseId)
+            ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
     }
 
     @Transactional(
