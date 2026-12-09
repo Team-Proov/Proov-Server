@@ -10,9 +10,16 @@ class ErrorResponse private constructor(
     val errors: Map<String, String>,
 ) {
     companion object {
-        fun of(
+        fun from(
             errorCode: BaseErrorCode,
             errors: Map<String, String> = emptyMap(),
-        ) = ErrorResponse(errorCode.status.value(), errorCode.code, errorCode.message, errors)
+        ): ErrorResponse {
+            return ErrorResponse(
+                errorCode.status.value(),
+                errorCode.code,
+                errorCode.message,
+                errors,
+            )
+        }
     }
 }
