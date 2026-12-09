@@ -9,11 +9,12 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
-import proov.global.common.entity.BaseCreatedEntity
+import proov.global.common.entity.BaseEntity
+import java.time.ZoneId
 
 @Entity
 @Table(
-    name = "users",
+    name = User.TABLE_NAME,
     uniqueConstraints = [
         UniqueConstraint(name = User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT, columnNames = ["social_provider", "social_id"]),
         UniqueConstraint(name = User.NICKNAME_UNIQUE_CONSTRAINT, columnNames = ["nickname_key"]),
@@ -24,7 +25,7 @@ class User protected constructor(
     socialId: String,
     nickname: String,
     nicknameKey: String,
-) : BaseCreatedEntity() {
+) : BaseEntity() {
 
     @Id
     @Tsid
@@ -49,7 +50,14 @@ class User protected constructor(
     var nicknameKey: String = nicknameKey
         protected set
 
+    // 앱에서 전달한 시간대를 기준으로 오늘의 인증과 연속 인증 일수를 계산한다.
+    @Column(comment = "회원의 현지 시간대")
+    var timeZone: ZoneId? = null
+        protected set
+
     companion object {
+        const val TABLE_NAME = "users"
+
         const val MIN_NICKNAME_LENGTH = 1
         const val MAX_NICKNAME_LENGTH = 15
         const val MAX_RAW_NICKNAME_LENGTH = 100
