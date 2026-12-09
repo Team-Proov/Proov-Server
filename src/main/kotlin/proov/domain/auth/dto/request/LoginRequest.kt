@@ -15,11 +15,14 @@ class LoginRequest(
     @field:NotBlank
     @field:Size(max = 16_384)
     val idToken: String,
+
+    @field:NotBlank
+    @field:Size(max = 128)
+    val loginToken: String,
 ) {
     fun toCommand(): LoginCommand {
-        return LoginCommand.of(
-            provider = ofIgnoreCase<SocialProvider>(provider),
-            idToken = idToken,
-        )
+        val socialProvider = ofIgnoreCase<SocialProvider>(provider)
+
+        return LoginCommand.of(socialProvider, idToken, loginToken)
     }
 }

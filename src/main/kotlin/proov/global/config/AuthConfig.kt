@@ -8,5 +8,8 @@ import org.springframework.scheduling.annotation.EnableScheduling
 // 요청마다 생성되는 인증 처리 객체나 로그인 상태 저장소는 아니다.
 @Configuration
 @EnableScheduling
-@EnableConfigurationProperties(AuthProperties::class)
+@EnableConfigurationProperties(
+    AuthProperties::class,
+    LoginChallengeProperties::class,
+)
 class AuthConfig

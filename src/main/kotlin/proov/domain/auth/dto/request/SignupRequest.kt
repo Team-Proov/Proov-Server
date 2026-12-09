@@ -20,12 +20,14 @@ class SignUpRequest(
     @field:NotBlank
     @field:Size(max = User.MAX_RAW_NICKNAME_LENGTH)
     val nickname: String,
+
+    @field:NotBlank
+    @field:Size(max = 128)
+    val loginToken: String,
 ) {
     fun toCommand(): SignUpCommand {
-        return SignUpCommand.of(
-            ofIgnoreCase<SocialProvider>(provider),
-            idToken,
-            nickname,
-        )
+        val socialProvider = ofIgnoreCase<SocialProvider>(provider)
+
+        return SignUpCommand.of(socialProvider, idToken, nickname, loginToken)
     }
 }

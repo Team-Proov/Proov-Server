@@ -10,9 +10,11 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.auth.dto.request.LoginRequest
+import proov.domain.auth.dto.request.LoginStartRequest
 import proov.domain.auth.dto.request.RefreshTokenRequest
 import proov.domain.auth.dto.request.SignUpRequest
 import proov.domain.auth.dto.response.LoginResponse
+import proov.domain.auth.dto.response.LoginStartResponse
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.facade.AuthFacade
 import proov.global.common.response.ApiResponse
@@ -27,6 +29,17 @@ import proov.global.common.response.ApiResponse
 class AuthController(
     private val authFacade: AuthFacade,
 ) {
+
+    @Operation(
+        summary = "로그인 시작 API",
+        description = "응답의 nonce를 소셜 SDK에 전달하고 loginToken은 로그인 요청에 함께 보냅니다.",
+    )
+    @PostMapping("/login/start")
+    fun startLogin(
+        @Valid @RequestBody request: LoginStartRequest,
+    ): ResponseEntity<ApiResponse<LoginStartResponse>> {
+        return ApiResponse.ok(authFacade.startLogin(request.toCommand()))
+    }
 
     @Operation(
         summary = "소셜 로그인 API",

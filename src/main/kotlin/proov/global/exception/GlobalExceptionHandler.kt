@@ -14,9 +14,13 @@ import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.context.request.RequestContextHolder
+import org.springframework.web.context.request.ServletRequestAttributes
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.servlet.HandlerMapping
 import org.springframework.web.servlet.resource.NoResourceFoundException
+import proov.global.common.logging.forSafeLogging
 import java.sql.SQLException
 import java.sql.SQLNonTransientConnectionException
 import java.sql.SQLTransientConnectionException
@@ -136,7 +140,8 @@ class GlobalExceptionHandler {
     fun handleNotAcceptable(
         exception: HttpMediaTypeNotAcceptableException,
     ): ResponseEntity<Void> {
-        log.warn("[{}] {}", ErrorCode.NOT_ACCEPTABLE.code, exception.javaClass.simpleName)
+        log.atWarn().addKeyValue("event.action", "api.request.rejected")
+            .addKeyValue("error.code", ErrorCode.NOT_ACCEPTABLE.code).log("지원하지 않는 응답 형식")
 
         return ResponseEntity.status(exception.statusCode).headers(exception.headers).build()
     }
@@ -170,13 +175,30 @@ class GlobalExceptionHandler {
         errors: Map<String, String> = emptyMap(),
         headers: HttpHeaders = HttpHeaders(),
     ): ResponseEntity<ErrorResponse> {
-        when {
-            errorCode.status.is5xxServerError -> log.error("[{}] {}", errorCode.code, exception.message, exception)
-
-            exception is CustomException -> log.warn("[{}] {}", errorCode.code, exception.message)
-
-            else -> log.warn("[{}] {} {}", errorCode.code, exception.javaClass.simpleName, errors.keys)
+        // 오류는 응답을 만드는 경계에서 한 번 기록한다. 외부 응답과 입력값이 섞인 예외 메시지는 남기지 않는다.
+        val event = when {
+            errorCode.status.is5xxServerError -> log.atError().setCause(exception.forSafeLogging())
+            errorCode == ErrorCode.EXPIRED_TOKEN -> log.atInfo()
+            else -> log.atWarn()
         }
+        val request = (RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes)?.request
+        event.addKeyValue("event.action", "api.request.failed")
+            .addKeyValue("error.code", errorCode.code)
+            .addKeyValue("error.type", exception.javaClass.name)
+            .addKeyValue(
+                "http.response.status_code",
+                errorCode.status.value(),
+            )
+            .addKeyValue(
+                "http.request.method",
+                request?.method ?: "unknown",
+            )
+            // 실제 URI 대신 매핑 패턴만 남겨 경로의 회원 IDX나 쿼리 값이 로그에 섞이지 않게 한다.
+            .addKeyValue(
+                "http.route",
+                request?.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)?.toString() ?: "unmapped",
+            )
+            .log("API 요청 처리 실패")
 
         return ResponseEntity.status(errorCode.status).headers(headers).body(
             ErrorResponse.from(errorCode, errors),
