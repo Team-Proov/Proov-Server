@@ -52,8 +52,9 @@ class OidcConfig {
         verifier: SocialTokenVerifier,
         tokenCipher: SocialTokenCipher,
         clock: Clock,
+        jsonMapper: JsonMapper,
     ): AppleOAuthClient {
-        return AppleOAuthClient(properties, restOperations, verifier, tokenCipher, clock)
+        return AppleOAuthClient(properties, restOperations, verifier, tokenCipher, clock, jsonMapper)
     }
 
     @Bean

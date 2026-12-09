@@ -23,7 +23,10 @@ import proov.global.common.response.ApiResponse
 class WithdrawalController(
     private val withdrawalFacade: WithdrawalFacade,
 ) {
-    @Operation(summary = "회원탈퇴 API")
+    @Operation(
+        summary = "회원탈퇴 API",
+        description = "회원탈퇴와 모든 기기의 세션 폐기를 먼저 완료합니다. 응답의 revocationStatus는 소셜 계정 연결 해제 상태입니다.",
+    )
     @PostMapping("/api/v1/auth/withdrawal")
     fun withdraw(
         @AuthenticationPrincipal jwt: Jwt,

@@ -1677,6 +1677,77 @@ class AuthControllerTest(
                 )
             }
 
+            listOf("id_token", "refresh_token").forEach { field ->
+                test("Apple 코드 교환 응답의 $field 값이 누락되거나 문자열이 아니면 가입을 저장하지 않는다") {
+                    val socialId = "apple-incomplete"
+                    val login = loginWithChallengeRequestFixture(
+                        mockMvc,
+                        jsonMapper,
+                        tokens,
+                        SocialProvider.APPLE,
+                        socialId,
+                    )
+                    val payload = jsonMapper.writeValueAsString(signUpRequestFixture(login))
+                    val validResponse = jsonMapper.createObjectNode()
+                        .put("id_token", tokens.idToken(SocialProvider.APPLE, socialId))
+                        .put("refresh_token", "provider-refresh")
+                    val missing = validResponse.deepCopy().apply { remove(field) }
+                    val numeric = validResponse.deepCopy().put(field, 42)
+                    for (providerResponse in listOf(missing, numeric)) {
+                        every {
+                            restOperations.postForObject(
+                                AppleOAuthClient.TOKEN_ENDPOINT,
+                                any(),
+                                JsonNode::class.java,
+                            )
+                        } returns providerResponse
+
+                        val response = mockMvc.post("/api/v1/auth/sign-up") {
+                            contentType = MediaType.APPLICATION_JSON
+                            content = payload
+                        }.andReturn().response
+                        assertError(response, ErrorCode.SOCIAL_LOGIN_UNAVAILABLE)
+                        userRepository.count() shouldBe 0L
+                        credentialRepository.count() shouldBe 0L
+                    }
+                }
+            }
+
+            mapOf(
+                """{"error":"invalid_grant"}""" to ErrorCode.INVALID_ID_TOKEN,
+                """{"error":"invalid_client","error_description":"invalid_grant"}""" to ErrorCode.SOCIAL_LOGIN_UNAVAILABLE,
+            ).forEach { (providerError, expected) ->
+                test("Apple 코드 교환 400 응답의 error 필드에 따라 ${expected.name}을 반환한다") {
+                    every {
+                        restOperations.postForObject(
+                            AppleOAuthClient.TOKEN_ENDPOINT,
+                            any(),
+                            JsonNode::class.java,
+                        )
+                    } throws HttpClientErrorException.create(
+                        HttpStatus.BAD_REQUEST,
+                        "",
+                        HttpHeaders(),
+                        providerError.toByteArray(),
+                        StandardCharsets.UTF_8,
+                    )
+                    val login = loginWithChallengeRequestFixture(
+                        mockMvc,
+                        jsonMapper,
+                        tokens,
+                        SocialProvider.APPLE,
+                        "apple-error",
+                    )
+                    val response = mockMvc.post("/api/v1/auth/sign-up") {
+                        contentType = MediaType.APPLICATION_JSON
+                        content = jsonMapper.writeValueAsString(signUpRequestFixture(login))
+                    }.andReturn().response
+
+                    assertError(response, expected)
+                    credentialRepository.count() shouldBe 0L
+                }
+            }
+
             test("다른 Apple 계정의 코드를 섞으면 401로 거절한다") {
                 every {
                     restOperations.postForObject(
