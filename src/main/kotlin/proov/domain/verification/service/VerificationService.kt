@@ -1,0 +1,119 @@
+package proov.domain.verification.service
+
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.repository.PromiseRepository
+import proov.domain.user.repository.UserRepository
+import proov.domain.verification.dto.response.VerificationCreatedResponse
+import proov.domain.verification.dto.response.VerificationPageResponse
+import proov.domain.verification.dto.response.VerificationRecordResponse
+import proov.domain.verification.entity.Verification
+import proov.domain.verification.model.VerificationCursor
+import proov.domain.verification.repository.VerificationRecord
+import proov.domain.verification.repository.VerificationRepository
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
+import java.time.Clock
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+@Service
+class VerificationService(
+    private val verificationRepository: VerificationRepository,
+    private val promiseRepository: PromiseRepository,
+    private val userRepository: UserRepository,
+    private val clock: Clock,
+) {
+    // 회원을 먼저 잠가 탈퇴 및 다른 공약의 첫 인증과 직렬화한다. 공약과 참여 잠금은 공약 이동이나 모임 종료와 인증 등록의 순서를 보장한다.
+    @Transactional
+    fun createVerification(
+        userId: String,
+        promiseId: String,
+        content: String,
+    ): VerificationCreatedResponse {
+        val owner = userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
+        val promise = promiseRepository.findForUpdate(promiseId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
+        if (promiseRepository.lockOwnerMembership(promise.groupMemberId, userId) == null) {
+            throw CustomException(ErrorCode.FORBIDDEN)
+        }
+
+        val verifiedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        val verifiedOn = verifiedAt.atZone(owner.timeZone ?: DEFAULT_TIME_ZONE).toLocalDate()
+        if (verifiedOn !in promise.startsOn..promise.endsOn) {
+            throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
+        }
+
+        val verification = Verification.create(promiseId, content, verifiedAt)
+        verificationRepository.save(verification)
+        owner.completeOnboarding()
+
+        return VerificationCreatedResponse(verification.id, promiseId, verifiedAt, verifiedOn)
+    }
+
+    // 접근 확인과 페이지 조회가 같은 스냅샷을 사용해 그 사이의 탈퇴나 공약 이동으로 다른 모임의 기록을 보여주지 않는다.
+    @Transactional(
+        readOnly = true,
+        isolation = Isolation.REPEATABLE_READ,
+    )
+    fun getPromiseRecords(
+        userId: String,
+        promiseId: String,
+        cursor: String?,
+        size: Int,
+    ): VerificationPageResponse {
+        promiseRepository.findVisibleDetail(promiseId, userId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
+        val records = verificationRepository.findPromiseRecords(
+            promiseId,
+            VerificationCursor.parse(cursor),
+            size + 1,
+        )
+
+        return page(records, size)
+    }
+
+    @Transactional(readOnly = true)
+    fun getMyRecords(
+        userId: String,
+        cursor: String?,
+        size: Int,
+    ): VerificationPageResponse {
+        val records = verificationRepository.findUserRecords(
+            userId,
+            VerificationCursor.parse(cursor),
+            size + 1,
+        )
+
+        return page(records, size)
+    }
+
+    private fun page(
+        records: List<VerificationRecord>,
+        size: Int,
+    ): VerificationPageResponse {
+        val visible = records.take(size).map { record ->
+            VerificationRecordResponse(
+                verificationId = record.verificationId,
+                promiseId = record.promiseId,
+                promiseTitle = record.promiseTitle,
+                groupId = record.groupId,
+                groupName = record.groupName,
+                content = record.content,
+                verifiedAt = record.verifiedAt,
+                verifiedOn = record.verifiedAt.atZone(record.ownerTimeZone ?: DEFAULT_TIME_ZONE).toLocalDate(),
+            )
+        }
+        val nextCursor = if (records.size > size) {
+            val last = visible.last()
+            VerificationCursor(last.verifiedAt, last.verificationId).encode()
+        } else {
+            null
+        }
+
+        return VerificationPageResponse(visible, nextCursor)
+    }
+
+    companion object {
+        private val DEFAULT_TIME_ZONE = ZoneId.of("Asia/Seoul")
+    }
+}
