@@ -6,15 +6,10 @@ import proov.domain.group.enums.GroupMemberRole
 
 class GroupCreatedResponse private constructor(
     val groupId: String,
-
     val name: String,
-
     val capacity: Int,
-
     val inviteCode: String,
-
     val groupMemberId: String,
-
     val role: GroupMemberRole,
 ) {
     companion object {
@@ -22,14 +17,7 @@ class GroupCreatedResponse private constructor(
             group: Group,
             member: GroupMember,
         ): GroupCreatedResponse {
-            return GroupCreatedResponse(
-                group.id,
-                group.name,
-                group.capacity,
-                group.inviteCode,
-                member.id,
-                member.role,
-            )
+            return GroupCreatedResponse(group.id, group.name, group.capacity, group.inviteCode, member.id, member.role)
         }
     }
 }

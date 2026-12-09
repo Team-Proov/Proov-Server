@@ -5,7 +5,6 @@ import org.springframework.http.HttpStatusCode
 
 enum class ErrorCode(
     override val status: HttpStatus,
-
     override val message: String,
 ) : BaseErrorCode {
     // 400 Bad Request
@@ -62,7 +61,9 @@ enum class ErrorCode(
     override val code: String get() = name
 
     companion object {
-        fun from(status: HttpStatusCode): BaseErrorCode {
+        fun from(
+            status: HttpStatusCode,
+        ): BaseErrorCode {
             return entries.firstOrNull { it.status.value() == status.value() }
                 ?: object : BaseErrorCode {
                     override val status = status

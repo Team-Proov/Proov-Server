@@ -13,7 +13,6 @@ import proov.global.exception.ErrorCode
 @Component
 class GroupFacade(
     private val groupService: GroupService,
-
     private val inviteCodeGenerator: InviteCodeGenerator,
 ) {
     fun create(

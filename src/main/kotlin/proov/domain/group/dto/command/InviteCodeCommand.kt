@@ -11,7 +11,9 @@ class InviteCodeCommand private constructor(
     companion object {
         private val CODE_FORMAT = Regex(GroupInviteCode.PATTERN)
 
-        fun of(inviteCode: String): InviteCodeCommand {
+        fun of(
+            inviteCode: String,
+        ): InviteCodeCommand {
             val normalizedInviteCode = inviteCode.trim().uppercase(Locale.ROOT)
             if (!CODE_FORMAT.matches(normalizedInviteCode)) {
                 throw CustomException(ErrorCode.INVALID_INPUT)

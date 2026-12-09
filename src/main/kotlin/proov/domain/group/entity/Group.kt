@@ -19,10 +19,7 @@ import java.time.Instant
     name = "groups",
     comment = "모임",
     uniqueConstraints = [
-        UniqueConstraint(
-            name = "uk_groups_invite_code",
-            columnNames = ["invite_code"],
-        ),
+        UniqueConstraint(name = "uk_groups_invite_code", columnNames = ["invite_code"]),
     ],
 )
 @SQLDelete(sql = "UPDATE groups SET deleted_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ?")
@@ -31,34 +28,20 @@ class Group(
 
     // 초대 코드는 생성한 뒤 바꾸지 않는다. 유니크 제약이 조회 인덱스도 만든다.
     @field:Pattern(regexp = GroupInviteCode.PATTERN)
-    @Column(
-        nullable = false,
-        updatable = false,
-        comment = "초대 코드",
-    )
+    @Column(nullable = false, updatable = false, comment = "초대 코드")
     val inviteCode: String,
 
-    @Column(
-        nullable = false,
-        comment = "모임 정원",
-    )
+    @Column(nullable = false, comment = "모임 정원")
     val capacity: Int = DEFAULT_CAPACITY,
 ) : BaseEntity() {
     @Id
     @Tsid
-    @Column(
-        length = 13,
-        comment = "모임 IDX",
-    )
+    @Column(length = 13, comment = "모임 IDX")
     lateinit var id: String
         protected set
 
     @field:ValidGroupName
-    @Column(
-        nullable = false,
-        length = MAX_NAME_STORAGE_LENGTH,
-        comment = "모임 이름",
-    )
+    @Column(nullable = false, length = MAX_NAME_STORAGE_LENGTH, comment = "모임 이름")
     val name: String = normalizeName(name)
 
     @Column(comment = "모임 종료 일시")
@@ -67,14 +50,6 @@ class Group(
 
     init {
         require(capacity in MIN_CAPACITY..MAX_CAPACITY) { "모임 정원은 ${MIN_CAPACITY}명 이상 ${MAX_CAPACITY}명까지입니다." }
-    }
-
-    // 종료 요청을 다시 받아도 최초 종료 시각은 바꾸지 않는다.
-    // 여러 요청이 동시에 종료할 수 있는 서비스에서는 이 모임 행을 잠근 뒤 호출한다.
-    fun markAsEnded(endedAt: Instant) {
-        if (this.endedAt == null) {
-            this.endedAt = endedAt
-        }
     }
 
     companion object {
@@ -98,16 +73,25 @@ class Group(
         }
 
         // 입력과 저장에 같은 공백·한글 조합 규칙을 적용한다.
-        internal fun normalizeName(name: String): String {
+        internal fun normalizeName(
+            name: String,
+        ): String {
             return Normalizer.normalize(
-                name.trim().replace(
-                    CONSECUTIVE_SPACES,
-                    " ",
-                ),
+                name.trim().replace(CONSECUTIVE_SPACES, " "),
                 Normalizer.Form.NFC,
             )
         }
 
         private val CONSECUTIVE_SPACES = Regex("[\\p{Zs}]+")
+    }
+
+    // 종료 요청을 다시 받아도 최초 종료 시각은 바꾸지 않는다.
+    // 여러 요청이 동시에 종료할 수 있는 서비스에서는 이 모임 행을 잠근 뒤 호출한다.
+    fun markAsEnded(
+        endedAt: Instant,
+    ) {
+        if (this.endedAt == null) {
+            this.endedAt = endedAt
+        }
     }
 }

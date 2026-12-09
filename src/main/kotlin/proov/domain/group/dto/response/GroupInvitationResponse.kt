@@ -4,15 +4,13 @@ import proov.domain.group.entity.Group
 
 class GroupInvitationResponse private constructor(
     val groupId: String,
-
     val inviteCode: String,
 ) {
     companion object {
-        fun from(group: Group): GroupInvitationResponse {
-            return GroupInvitationResponse(
-                group.id,
-                group.inviteCode,
-            )
+        fun from(
+            group: Group,
+        ): GroupInvitationResponse {
+            return GroupInvitationResponse(group.id, group.inviteCode)
         }
     }
 }

@@ -26,15 +26,21 @@ interface GroupRepository : JpaRepository<Group, String> {
         ownerRole: GroupMemberRole,
     ): InvitationPreview?
 
-    fun existsByInviteCode(inviteCode: String): Boolean
+    fun existsByInviteCode(
+        inviteCode: String,
+    ): Boolean
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select groupEntity from Group groupEntity where groupEntity.inviteCode = :inviteCode")
-    fun findByInviteCodeForUpdate(inviteCode: String): Group?
+    fun findByInviteCodeForUpdate(
+        inviteCode: String,
+    ): Group?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select groupEntity from Group groupEntity where groupEntity.id = :groupId")
-    fun findByIdForUpdate(groupId: String): Group?
+    fun findByIdForUpdate(
+        groupId: String,
+    ): Group?
 }
 
 interface InvitationPreview {

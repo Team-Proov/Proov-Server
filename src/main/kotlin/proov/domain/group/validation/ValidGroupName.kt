@@ -16,9 +16,7 @@ import kotlin.reflect.KClass
 @Constraint(validatedBy = [GroupNameValidator::class])
 annotation class ValidGroupName(
     val message: String = "모임 이름은 공백 정리 후 1자 이상 15자까지이며 이모지는 사용할 수 없습니다.",
-
     val groups: Array<KClass<*>> = [],
-
     val payload: Array<KClass<out Payload>> = [],
 )
 
@@ -36,10 +34,7 @@ class GroupNameValidator : ConstraintValidator<ValidGroupName, String> {
         val normalizedName = Group.normalizeName(value)
         val length = GRAPHEME.findAll(normalizedName).take(Group.MAX_NAME_LENGTH + 1).count()
         if (length !in Group.MIN_NAME_LENGTH..Group.MAX_NAME_LENGTH ||
-            normalizedName.codePointCount(
-                0,
-                normalizedName.length,
-            ) > Group.MAX_NAME_STORAGE_LENGTH ||
+            normalizedName.codePointCount(0, normalizedName.length) > Group.MAX_NAME_STORAGE_LENGTH ||
             INVALID_CHARACTERS.containsMatchIn(value) || !VISIBLE_CHARACTER.containsMatchIn(normalizedName)
         ) {
             return false
