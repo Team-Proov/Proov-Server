@@ -4,7 +4,7 @@ import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
 import proov.domain.auth.dto.command.LoginCommand
-import proov.domain.auth.dto.command.SignupCommand
+import proov.domain.auth.dto.command.SignUpCommand
 import proov.domain.auth.dto.response.LoginResponse
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.oidc.SocialTokenVerifier
@@ -28,25 +28,23 @@ class AuthFacade(
         // 회원이 없으면 앱에 프로필 입력이 필요하다고 알리고, 임시 회원이나 가입 토큰은 만들지 않는다.
         val tokenResponse = authService.login(verifiedSocialAccount)
         if (tokenResponse != null) {
-            return LoginResponse.signedIn(tokenResponse)
+            return LoginResponse.from(tokenResponse)
         }
 
-        return LoginResponse.signupRequired()
+        return LoginResponse.signUpRequired()
     }
 
-    fun signup(
-        command: SignupCommand,
+    fun signUp(
+        command: SignUpCommand,
     ): TokenResponse {
         // 앱이 보낸 소셜 ID를 믿지 않고, 회원가입 요청의 ID 토큰을 서버에서 다시 검증한다.
         val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken)
 
-        val tokenResponse = try {
-            authService.signup(verifiedSocialAccount, command.nickname)
+        return try {
+            authService.signUp(verifiedSocialAccount, command.nickname)
         } catch (exception: DataIntegrityViolationException) {
             throwRegistrationConflict(exception)
         }
-
-        return tokenResponse
     }
 
     // 동시 가입은 사전 조회를 통과할 수 있어 DB 제약이 최종 거절한다.
@@ -66,6 +64,9 @@ class AuthFacade(
             else -> throw exception
         }
 
-        throw CustomException(errorCode, cause = exception)
+        throw CustomException(
+            errorCode,
+            cause = exception,
+        )
     }
 }

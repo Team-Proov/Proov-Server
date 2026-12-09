@@ -6,8 +6,8 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.stereotype.Component
-import proov.global.config.JwtProperties
 import proov.global.auth.jwt.dto.TokenDto
+import proov.global.config.JwtProperties
 import java.time.Clock
 
 // 보호 API 호출에 쓸 Proov Access JWT를 발급한다. 제공자의 ID 토큰이나 재발급용 Refresh Token은 만들지 않는다.
@@ -34,7 +34,9 @@ class AccessTokenGenerator(
 
         // 외부 ID 토큰을 그대로 돌려주지 않고 Proov의 비밀키로 서명한 별도 JWT를 발급한다.
         val header = JwsHeader.with(MacAlgorithm.HS256).build()
-        val accessTokenValue = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).tokenValue
+        val accessTokenValue = jwtEncoder.encode(
+            JwtEncoderParameters.from(header, claims),
+        ).tokenValue
 
         return TokenDto.of(accessTokenValue, expiresAt)
     }

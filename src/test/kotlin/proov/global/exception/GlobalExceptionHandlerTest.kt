@@ -83,12 +83,18 @@ class GlobalExceptionHandlerTest(
 
 @RestController
 class ExceptionProbeController {
-    @GetMapping("/exception-probe", produces = [MediaType.APPLICATION_JSON_VALUE])
+    @GetMapping(
+        "/exception-probe",
+        produces = [MediaType.APPLICATION_JSON_VALUE],
+    )
     fun get(): Map<String, String> {
         return mapOf("result" to "ok")
     }
 
-    @PostMapping("/exception-probe-json", consumes = [MediaType.APPLICATION_JSON_VALUE])
+    @PostMapping(
+        "/exception-probe-json",
+        consumes = [MediaType.APPLICATION_JSON_VALUE],
+    )
     fun post(
         @RequestBody body: Map<String, String>,
     ): Map<String, String> {

@@ -53,13 +53,20 @@ enum class ErrorCode(
     override val code: String get() = name
 
     companion object {
-        fun from(status: HttpStatusCode): BaseErrorCode =
-            entries.firstOrNull { it.status.value() == status.value() }
+        fun from(
+            status: HttpStatusCode,
+        ): BaseErrorCode {
+            return entries.firstOrNull { it.status.value() == status.value() }
                 ?: object : BaseErrorCode {
                     override val status = status
                     override val code = "HTTP_${status.value()}"
                     override val message =
-                        if (status.is4xxClientError) "요청을 처리할 수 없습니다." else INTERNAL_SERVER_ERROR.message
+                        if (status.is4xxClientError) {
+                            "요청을 처리할 수 없습니다."
+                        } else {
+                            INTERNAL_SERVER_ERROR.message
+                        }
                 }
+        }
     }
 }

@@ -2,7 +2,7 @@ package proov.domain.auth.dto.command
 
 import proov.domain.user.enums.SocialProvider
 
-class SignupCommand private constructor(
+class SignUpCommand private constructor(
     val provider: SocialProvider,
     val idToken: String,
     val nickname: String,
@@ -12,8 +12,8 @@ class SignupCommand private constructor(
             provider: SocialProvider,
             idToken: String,
             nickname: String,
-        ): SignupCommand {
-            return SignupCommand(provider, idToken, nickname)
+        ): SignUpCommand {
+            return SignUpCommand(provider, idToken, nickname)
         }
     }
 }

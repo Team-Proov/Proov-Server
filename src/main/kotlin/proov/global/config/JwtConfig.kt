@@ -6,10 +6,10 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
-import org.springframework.security.oauth2.jwt.JwtDecoder
-import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.security.oauth2.jwt.JwtClaimNames
 import org.springframework.security.oauth2.jwt.JwtClaimValidator
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
@@ -23,25 +23,31 @@ import javax.crypto.spec.SecretKeySpec
 class JwtConfig(
     private val properties: JwtProperties,
 ) {
-    private val secretKey: SecretKey = SecretKeySpec(properties.secret.toByteArray(), "HmacSHA256")
+    private val secretKey: SecretKey = SecretKeySpec(
+        properties.secret.toByteArray(),
+        "HmacSHA256",
+    )
 
     @Bean
-    fun jwtEncoder(): JwtEncoder = NimbusJwtEncoder(ImmutableSecret(secretKey))
+    fun jwtEncoder(): JwtEncoder {
+        return NimbusJwtEncoder(ImmutableSecret(secretKey))
+    }
 
     @Bean
-    fun jwtDecoder(): JwtDecoder = NimbusJwtDecoder.withSecretKey(secretKey)
-        .macAlgorithm(MacAlgorithm.HS256)
-        .build()
-        .apply {
-            // 서명 검증 후 시간과 iss를 확인한다. 시간 검증만 별도로 조합해 만료 오류 코드를 구분한다.
-            setJwtValidator(
-                DelegatingOAuth2TokenValidator(
-                    AccessTokenExpiryValidator(),
-                    JwtIssuerValidator(properties.issuer),
-
-                    // 컨트롤러에 도달하기 전에 회원 IDX가 없는 토큰을 401로 거절한다.
-                    JwtClaimValidator<String>(JwtClaimNames.SUB) { it.isNotBlank() },
-                ),
-            )
-        }
+    fun jwtDecoder(): JwtDecoder {
+        return NimbusJwtDecoder.withSecretKey(secretKey)
+            .macAlgorithm(MacAlgorithm.HS256)
+            .build()
+            .apply {
+                // 서명 검증 후 시간과 iss를 확인한다. 시간 검증만 별도로 조합해 만료 오류 코드를 구분한다.
+                setJwtValidator(
+                    DelegatingOAuth2TokenValidator(
+                        AccessTokenExpiryValidator(),
+                        JwtIssuerValidator(properties.issuer),
+                        // 컨트롤러에 도달하기 전에 회원 IDX가 없는 토큰을 401로 거절한다.
+                        JwtClaimValidator<String>(JwtClaimNames.SUB) { it.isNotBlank() },
+                    ),
+                )
+            }
+    }
 }

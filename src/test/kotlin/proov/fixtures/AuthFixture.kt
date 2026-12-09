@@ -4,7 +4,7 @@ import com.navercorp.fixturemonkey.FixtureMonkey
 import com.navercorp.fixturemonkey.kotlin.KotlinPlugin
 import com.navercorp.fixturemonkey.kotlin.giveMeKotlinBuilder
 import proov.domain.auth.dto.request.LoginRequest
-import proov.domain.auth.dto.request.SignupRequest
+import proov.domain.auth.dto.request.SignUpRequest
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 
@@ -25,26 +25,41 @@ fun loginRequestFixture(
     provider: String = SocialProvider.KAKAO.name,
 ): LoginRequest {
     return fixtureMonkey.giveMeKotlinBuilder<LoginRequest>()
-        .setExp(LoginRequest::provider, provider)
-        .setExp(LoginRequest::idToken, idToken)
+        .setExp(
+            LoginRequest::provider,
+            provider,
+        )
+        .setExp(
+            LoginRequest::idToken,
+            idToken,
+        )
         .sample()
 }
 
-fun signupRequestFixture(
+fun signUpRequestFixture(
     idToken: String,
     nickname: String = "성실한 수달",
     provider: String = SocialProvider.KAKAO.name,
-): SignupRequest {
-    return fixtureMonkey.giveMeKotlinBuilder<SignupRequest>()
-        .setExp(SignupRequest::provider, provider)
-        .setExp(SignupRequest::idToken, idToken)
-        .setExp(SignupRequest::nickname, nickname)
+): SignUpRequest {
+    return fixtureMonkey.giveMeKotlinBuilder<SignUpRequest>()
+        .setExp(
+            SignUpRequest::provider,
+            provider,
+        )
+        .setExp(
+            SignUpRequest::idToken,
+            idToken,
+        )
+        .setExp(
+            SignUpRequest::nickname,
+            nickname,
+        )
         .sample()
 }
 
-fun signupRequestFixture(
+fun signUpRequestFixture(
     request: LoginRequest,
     nickname: String = "성실한 수달",
-): SignupRequest {
-    return signupRequestFixture(request.idToken, nickname, request.provider)
+): SignUpRequest {
+    return signUpRequestFixture(request.idToken, nickname, request.provider)
 }

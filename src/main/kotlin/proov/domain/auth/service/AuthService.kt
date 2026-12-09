@@ -24,7 +24,7 @@ class AuthService(
     }
 
     @Transactional
-    fun signup(
+    fun signUp(
         identity: VerifiedSocialAccount,
         nickname: String,
     ): TokenResponse {

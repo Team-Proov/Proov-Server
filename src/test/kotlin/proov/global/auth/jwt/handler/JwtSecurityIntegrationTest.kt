@@ -10,13 +10,13 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
+import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters
-import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
-import proov.IntegrationSpec
+import proov.common.IntegrationSpec
 import proov.config.SecurityProbeConfig
 import proov.global.auth.jwt.components.AccessTokenGenerator
 import proov.global.exception.ErrorCode
@@ -70,7 +70,10 @@ class JwtSecurityIntegrationTest(
             }
 
             test("발급자가 다르면 401 INVALID_TOKEN을 반환한다") {
-                val response = getWithToken("/test/me", accessToken { issuer("another-service") })
+                val response = getWithToken(
+                    "/test/me",
+                    accessToken { issuer("another-service") },
+                )
 
                 assertError(response, ErrorCode.INVALID_TOKEN)
             }
@@ -88,13 +91,19 @@ class JwtSecurityIntegrationTest(
             test("회원 IDX가 없으면 프로필 컨트롤러에 도달하기 전에 거절한다") {
                 val token = accessToken { claims { it.remove("sub") } }
 
-                assertError(getWithToken("/api/v1/users/me", token), ErrorCode.INVALID_TOKEN)
+                assertError(
+                    getWithToken("/api/v1/users/me", token),
+                    ErrorCode.INVALID_TOKEN,
+                )
             }
 
             test("회원 IDX가 공백이면 프로필 컨트롤러에 도달하기 전에 거절한다") {
                 val token = accessToken { subject("   ") }
 
-                assertError(getWithToken("/api/v1/users/me", token), ErrorCode.INVALID_TOKEN)
+                assertError(
+                    getWithToken("/api/v1/users/me", token),
+                    ErrorCode.INVALID_TOKEN,
+                )
             }
 
             test("만료 시각이 없으면 401 INVALID_TOKEN을 반환한다") {
@@ -107,7 +116,10 @@ class JwtSecurityIntegrationTest(
 
         context("경로 권한 검사") {
             test("인증됐지만 권한이 부족하면 403 FORBIDDEN을 반환한다") {
-                val response = getWithToken("/test/admin", accessTokenGenerator.generate(USER_ID).value)
+                val response = getWithToken(
+                    "/test/admin",
+                    accessTokenGenerator.generate(USER_ID).value,
+                )
 
                 assertError(response, ErrorCode.FORBIDDEN)
             }
@@ -119,7 +131,12 @@ class JwtSecurityIntegrationTest(
             }
 
             test("요구한 권한이 있으면 요청을 허용한다") {
-                val response = getWithToken("/test/admin", accessToken { claim("scope", "admin") })
+                val response = getWithToken(
+                    "/test/admin",
+                    accessToken {
+                        claim("scope", "admin")
+                    },
+                )
 
                 response.status shouldBe HttpStatus.OK.value()
             }
@@ -131,7 +148,10 @@ class JwtSecurityIntegrationTest(
         token: String,
     ): MockHttpServletResponse {
         return mockMvc.get(path) {
-            header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+            header(
+                HttpHeaders.AUTHORIZATION,
+                "Bearer $token",
+            )
         }.andReturn().response
     }
 
@@ -146,7 +166,10 @@ class JwtSecurityIntegrationTest(
             .apply(customize)
             .build()
         val header = JwsHeader.with(MacAlgorithm.HS256).build()
-        return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).tokenValue
+
+        return jwtEncoder.encode(
+            JwtEncoderParameters.from(header, claims),
+        ).tokenValue
     }
 
     private fun assertError(

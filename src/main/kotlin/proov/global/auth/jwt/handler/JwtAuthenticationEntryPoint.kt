@@ -34,7 +34,12 @@ class JwtAuthenticationEntryPoint(
         }
 
         // 필터는 DispatcherServlet보다 앞에서 실행되므로 MVC 예외 처리기로 명시적으로 전달한다.
-        resolver.resolveException(request, response, null, CustomException(errorCode))
+        resolver.resolveException(
+            request,
+            response,
+            null,
+            CustomException(errorCode),
+        )
     }
 
     private fun Throwable.hasExpiredTokenError(): Boolean {

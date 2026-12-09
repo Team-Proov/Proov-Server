@@ -2,13 +2,13 @@ package proov.domain.auth.dto.request
 
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
-import proov.domain.auth.dto.command.SignupCommand
+import proov.domain.auth.dto.command.SignUpCommand
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.extension.ofIgnoreCase
 import proov.global.common.validation.ValidEnum
 
-class SignupRequest(
+class SignUpRequest(
     @field:NotBlank
     @field:ValidEnum(SocialProvider::class)
     val provider: String,
@@ -21,7 +21,11 @@ class SignupRequest(
     @field:Size(max = User.MAX_RAW_NICKNAME_LENGTH)
     val nickname: String,
 ) {
-    fun toCommand(): SignupCommand {
-        return SignupCommand.of(ofIgnoreCase<SocialProvider>(provider), idToken, nickname)
+    fun toCommand(): SignUpCommand {
+        return SignUpCommand.of(
+            ofIgnoreCase<SocialProvider>(provider),
+            idToken,
+            nickname,
+        )
     }
 }

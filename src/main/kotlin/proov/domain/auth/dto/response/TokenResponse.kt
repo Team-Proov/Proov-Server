@@ -5,7 +5,6 @@ import java.time.Instant
 
 class TokenResponse private constructor(
     val accessToken: String,
-
     val accessTokenExpiresAt: Instant,
 ) {
     companion object {

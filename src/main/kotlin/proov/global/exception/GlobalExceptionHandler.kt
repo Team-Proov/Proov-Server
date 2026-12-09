@@ -5,7 +5,6 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.validation.FieldError
-import org.springframework.web.ErrorResponse as SpringErrorResponse
 import org.springframework.web.HttpMediaTypeNotAcceptableException
 import org.springframework.web.HttpMediaTypeNotSupportedException
 import org.springframework.web.HttpRequestMethodNotSupportedException
@@ -16,6 +15,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.servlet.resource.NoResourceFoundException
+import org.springframework.web.ErrorResponse as SpringErrorResponse
 
 // MVC와 Security에서 전달한 예외를 같은 오류 응답으로 변환한다.
 @RestControllerAdvice
@@ -71,7 +71,11 @@ class GlobalExceptionHandler {
     fun handleMethodArgumentTypeMismatchException(
         exception: MethodArgumentTypeMismatchException,
     ): ResponseEntity<ErrorResponse> {
-        return respond(exception, ErrorCode.INVALID_INPUT, mapOf(exception.name to "올바른 형식이 아닙니다."))
+        return respond(
+            exception,
+            ErrorCode.INVALID_INPUT,
+            mapOf(exception.name to "올바른 형식이 아닙니다."),
+        )
     }
 
     // 필수 요청 파라미터 누락 (400)
@@ -79,7 +83,11 @@ class GlobalExceptionHandler {
     fun handleMissingServletRequestParameterException(
         exception: MissingServletRequestParameterException,
     ): ResponseEntity<ErrorResponse> {
-        return respond(exception, ErrorCode.INVALID_INPUT, mapOf(exception.parameterName to "필수 값입니다."))
+        return respond(
+            exception,
+            ErrorCode.INVALID_INPUT,
+            mapOf(exception.parameterName to "필수 값입니다."),
+        )
     }
 
     // 존재하지 않는 경로 (404)
@@ -87,7 +95,11 @@ class GlobalExceptionHandler {
     fun handleNoResourceFoundException(
         exception: NoResourceFoundException,
     ): ResponseEntity<ErrorResponse> {
-        return respond(exception, ErrorCode.RESOURCE_NOT_FOUND, headers = exception.headers)
+        return respond(
+            exception,
+            ErrorCode.RESOURCE_NOT_FOUND,
+            headers = exception.headers,
+        )
     }
 
     // 지원하지 않는 HTTP 메서드 (405)
@@ -95,7 +107,11 @@ class GlobalExceptionHandler {
     fun handleHttpRequestMethodNotSupportedException(
         exception: HttpRequestMethodNotSupportedException,
     ): ResponseEntity<ErrorResponse> {
-        return respond(exception, ErrorCode.METHOD_NOT_ALLOWED, headers = exception.headers)
+        return respond(
+            exception,
+            ErrorCode.METHOD_NOT_ALLOWED,
+            headers = exception.headers,
+        )
     }
 
     // 지원하지 않는 Content-Type (415)
@@ -103,7 +119,11 @@ class GlobalExceptionHandler {
     fun handleHttpMediaTypeNotSupportedException(
         exception: HttpMediaTypeNotSupportedException,
     ): ResponseEntity<ErrorResponse> {
-        return respond(exception, ErrorCode.UNSUPPORTED_MEDIA_TYPE, headers = exception.headers)
+        return respond(
+            exception,
+            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            headers = exception.headers,
+        )
     }
 
     // Accept 헤더가 JSON을 거부한 경우에는 오류 본문도 JSON으로 쓸 수 없다.
@@ -112,6 +132,7 @@ class GlobalExceptionHandler {
         exception: HttpMediaTypeNotAcceptableException,
     ): ResponseEntity<Void> {
         log.warn("[{}] {}", ErrorCode.NOT_ACCEPTABLE.code, exception.javaClass.simpleName)
+
         return ResponseEntity.status(exception.statusCode).headers(exception.headers).build()
     }
 
@@ -121,6 +142,7 @@ class GlobalExceptionHandler {
         exception: Exception,
     ): ResponseEntity<ErrorResponse> {
         val frameworkError = exception as? SpringErrorResponse
+
         return if (frameworkError != null) {
             respond(
                 exception,
@@ -140,10 +162,14 @@ class GlobalExceptionHandler {
     ): ResponseEntity<ErrorResponse> {
         when {
             errorCode.status.is5xxServerError -> log.error("[{}] {}", errorCode.code, exception.message, exception)
+
             exception is CustomException -> log.warn("[{}] {}", errorCode.code, exception.message)
+
             else -> log.warn("[{}] {} {}", errorCode.code, exception.javaClass.simpleName, errors.keys)
         }
 
-        return ResponseEntity.status(errorCode.status).headers(headers).body(ErrorResponse.of(errorCode, errors))
+        return ResponseEntity.status(errorCode.status).headers(headers).body(
+            ErrorResponse.from(errorCode, errors),
+        )
     }
 }
