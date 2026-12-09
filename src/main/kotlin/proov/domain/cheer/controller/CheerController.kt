@@ -50,7 +50,7 @@ class CheerController(
 
     @Operation(
         summary = "받은 응원 조회 API",
-        description = "내가 받은 네 종류의 응원을 최근 수신 순으로 조회합니다. 공약 ID를 지정하면 내 공약 한 개의 응원을 조회합니다.",
+        description = "한 번 이상 받은 응원 종류를 최근 수신 순으로 조회합니다. 공약 ID를 지정하면 내 공약 한 개의 응원을 조회합니다.",
     )
     @GetMapping("/api/v1/users/me/cheers")
     fun getReceivedCheers(

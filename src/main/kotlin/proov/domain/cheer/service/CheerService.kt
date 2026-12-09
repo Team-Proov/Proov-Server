@@ -7,8 +7,8 @@ import proov.domain.cheer.dto.request.SendCheerRequest
 import proov.domain.cheer.dto.response.CheerSentResponse
 import proov.domain.cheer.dto.response.ReceivedCheerResponse
 import proov.domain.cheer.entity.Cheer
-import proov.domain.cheer.enums.CheerType
 import proov.domain.cheer.repository.CheerRepository
+import proov.domain.cheer.repository.ReceivedCheerCount
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 
@@ -52,16 +52,9 @@ class CheerService(
             throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         }
 
-        val counts = cheerRepository.countReceivedByType(userId, promiseId).associateBy { it.type }
-
-        // 응원이 없는 종류도 0건으로 표시한다. 최근 수신 시각이 같으면 앱의 종류 표시 순서를 유지한다.
-        return CheerType.entries.map { type ->
-            val received = counts[type]
-            ReceivedCheerResponse(
-                type = type,
-                count = received?.receivedCount ?: 0L,
-                lastReceivedAt = received?.lastReceivedAt,
-            )
-        }.sortedByDescending { it.lastReceivedAt }
+        // 받은 종류만 표시한다. 마지막 수신 시각이 같으면 앱의 종류 표시 순서를 따른다.
+        return cheerRepository.countReceivedByType(userId, promiseId)
+            .sortedWith(compareByDescending<ReceivedCheerCount> { it.lastReceivedAt }.thenBy { it.type })
+            .map { ReceivedCheerResponse(it.type, it.receivedCount, it.lastReceivedAt) }
     }
 }

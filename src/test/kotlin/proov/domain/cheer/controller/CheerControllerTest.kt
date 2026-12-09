@@ -48,9 +48,7 @@ class CheerControllerTest(
             call(HttpMethod.POST, sendPath, target.friendId, mapOf("type" to "CHEER_UP", "verificationId" to "x")).status shouldBe 400
             call(HttpMethod.GET, "$receivedPath?promiseId=x", target.ownerId).status shouldBe 400
 
-            val counts = received(target.ownerId)
-            counts.map { it.path("type").asString() } shouldBe CheerType.entries.map { it.name }
-            counts.all { it.path("count").asLong() == 0L && it.path("lastReceivedAt").isNull } shouldBe true
+            received(target.ownerId).isEmpty() shouldBe true
         }
 
         test("다른 모임, 자기 공약, 다른 공약의 인증과 이미 나간 모임에는 응원을 보낼 수 없다") {
@@ -92,13 +90,13 @@ class CheerControllerTest(
             setCreatedAt(great, latest)
 
             val all = received(target.ownerId)
-            all.map { it.path("type").asString() } shouldBe listOf("GREAT_JOB", "CHEER_UP", "CONGRATULATIONS", "KEEP_GOING")
-            all.map { it.path("count").asLong() } shouldBe listOf(1L, 2L, 0L, 0L)
+            all.map { it.path("type").asString() } shouldBe listOf("GREAT_JOB", "CHEER_UP")
+            all.map { it.path("count").asLong() } shouldBe listOf(1L, 2L)
             all.first().path("lastReceivedAt").asString() shouldBe latest.toString()
             val ownPromise = received(target.ownerId, target.promiseId)
             ownPromise.first().path("type").asString() shouldBe "CHEER_UP"
             ownPromise.first().path("count").asLong() shouldBe 2L
-            received(target.friendId).sumOf { it.path("count").asLong() } shouldBe 0L
+            received(target.friendId).isEmpty() shouldBe true
         }
 
         test("삭제한 인증, 응원, 공약과 탈퇴한 발신자는 받은 응원에 포함되지 않는다") {
@@ -113,13 +111,13 @@ class CheerControllerTest(
             transactions.executeWithoutResult {
                 entities.remove(entities.find(Cheer::class.java, plain))
             }
-            received(target.ownerId).sumOf { it.path("count").asLong() } shouldBe 0L
+            received(target.ownerId).isEmpty() shouldBe true
 
             createCheer(target, target.promiseId, CheerType.GREAT_JOB)
             transactions.executeWithoutResult {
                 entities.remove(entities.find(User::class.java, target.friendId))
             }
-            received(target.ownerId).sumOf { it.path("count").asLong() } shouldBe 0L
+            received(target.ownerId).isEmpty() shouldBe true
             transactions.executeWithoutResult {
                 entities.remove(entities.find(Promise::class.java, target.promiseId))
             }
