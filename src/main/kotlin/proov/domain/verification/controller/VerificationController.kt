@@ -32,7 +32,10 @@ import proov.global.common.validation.TsidFormat
 @RestController
 @RequestMapping("/api/v1")
 class VerificationController(private val verificationService: VerificationService) {
-    @Operation(summary = "실천 인증 등록 API")
+    @Operation(
+        summary = "실천 인증 등록 API",
+        description = "참여 중인 모임의 내 공약에 텍스트 인증을 등록합니다. 공약 기간은 회원 현지 날짜를 기준으로 확인하며 첫 인증 시 온보딩을 완료합니다.",
+    )
     @PostMapping("/promises/{promiseId}/verifications")
     fun createVerification(
         @AuthenticationPrincipal jwt: Jwt,
@@ -48,7 +51,10 @@ class VerificationController(private val verificationService: VerificationServic
         )
     }
 
-    @Operation(summary = "공약별 인증 기록 조회 API")
+    @Operation(
+        summary = "공약별 인증 기록 조회 API",
+        description = "같은 모임의 공약에 등록된 인증을 최신순으로 조회합니다. 다음 페이지는 직전 응답의 nextCursor로 요청합니다.",
+    )
     @GetMapping("/promises/{promiseId}/verifications")
     fun getPromiseVerifications(
         @AuthenticationPrincipal jwt: Jwt,
@@ -66,7 +72,10 @@ class VerificationController(private val verificationService: VerificationServic
         )
     }
 
-    @Operation(summary = "내 인증 기록 조회 API")
+    @Operation(
+        summary = "내 인증 기록 조회 API",
+        description = "내 공약에 남긴 인증을 모임 전체에서 최신순으로 조회합니다. 기록에는 공약과 모임, 회원 현지 날짜가 포함됩니다.",
+    )
     @GetMapping("/users/me/verifications")
     fun getMyVerifications(
         @AuthenticationPrincipal jwt: Jwt,
