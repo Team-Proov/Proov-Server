@@ -50,6 +50,11 @@ class User protected constructor(
     var nicknameKey: String = nicknameKey
         protected set
 
+    // 첫 인증까지 끝낸 사실을 남겨 모임을 나간 뒤에도 온보딩을 다시 표시하지 않게 한다.
+    @Column(nullable = false, options = "DEFAULT false", comment = "온보딩 완료 여부")
+    var onboardingCompleted: Boolean = false
+        protected set
+
     // 앱에서 전달한 시간대를 기준으로 오늘의 인증과 연속 인증 일수를 계산한다.
     @Column(comment = "회원의 현지 시간대")
     var timeZone: ZoneId? = null
@@ -72,5 +77,15 @@ class User protected constructor(
         ): User {
             return User(socialProvider, socialId, nickname, nicknameKey)
         }
+    }
+
+    fun updateTimeZone(
+        timeZone: ZoneId,
+    ) {
+        this.timeZone = timeZone
+    }
+
+    fun completeOnboarding() {
+        onboardingCompleted = true
     }
 }
