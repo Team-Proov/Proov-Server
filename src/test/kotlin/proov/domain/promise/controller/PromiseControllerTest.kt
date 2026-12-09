@@ -375,11 +375,11 @@ class PromiseControllerTest(
             ).path("revisionCount").asInt() shouldBe 3
         }
 
-        test("공약 제목은 NFC 저장 길이를 검사하고 15개의 가족 이모지는 허용한다") {
+        test("공약 제목의 공백을 정리하고 이모지와 저장 길이 초과를 거절한다") {
             val owner = account("owner")
             val group = group("ABC12345", owner)
             val familyEmojis = "👨‍👩‍👧‍👦".repeat(15)
-            val original = values(group).copy(title = familyEmojis)
+            val original = values(group).copy(title = "  책\u00a0\u00a0읽기  ")
             val created = call(HttpMethod.POST, base, owner.id, original)
             created.status shouldBe 201
             val id = data(created).path("promiseId").asString()
@@ -391,7 +391,11 @@ class PromiseControllerTest(
                 overLimit,
                 "1" + "\u0301".repeat(120),
                 " ".repeat(120) + "1",
+                "독서😀",
+                familyEmojis,
                 familyEmojis + "가",
+                "책\n읽기",
+                "가".repeat(16),
             )) {
                 val invalid = original.copy(title = title)
                 val responses = listOf(
@@ -415,7 +419,7 @@ class PromiseControllerTest(
                     owner.id,
                 ),
             )
-            unchanged.path("title").asString() shouldBe familyEmojis
+            unchanged.path("title").asString() shouldBe "책 읽기"
             unchanged.path("revisionCount").asInt() shouldBe 0
             call(
                 HttpMethod.PUT,
