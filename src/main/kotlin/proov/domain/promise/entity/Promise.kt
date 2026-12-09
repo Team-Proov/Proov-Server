@@ -11,9 +11,9 @@ import jakarta.persistence.Version
 import jakarta.validation.constraints.Pattern
 import org.hibernate.annotations.SQLDelete
 import org.hibernate.jdbc.Expectation
+import proov.domain.promise.validation.ValidPromiseTitle
 import proov.global.common.entity.BaseEntity
 import proov.global.common.validation.TsidFormat
-import proov.global.common.validation.ValidDisplayName
 import java.text.Normalizer
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -59,8 +59,8 @@ class Promise protected constructor(
     var groupMemberId: String = groupMemberId
         protected set
 
-    @field:ValidDisplayName
-    @Column(nullable = false, length = 120, comment = "공약 제목")
+    @field:ValidPromiseTitle
+    @Column(nullable = false, length = MAX_TITLE_STORAGE_LENGTH, comment = "공약 제목")
     var title: String = title
         protected set
 
@@ -94,6 +94,7 @@ class Promise protected constructor(
     companion object {
         const val TABLE_NAME = "pledges"
 
+        const val MAX_TITLE_STORAGE_LENGTH = 120
         const val MIN_WEEKLY_TARGET_DAYS = 1
         const val MAX_WEEKLY_TARGET_DAYS = 7
         const val MIN_DAILY_TARGET_COUNT = 1
@@ -110,17 +111,14 @@ class Promise protected constructor(
             weeklyTargetDays: Int,
             dailyTargetCount: Int,
             startsOn: LocalDate,
-            endsOn: LocalDate = startsOn.plusWeeks(DEFAULT_PERIOD_WEEKS).minusDays(1),
+            endsOn: LocalDate? = null,
             today: LocalDate,
         ): Promise {
             val period = resolvePeriod(weeklyTargetDays, dailyTargetCount, startsOn, endsOn, today)
 
             return Promise(
                 groupMemberId = groupMemberId,
-                title = Normalizer.normalize(
-                    title.trim(),
-                    Normalizer.Form.NFC,
-                ),
+                title = normalizeTitle(title),
                 weeklyTargetDays = weeklyTargetDays,
                 dailyTargetCount = dailyTargetCount,
                 startsOn = period.start,
@@ -128,11 +126,20 @@ class Promise protected constructor(
             )
         }
 
+        fun normalizeTitle(
+            title: String,
+        ): String {
+            return Normalizer.normalize(
+                title.trim(),
+                Normalizer.Form.NFC,
+            )
+        }
+
         private fun resolvePeriod(
             weeklyTargetDays: Int,
             dailyTargetCount: Int,
             startsOn: LocalDate,
-            endsOn: LocalDate,
+            requestedEnd: LocalDate?,
             today: LocalDate,
             existingStart: LocalDate? = null,
         ): ClosedRange<LocalDate> {
@@ -145,6 +152,7 @@ class Promise protected constructor(
             } else {
                 MIN_WEEKLY_PERIOD_DAYS
             }
+            val endsOn = requestedEnd ?: startsOn.plusWeeks(DEFAULT_PERIOD_WEEKS).minusDays(1)
             val periodDays = ChronoUnit.DAYS.between(startsOn, endsOn) + 1
             require(periodDays in minimumDays.toLong()..MAX_PERIOD_DAYS.toLong()) { "공약 기간은 ${minimumDays}일 이상 ${MAX_PERIOD_DAYS}일 이하여야 합니다." }
 
@@ -169,10 +177,9 @@ class Promise protected constructor(
         weeklyTargetDays: Int,
         dailyTargetCount: Int,
         startsOn: LocalDate,
-        endsOn: LocalDate,
+        endsOn: LocalDate?,
         today: LocalDate,
     ) {
-        check(revisionCount < MAX_REVISIONS) { "공약은 세 번까지 수정할 수 있습니다." }
         val period = resolvePeriod(
             weeklyTargetDays,
             dailyTargetCount,
@@ -181,15 +188,46 @@ class Promise protected constructor(
             today,
             this.startsOn,
         )
+        val normalizedTitle = normalizeTitle(title)
+        // 앱이 같은 수정을 재전송해도 수정 기회를 다시 소비하지 않는다.
+        if (this.groupMemberId == groupMemberId && this.title == normalizedTitle &&
+            this.weeklyTargetDays == weeklyTargetDays && this.dailyTargetCount == dailyTargetCount &&
+            this.startsOn == period.start && this.endsOn == period.endInclusive
+        ) {
+            return
+        }
+        if (revisionCount >= MAX_REVISIONS) {
+            throw RevisionLimitReached()
+        }
+
         this.groupMemberId = groupMemberId
-        this.title = Normalizer.normalize(
-            title.trim(),
-            Normalizer.Form.NFC,
-        )
+        this.title = normalizedTitle
         this.weeklyTargetDays = weeklyTargetDays
         this.dailyTargetCount = dailyTargetCount
         this.startsOn = period.start
         this.endsOn = period.endInclusive
         revisionCount++
+    }
+
+    class RevisionLimitReached : IllegalStateException("공약은 세 번까지 수정할 수 있습니다.")
+
+    // 매주 월~일 중 공약에 포함된 날짜까지만 목표에 반영한다.
+    fun targetVerificationCount(): Long {
+        var weekStart = startsOn
+        var targetDays = 0L
+        while (!weekStart.isAfter(endsOn)) {
+            val weekEnd = minOf(
+                weekStart.with(DayOfWeek.SUNDAY),
+                endsOn,
+            )
+            val daysInPromise = ChronoUnit.DAYS.between(weekStart, weekEnd) + 1
+            targetDays += minOf(
+                weeklyTargetDays.toLong(),
+                daysInPromise,
+            )
+            weekStart = weekEnd.plusDays(1)
+        }
+
+        return targetDays * dailyTargetCount
     }
 }

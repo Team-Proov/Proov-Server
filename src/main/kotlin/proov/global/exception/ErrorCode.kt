@@ -33,6 +33,7 @@ enum class ErrorCode(
 
     // 409 Conflict
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
+    PROMISE_REVISION_LIMIT(HttpStatus.CONFLICT, "공약은 세 번까지 수정할 수 있습니다."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
 
