@@ -8,13 +8,16 @@ import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
-import proov.domain.user.dto.response.UserProfileResponse
-import proov.domain.user.dto.response.NicknameAvailabilityResponse
 import proov.domain.user.dto.request.NicknameAvailabilityRequest
+import proov.domain.user.dto.response.NicknameAvailabilityResponse
+import proov.domain.user.dto.response.UserProfileResponse
 import proov.domain.user.service.UserService
 import proov.global.common.response.ApiResponse
 
-@Tag(name = "User", description = "내 정보와 닉네임")
+@Tag(
+    name = "User",
+    description = "내 정보와 닉네임",
+)
 @RestController
 class UserController(
     private val userService: UserService,
@@ -25,7 +28,7 @@ class UserController(
     fun nicknameAvailability(
         @Valid request: NicknameAvailabilityRequest,
     ): ResponseEntity<ApiResponse<NicknameAvailabilityResponse>> {
-        return ApiResponse.ok(NicknameAvailabilityResponse.of(userService.isNicknameAvailable(request.value)))
+        return ApiResponse.ok(NicknameAvailabilityResponse.from(userService.isNicknameAvailable(request.value)))
     }
 
     @Operation(summary = "내 기본 정보 조회 API")

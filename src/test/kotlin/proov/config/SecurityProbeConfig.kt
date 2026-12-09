@@ -30,7 +30,12 @@ class SecurityProbeConfig {
         http {
             csrf { disable() }
             sessionManagement { sessionCreationPolicy = SessionCreationPolicy.STATELESS }
-            authorizeHttpRequests { authorize(anyRequest, hasAuthority("SCOPE_admin")) }
+            authorizeHttpRequests {
+                authorize(
+                    anyRequest,
+                    hasAuthority("SCOPE_admin"),
+                )
+            }
             oauth2ResourceServer {
                 jwt { }
                 authenticationEntryPoint = entryPoint
@@ -40,6 +45,7 @@ class SecurityProbeConfig {
                 accessDeniedHandler = deniedHandler
             }
         }
+
         return http.build()
     }
 }

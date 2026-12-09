@@ -15,5 +15,10 @@ inline fun <reified T : Enum<T>> ofIgnoreCase(
 inline fun <reified T : Enum<T>> ofIgnoreCaseOrNull(
     value: String?,
 ): T? {
-    return enumEntries<T>().firstOrNull { it.name.equals(value, ignoreCase = true) }
+    return enumEntries<T>().firstOrNull {
+        it.name.equals(
+            value,
+            ignoreCase = true,
+        )
+    }
 }

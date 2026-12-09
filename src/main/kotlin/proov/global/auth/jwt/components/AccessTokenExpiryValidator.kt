@@ -24,7 +24,9 @@ class AccessTokenExpiryValidator : OAuth2TokenValidator<Jwt> {
         }
 
         // 만료 오류만 구분해 앱이 재발급을 요청할 수 있게 한다.
-        return OAuth2TokenValidatorResult.failure(OAuth2Error(EXPIRED_TOKEN, "만료된 토큰", null))
+        return OAuth2TokenValidatorResult.failure(
+            OAuth2Error(EXPIRED_TOKEN, "만료된 토큰", null),
+        )
     }
 
     companion object {
