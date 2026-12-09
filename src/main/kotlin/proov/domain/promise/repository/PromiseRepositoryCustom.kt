@@ -2,6 +2,7 @@ package proov.domain.promise.repository
 
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 interface PromiseRepositoryCustom {
     fun lockDestinationMembership(
@@ -10,14 +11,21 @@ interface PromiseRepositoryCustom {
         destinationGroupId: String,
     ): String?
 
-    fun summarizeActivity(
-        promiseId: String,
+    fun summarizeActivities(
+        promiseIds: Collection<String>,
         zoneId: ZoneId,
         today: LocalDate,
-    ): PromiseActivity
+    ): Map<String, PromiseActivity>
 }
 
 data class PromiseActivity(
-    val verificationCount: Long,
-    val currentStreakDays: Int,
-)
+    val verificationCount: Long = 0,
+    val currentStreakDays: Int = 0,
+    val todayVerificationCount: Long = 0,
+) {
+    fun achievementRate(
+        targetVerificationCount: Long,
+    ): Int {
+        return (verificationCount * 100.0 / targetVerificationCount).coerceAtMost(100.0).roundToInt()
+    }
+}

@@ -62,6 +62,7 @@ class User protected constructor(
 
     companion object {
         const val TABLE_NAME = "users"
+        val DEFAULT_TIME_ZONE: ZoneId = ZoneId.of("Asia/Seoul")
 
         const val MIN_NICKNAME_LENGTH = 1
         const val MAX_NICKNAME_LENGTH = 15

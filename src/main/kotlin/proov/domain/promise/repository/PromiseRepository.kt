@@ -54,6 +54,20 @@ interface PromiseRepository : JpaRepository<Promise, String>, PromiseRepositoryC
         userId: String,
     ): String?
 
+    // 참여가 유지되는 모임의 내 공약만 생성 시각과 ID 역순으로 표시한다.
+    @Query(
+        """
+        select p as promise, g.id as groupId, g.name as groupName
+        from Promise p join GroupMember m on m.id = p.groupMemberId
+        join ProovGroup g on g.id = m.groupId
+        where m.userId = :userId and g.endedAt is null
+        order by p.createdAt desc, p.id desc
+    """,
+    )
+    fun findHomePromises(
+        userId: String,
+    ): List<GroupPromise>
+
     @Query(
         """
         select p as promise, r.id as groupId, r.name as groupName, u.id as ownerId,
@@ -70,10 +84,13 @@ interface PromiseRepository : JpaRepository<Promise, String>, PromiseRepositoryC
     ): VisiblePromise?
 }
 
-interface VisiblePromise {
+interface GroupPromise {
     val promise: Promise
     val groupId: String
     val groupName: String
+}
+
+interface VisiblePromise : GroupPromise {
     val ownerId: String
     val ownerNickname: String
     val ownerTimeZone: ZoneId?
