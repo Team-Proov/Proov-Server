@@ -52,12 +52,27 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, String> {
         revokedAt: Instant,
     )
 
-    // 단순한 로그인 유효성 조건은 JPQL로 표현하고 회원 존재도 함께 확인한다.
+    @Modifying
+    @Query(
+        """
+            update RefreshToken token
+            set token.revokedAt = :revokedAt
+            where token.userId = :userId
+              and token.revokedAt is null
+        """,
+    )
+    fun revokeAllByUserId(
+        userId: String,
+        revokedAt: Instant,
+    )
+
+    // 단순한 로그인 유효성 조건은 JPQL로 표현한다. 회원 soft delete도 함께 확인한다.
     @Query(
         """
             select count(token) > 0
             from RefreshToken token, User member
             where member.id = token.userId
+              and member.deletedAt is null
               and token.sessionId = :sessionId
               and token.userId = :userId
               and token.usedAt is null

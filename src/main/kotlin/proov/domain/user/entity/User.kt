@@ -8,23 +8,27 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import org.hibernate.annotations.SQLDelete
 import proov.domain.user.enums.SocialProvider
-import proov.global.common.entity.BaseCreatedEntity
+import proov.global.common.entity.BaseEntity
+import java.time.ZoneId
 
 @Entity
 @Table(
-    name = "users",
+    name = User.TABLE_NAME,
     uniqueConstraints = [
         UniqueConstraint(name = User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT, columnNames = ["social_provider", "social_id"]),
         UniqueConstraint(name = User.NICKNAME_UNIQUE_CONSTRAINT, columnNames = ["nickname_key"]),
     ],
 )
+// 탈퇴 이력은 보존하되 식별 정보와 닉네임을 해제해 재가입이 과거 계정을 복구하지 않게 한다.
+@SQLDelete(sql = "UPDATE ${User.TABLE_NAME} SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, social_id = NULL, time_zone = NULL, nickname = '탈퇴한 사용자', nickname_key = NULL WHERE id = ?")
 class User protected constructor(
     socialProvider: SocialProvider,
     socialId: String,
     nickname: String,
     nicknameKey: String,
-) : BaseCreatedEntity() {
+) : BaseEntity() {
 
     @Id
     @Tsid
@@ -37,19 +41,26 @@ class User protected constructor(
     var socialProvider: SocialProvider = socialProvider
         protected set
 
-    @Column(nullable = false, comment = "소셜 계정 ID")
-    var socialId: String = socialId
+    @Column(comment = "소셜 계정 ID")
+    var socialId: String? = socialId
         protected set
 
     @Column(nullable = false, length = MAX_NICKNAME_LENGTH, comment = "닉네임")
     var nickname: String = nickname
         protected set
 
-    @Column(nullable = false, length = 512, comment = "닉네임 비교 키")
-    var nicknameKey: String = nicknameKey
+    @Column(length = 512, comment = "닉네임 비교 키")
+    var nicknameKey: String? = nicknameKey
+        protected set
+
+    // 앱에서 전달한 시간대를 기준으로 오늘의 인증과 연속 인증 일수를 계산한다.
+    @Column(comment = "회원의 현지 시간대")
+    var timeZone: ZoneId? = null
         protected set
 
     companion object {
+        const val TABLE_NAME = "users"
+
         const val MIN_NICKNAME_LENGTH = 1
         const val MAX_NICKNAME_LENGTH = 15
         const val MAX_RAW_NICKNAME_LENGTH = 100

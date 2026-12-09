@@ -4,6 +4,8 @@ import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
+import proov.domain.auth.client.AppleOAuthClient
+import proov.domain.auth.dto.SignUpIdentity
 import proov.domain.auth.dto.TokenRefreshResult
 import proov.domain.auth.dto.command.LoginCommand
 import proov.domain.auth.dto.command.LoginStartCommand
@@ -16,15 +18,17 @@ import proov.domain.auth.service.AuthService
 import proov.domain.auth.service.LoginChallengeService
 import proov.domain.auth.service.RefreshTokenService
 import proov.domain.user.entity.User
+import proov.domain.user.enums.SocialProvider
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
 
-// 외부 공개키 조회가 DB 커넥션을 점유하지 않도록 소셜 검증을 트랜잭션 밖에서 끝낸다.
+// 외부 공개키와 Apple 코드 교환은 DB 트랜잭션 밖에서 끝낸다.
 @Component
 class AuthFacade(
     private val socialTokenVerifier: SocialTokenVerifier,
     private val authService: AuthService,
+    private val appleClient: AppleOAuthClient,
     private val loginChallengeService: LoginChallengeService,
     private val refreshTokenService: RefreshTokenService,
     private val clock: Clock,
@@ -46,7 +50,8 @@ class AuthFacade(
 
         // 검증 중 시도가 만료됐는지도 확인한다. 신규 계정은 같은 시도를 회원가입 때 완료한다.
         loginChallengeService.findAvailable(command.provider, command.loginToken)
-        if (!authService.isRegistered(verifiedSocialAccount)) {
+        val pendingIdentity = SignUpIdentity.of(command.provider, verifiedSocialAccount.socialId)
+        if (!authService.isRegistered(pendingIdentity)) {
             log.atInfo()
                 .addKeyValue("event.action", "auth.login")
                 .addKeyValue("provider", command.provider.name)
@@ -55,9 +60,17 @@ class AuthFacade(
             return LoginResponse.signUpRequired()
         }
 
-        // 회원 행을 잠그기 전에 시도 소비를 커밋해 토큰 발급 실패 뒤에도 재사용을 막는다.
+        // 회원 행을 잠그기 전에 시도 소비를 커밋해 발급 실패 뒤에도 재사용을 막는다.
         loginChallengeService.consume(challenge.id)
-        val tokens = authService.login(verifiedSocialAccount)
+        val appleCredential = if (command.provider == SocialProvider.APPLE) {
+            val authorizationCode = command.authorizationCode?.takeIf { it.isNotBlank() }
+                ?: throw CustomException(ErrorCode.INVALID_INPUT)
+            appleClient.exchange(authorizationCode, verifiedSocialAccount)
+        } else {
+            null
+        }
+        val identity = SignUpIdentity.of(command.provider, verifiedSocialAccount.socialId, appleCredential)
+        val tokens = authService.login(identity)
         log.atInfo()
             .addKeyValue("event.action", "auth.login")
             .addKeyValue("provider", command.provider.name)
@@ -74,8 +87,22 @@ class AuthFacade(
         val challenge = loginChallengeService.findAvailable(command.provider, command.loginToken)
         val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken, challenge.nonceHash)
 
+        val appleCredential = if (command.provider == SocialProvider.APPLE) {
+            authService.validateAppleSignUp(
+                SignUpIdentity.of(command.provider, verifiedSocialAccount.socialId),
+                command.nickname,
+            )
+            appleClient.exchange(
+                requireNotNull(command.authorizationCode),
+                verifiedSocialAccount,
+            )
+        } else {
+            null
+        }
+        val identity = SignUpIdentity.of(command.provider, verifiedSocialAccount.socialId, appleCredential)
+
         val tokens = try {
-            authService.signUp(verifiedSocialAccount, command.nickname, challenge.id)
+            authService.signUp(identity, command.nickname, challenge.id)
         } catch (exception: DataIntegrityViolationException) {
             throwRegistrationConflict(exception)
         }
@@ -83,7 +110,7 @@ class AuthFacade(
         // 서비스 호출이 반환된 뒤이므로 회원 저장이 커밋된 결과만 기록한다. 토큰과 계정 식별자는 남기지 않는다.
         log.atInfo()
             .addKeyValue("event.action", "auth.signup")
-            .addKeyValue("provider", command.provider.name)
+            .addKeyValue("provider", identity.provider.name)
             .addKeyValue("event.outcome", "success")
             .log("회원가입 완료")
 

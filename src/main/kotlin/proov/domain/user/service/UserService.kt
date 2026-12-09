@@ -3,8 +3,11 @@ package proov.domain.user.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.user.entity.User
+import proov.domain.user.entity.UserWithdrawal
 import proov.domain.user.enums.SocialProvider
+import proov.domain.user.enums.WithdrawalReason
 import proov.domain.user.repository.UserRepository
+import proov.domain.user.repository.UserWithdrawalRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.text.Normalizer
@@ -13,6 +16,7 @@ import java.util.Locale
 @Service
 class UserService(
     private val userRepository: UserRepository,
+    private val withdrawalRepository: UserWithdrawalRepository,
 ) {
     @Transactional
     fun register(
@@ -69,6 +73,20 @@ class UserService(
         nickname: String,
     ): Boolean {
         return !userRepository.existsByNicknameKey(createNicknameComparisonKey(normalizeAndValidateNickname(nickname)))
+    }
+
+    @Transactional
+    fun withdraw(
+        user: User,
+        reason: WithdrawalReason,
+        detail: String?,
+    ) {
+        // 사유와 soft delete가 일부만 반영되지 않도록 같은 트랜잭션에서 처리한다.
+        withdrawalRepository.save(
+            UserWithdrawal.create(user.id, reason, detail),
+        )
+        userRepository.delete(user)
+        userRepository.flush()
     }
 
     private fun normalizeAndValidateNickname(

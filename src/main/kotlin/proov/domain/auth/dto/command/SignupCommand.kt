@@ -7,6 +7,7 @@ class SignUpCommand private constructor(
     val idToken: String,
     val nickname: String,
     val loginToken: String,
+    val authorizationCode: String?,
 ) {
     companion object {
         fun of(
@@ -14,8 +15,9 @@ class SignUpCommand private constructor(
             idToken: String,
             nickname: String,
             loginToken: String,
+            authorizationCode: String?,
         ): SignUpCommand {
-            return SignUpCommand(provider, idToken, nickname, loginToken)
+            return SignUpCommand(provider, idToken, nickname, loginToken, authorizationCode)
         }
     }
 }

@@ -12,15 +12,17 @@ enum class ErrorCode(
     NICKNAME_LENGTH(HttpStatus.BAD_REQUEST, "닉네임은 1~15자로 입력해 주세요."),
     NICKNAME_INVALID_CHAR(HttpStatus.BAD_REQUEST, "닉네임에 사용할 수 없는 문자가 있습니다."),
     NICKNAME_EMOJI_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "닉네임에는 이모지를 사용할 수 없습니다."),
+    WITHDRAWAL_CONFIRMATION_REQUIRED(HttpStatus.BAD_REQUEST, "탈퇴 안내를 확인해 주세요."),
+    WITHDRAWAL_DETAIL_INVALID(HttpStatus.BAD_REQUEST, "기타 탈퇴 사유는 15~300자로 입력해 주세요."),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     LOGIN_ATTEMPT_INVALID(HttpStatus.UNAUTHORIZED, "로그인 시도가 만료되었거나 이미 사용되었습니다. 다시 시작해 주세요."),
+    REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "유효하지 않은 재발급 토큰입니다."),
+    REFRESH_TOKEN_REUSED(HttpStatus.UNAUTHORIZED, "재사용이 감지되어 로그인 세션을 종료했습니다."),
     EXPIRED_TOKEN(HttpStatus.UNAUTHORIZED, "토큰이 만료되었습니다."),
     INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 토큰입니다."),
     INVALID_ID_TOKEN(HttpStatus.UNAUTHORIZED, "소셜 로그인 정보가 올바르지 않습니다."),
-    REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "유효하지 않은 재발급 토큰입니다."),
-    REFRESH_TOKEN_REUSED(HttpStatus.UNAUTHORIZED, "재사용이 감지되어 로그인 세션을 종료했습니다."),
 
     // 403 Forbidden
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
@@ -39,6 +41,8 @@ enum class ErrorCode(
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
+    WITHDRAWAL_PENDING(HttpStatus.CONFLICT, "소셜 연결 해제 처리 중입니다. 잠시 후 다시 시도해 주세요."),
+    WITHDRAWAL_MANUAL_REQUIRED(HttpStatus.CONFLICT, "소셜 연결 해제 확인이 필요합니다. 관리자에게 문의해 주세요."),
 
     // 413 Payload Too Large
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "요청 크기가 너무 큽니다."),
