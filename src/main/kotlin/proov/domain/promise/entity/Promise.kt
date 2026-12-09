@@ -9,8 +9,8 @@ import jakarta.persistence.Table
 import jakarta.persistence.Version
 import org.hibernate.annotations.SQLDelete
 import org.hibernate.jdbc.Expectation
+import proov.domain.promise.validation.ValidPromiseTitle
 import proov.global.common.entity.BaseEntity
-import proov.global.common.validation.ValidDisplayName
 import java.text.Normalizer
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -47,8 +47,8 @@ class Promise private constructor(
     var groupMemberId: String = groupMemberId
         protected set
 
-    @field:ValidDisplayName
-    @Column(nullable = false, length = 120, comment = "공약 제목")
+    @field:ValidPromiseTitle
+    @Column(nullable = false, length = MAX_TITLE_STORAGE_LENGTH, comment = "공약 제목")
     var title: String = title
         protected set
 
@@ -80,6 +80,7 @@ class Promise private constructor(
         protected set
 
     companion object {
+        const val MAX_TITLE_STORAGE_LENGTH = 120
         const val MIN_WEEKLY_TARGET_DAYS = 1
         const val MAX_WEEKLY_TARGET_DAYS = 7
         const val MIN_DAILY_TARGET_COUNT = 1
@@ -117,11 +118,12 @@ class Promise private constructor(
             )
         }
 
-        private fun normalizeTitle(
+        // iOS 입력 규칙과 저장 값이 같도록 앞뒤·연속 공백과 한글 조합을 정리한다.
+        internal fun normalizeTitle(
             title: String,
         ): String {
             return Normalizer.normalize(
-                title.trim(),
+                title.trim().replace(CONSECUTIVE_SPACES, " "),
                 Normalizer.Form.NFC,
             )
         }
@@ -162,6 +164,8 @@ class Promise private constructor(
 
             return startsOn..endsOn
         }
+
+        private val CONSECUTIVE_SPACES = Regex("[\\p{Zs}]+")
     }
 
     // 입력 검증과 날짜 계산을 모두 마친 뒤 상태를 바꿔, 검증 실패 시 일부 값만 수정되지 않게 한다.
