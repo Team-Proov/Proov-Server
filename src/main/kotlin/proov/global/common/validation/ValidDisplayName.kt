@@ -16,9 +16,7 @@ import kotlin.reflect.KClass
 @Constraint(validatedBy = [DisplayNameValidator::class])
 annotation class ValidDisplayName(
     val message: String = "이름은 화면 글자 기준 1자 이상 15자까지이며 제어 문자를 사용할 수 없습니다.",
-
     val groups: Array<KClass<*>> = [],
-
     val payload: Array<KClass<out Payload>> = [],
 )
 
@@ -35,10 +33,7 @@ class DisplayNameValidator : ConstraintValidator<ValidDisplayName, String> {
         val trimmedValue = value.trim()
 
         return GRAPHEME.findAll(trimmedValue).take(MAX_DISPLAY_LENGTH + 1).count() in MIN_DISPLAY_LENGTH..MAX_DISPLAY_LENGTH &&
-            value.codePointCount(
-                0,
-                value.length,
-            ) <= MAX_STORAGE_LENGTH &&
+            value.codePointCount(0, value.length) <= MAX_STORAGE_LENGTH &&
             !INVALID_CHARACTERS.containsMatchIn(value) && VISIBLE_CHARACTER.containsMatchIn(trimmedValue)
     }
 

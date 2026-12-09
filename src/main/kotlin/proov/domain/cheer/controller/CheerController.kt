@@ -61,10 +61,7 @@ class CheerController(
         val userId = jwt.requireUserId()
 
         return ApiResponse.ok(
-            cheerService.getMyPromiseCheer(
-                userId,
-                promiseId,
-            ),
+            cheerService.getMyPromiseCheer(userId, promiseId),
         )
     }
 

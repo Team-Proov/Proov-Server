@@ -38,105 +38,46 @@ class Promise private constructor(
 ) : BaseEntity() {
     @Id
     @Tsid
-    @Column(
-        length = 13,
-        comment = "공약 IDX",
-    )
+    @Column(length = 13, comment = "공약 IDX")
     lateinit var id: String
         protected set
 
     // 참여를 참조하면 회원과 모임을 따로 중복 저장하거나 서로 다른 조합으로 갱신하지 않아도 된다.
-    @Column(
-        nullable = false,
-        length = 13,
-        comment = "모임 참여 IDX",
-    )
+    @Column(nullable = false, length = 13, comment = "모임 참여 IDX")
     var groupMemberId: String = groupMemberId
         protected set
 
     @field:ValidDisplayName
-    @Column(
-        nullable = false,
-        length = 120,
-        comment = "공약 제목",
-    )
+    @Column(nullable = false, length = 120, comment = "공약 제목")
     var title: String = title
         protected set
 
     // 주 7일은 매일과 같으므로 별도 주기 타입을 중복 저장하지 않는다.
-    @Column(
-        nullable = false,
-        comment = "주간 목표 일수",
-    )
+    @Column(nullable = false, comment = "주간 목표 일수")
     var weeklyTargetDays: Int = weeklyTargetDays
         protected set
 
-    @Column(
-        nullable = false,
-        comment = "하루 목표 인증 횟수",
-    )
+    @Column(nullable = false, comment = "하루 목표 인증 횟수")
     var dailyTargetCount: Int = dailyTargetCount
         protected set
 
-    @Column(
-        nullable = false,
-        comment = "공약 시작일",
-    )
+    @Column(nullable = false, comment = "공약 시작일")
     var startsOn: LocalDate = startsOn
         protected set
 
-    @Column(
-        nullable = false,
-        comment = "공약 마지막 인증일",
-    )
+    @Column(nullable = false, comment = "공약 마지막 인증일")
     var endsOn: LocalDate = endsOn
         protected set
 
-    @Column(
-        nullable = false,
-        comment = "공약 수정 횟수",
-    )
+    @Column(nullable = false, comment = "공약 수정 횟수")
     var revisionCount: Int = 0
         protected set
 
     // 같은 버전을 읽은 두 요청 중 먼저 저장한 요청만 성공한다. 나중 요청은 변경을 덮어쓰지 않는다.
     @Version
-    @Column(
-        nullable = false,
-        comment = "공약 수정 버전",
-    )
+    @Column(nullable = false, comment = "공약 수정 버전")
     var version: Long = 0
         protected set
-
-    // 입력 검증과 날짜 계산을 모두 마친 뒤 상태를 바꿔, 검증 실패 시 일부 값만 수정되지 않게 한다.
-    fun revise(
-        groupMemberId: String,
-        title: String,
-        weeklyTargetDays: Int,
-        dailyTargetCount: Int,
-        startsOn: LocalDate,
-        endsOn: LocalDate,
-        today: LocalDate,
-    ) {
-        check(revisionCount < MAX_REVISIONS) { "공약은 세 번까지 수정할 수 있습니다." }
-        val period = resolvePeriod(
-            weeklyTargetDays = weeklyTargetDays,
-            dailyTargetCount = dailyTargetCount,
-            startsOn = startsOn,
-            endsOn = endsOn,
-            today = today,
-            existingStart = this.startsOn,
-        )
-        val normalizedTitle = normalizeTitle(title)
-
-        this.groupMemberId = groupMemberId
-        this.title = normalizedTitle
-        this.weeklyTargetDays = weeklyTargetDays
-        this.dailyTargetCount = dailyTargetCount
-        this.startsOn = period.start
-        this.endsOn = period.endInclusive
-        revisionCount++
-    }
 
     companion object {
         const val MIN_WEEKLY_TARGET_DAYS = 1
@@ -176,7 +117,9 @@ class Promise private constructor(
             )
         }
 
-        private fun normalizeTitle(title: String): String {
+        private fun normalizeTitle(
+            title: String,
+        ): String {
             return Normalizer.normalize(
                 title.trim(),
                 Normalizer.Form.NFC,
@@ -202,10 +145,7 @@ class Promise private constructor(
             } else {
                 MIN_WEEKLY_PERIOD_DAYS
             }
-            val periodDays = ChronoUnit.DAYS.between(
-                startsOn,
-                endsOn,
-            ) + 1
+            val periodDays = ChronoUnit.DAYS.between(startsOn, endsOn) + 1
             require(periodDays in minimumDays.toLong()..MAX_PERIOD_DAYS.toLong()) { "공약 기간은 ${minimumDays}일 이상 ${MAX_PERIOD_DAYS}일 이하여야 합니다." }
 
             // 이미 시작한 공약의 시작일을 그대로 두는 수정은 과거 날짜여도 허용한다.
@@ -222,5 +162,35 @@ class Promise private constructor(
 
             return startsOn..endsOn
         }
+    }
+
+    // 입력 검증과 날짜 계산을 모두 마친 뒤 상태를 바꿔, 검증 실패 시 일부 값만 수정되지 않게 한다.
+    fun revise(
+        groupMemberId: String,
+        title: String,
+        weeklyTargetDays: Int,
+        dailyTargetCount: Int,
+        startsOn: LocalDate,
+        endsOn: LocalDate,
+        today: LocalDate,
+    ) {
+        check(revisionCount < MAX_REVISIONS) { "공약은 세 번까지 수정할 수 있습니다." }
+        val period = resolvePeriod(
+            weeklyTargetDays = weeklyTargetDays,
+            dailyTargetCount = dailyTargetCount,
+            startsOn = startsOn,
+            endsOn = endsOn,
+            today = today,
+            existingStart = this.startsOn,
+        )
+        val normalizedTitle = normalizeTitle(title)
+
+        this.groupMemberId = groupMemberId
+        this.title = normalizedTitle
+        this.weeklyTargetDays = weeklyTargetDays
+        this.dailyTargetCount = dailyTargetCount
+        this.startsOn = period.start
+        this.endsOn = period.endInclusive
+        revisionCount++
     }
 }

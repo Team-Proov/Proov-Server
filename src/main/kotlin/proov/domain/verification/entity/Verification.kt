@@ -22,12 +22,7 @@ import java.time.Instant
 )
 @SQLDelete(sql = "UPDATE verifications SET deleted_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ?")
 class Verification(
-    @Column(
-        nullable = false,
-        length = 13,
-        updatable = false,
-        comment = "공약 IDX",
-    )
+    @Column(nullable = false, length = 13, updatable = false, comment = "공약 IDX")
     val promiseId: String,
 
     @field:NotBlank
@@ -35,28 +30,16 @@ class Verification(
         min = MIN_CONTENT_LENGTH,
         max = MAX_CONTENT_LENGTH,
     )
-    @Column(
-        nullable = false,
-        length = MAX_CONTENT_LENGTH,
-        updatable = false,
-        comment = "텍스트 인증 내용",
-    )
+    @Column(nullable = false, length = MAX_CONTENT_LENGTH, updatable = false, comment = "텍스트 인증 내용")
     val content: String,
 
     // 인증 등록 시각으로 인증 내역을 정렬하고 회원 현지 날짜의 실적을 계산한다.
-    @Column(
-        nullable = false,
-        updatable = false,
-        comment = "인증 등록 일시",
-    )
+    @Column(nullable = false, updatable = false, comment = "인증 등록 일시")
     val verifiedAt: Instant,
 ) : BaseEntity() {
     @Id
     @Tsid
-    @Column(
-        length = 13,
-        comment = "인증 IDX",
-    )
+    @Column(length = 13, comment = "인증 IDX")
     lateinit var id: String
         protected set
 
