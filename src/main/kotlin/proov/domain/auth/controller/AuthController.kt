@@ -42,7 +42,7 @@ class AuthController(
         summary = "회원가입 API",
         description = "소셜 ID 토큰을 서버에서 검증한 뒤 닉네임을 저장하고 로그인 토큰을 발급합니다.",
     )
-    @PostMapping("/sign-up")
+    @PostMapping(value = ["/sign-up", "/signup"])
     fun signUp(
         @Valid @RequestBody request: SignUpRequest,
     ): ResponseEntity<ApiResponse<TokenResponse>> {

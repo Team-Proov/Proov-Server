@@ -82,6 +82,7 @@ class SecurityConfig(
             listOf(
                 matcher(HttpMethod.POST, "/api/v1/auth/login"),
                 matcher(HttpMethod.POST, "/api/v1/auth/sign-up"),
+                matcher(HttpMethod.POST, "/api/v1/auth/signup"),
                 matcher(HttpMethod.GET, "/api/v1/nicknames/availability"),
             )
         }

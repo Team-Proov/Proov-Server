@@ -324,6 +324,7 @@ class AuthControllerTest(
                     schema.path("properties").path("provider").path("enum").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("APPLE", "KAKAO", "GOOGLE")
                     paths.path("/api/v1/auth/sign-up").has("post") shouldBe true
+                    paths.has("/api/v1/auth/signup") shouldBe false
                     paths.has("/api/v1/users") shouldBe false
                     schema.path("required").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("provider", "idToken")
@@ -387,6 +388,23 @@ class AuthControllerTest(
 
             test("로그인 API를 거치지 않아도 유효한 소셜 토큰을 서버에서 검증하고 가입한다") {
                 signUp(request("direct-signup")).status shouldBe 201
+                userRepository.count() shouldBe 1L
+            }
+
+            test("기존 회원가입 경로에서도 같은 입력을 검증하고 회원을 생성한다") {
+                val path = "/api/v1/auth/signup"
+                assertError(
+                    signUp(emptyMap<String, String>(), path = path),
+                    ErrorCode.INVALID_INPUT,
+                )
+                val response = signUp(
+                    request("legacy-signup"),
+                    authorization = "Bearer outdated-access-token",
+                    path = path,
+                )
+
+                response.status shouldBe 201
+                data(response).path("accessToken").asString().isNotBlank() shouldBe true
                 userRepository.count() shouldBe 1L
             }
 
@@ -769,7 +787,7 @@ class AuthControllerTest(
                 response.status shouldBe 200
             }
 
-            listOf("/api/v1/auth/login", "/api/v1/auth/sign-up").forEach { path ->
+            listOf("/api/v1/auth/login", "/api/v1/auth/sign-up", "/api/v1/auth/signup").forEach { path ->
                 test("GET $path 는 POST 공개 설정을 공유하지 않는다") {
                     assertError(
                         mockMvc.get(path).andReturn().response,
@@ -861,8 +879,9 @@ class AuthControllerTest(
     private fun signUp(
         request: Any,
         authorization: String? = null,
+        path: String = "/api/v1/auth/sign-up",
     ): MockHttpServletResponse {
-        return mockMvc.post("/api/v1/auth/sign-up") {
+        return mockMvc.post(path) {
             authorization?.let {
                 header(HttpHeaders.AUTHORIZATION, it)
             }
