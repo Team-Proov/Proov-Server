@@ -20,52 +20,27 @@ import proov.global.common.entity.BaseEntity
     indexes = [
         Index(columnList = "sender_user_id, promise_id"),
         Index(columnList = "promise_id, type, created_at DESC, id DESC"),
-        Index(
-            columnList = "verification_id, created_at DESC, id DESC",
-            options = "WHERE verification_id IS NOT NULL",
-        ),
+        Index(columnList = "verification_id, created_at DESC, id DESC", options = "WHERE verification_id IS NOT NULL"),
     ],
 )
 @SQLDelete(sql = "UPDATE cheers SET deleted_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ?")
 class Cheer private constructor(
-    @Column(
-        nullable = false,
-        length = 13,
-        updatable = false,
-        comment = "보낸 회원 IDX",
-    )
+    @Column(nullable = false, length = 13, updatable = false, comment = "보낸 회원 IDX")
     val senderUserId: String,
 
-    @Column(
-        nullable = false,
-        length = 13,
-        updatable = false,
-        comment = "공약 IDX",
-    )
+    @Column(nullable = false, length = 13, updatable = false, comment = "공약 IDX")
     val promiseId: String,
 
-    @Column(
-        length = 13,
-        updatable = false,
-        comment = "인증 IDX",
-    )
+    @Column(length = 13, updatable = false, comment = "인증 IDX")
     val verificationId: String?,
 
     @Enumerated(EnumType.STRING)
-    @Column(
-        nullable = false,
-        length = 20,
-        updatable = false,
-        comment = "응원 종류",
-    )
+    @Column(nullable = false, length = 20, updatable = false, comment = "응원 종류")
     val type: CheerType,
 ) : BaseEntity() {
     @Id
     @Tsid
-    @Column(
-        length = 13,
-        comment = "응원 IDX",
-    )
+    @Column(length = 13, comment = "응원 IDX")
     lateinit var id: String
         protected set
 
