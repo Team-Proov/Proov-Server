@@ -1,0 +1,683 @@
+package proov.domain.group.controller
+
+import com.ninjasquad.springmockk.MockkSpyBean
+import io.hypersistence.tsid.TSID
+import io.kotest.core.extensions.ApplyExtension
+import io.kotest.extensions.spring.SpringExtension
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.shouldBe
+import io.mockk.clearMocks
+import io.mockk.every
+import io.mockk.verify
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionTemplate
+import proov.common.IntegrationSpec
+import proov.domain.group.component.InviteCodeGenerator
+import proov.domain.group.enums.GroupMemberRole
+import proov.domain.group.model.GroupInviteCode
+import proov.domain.group.repository.GroupMemberRepository
+import proov.domain.group.repository.GroupRepository
+import proov.domain.user.entity.User
+import proov.domain.user.enums.SocialProvider
+import proov.domain.user.event.UserWithdrawn
+import proov.domain.user.repository.UserRepository
+import proov.fixtures.createGroupRequestFixture
+import proov.global.exception.ErrorCode
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+@ApplyExtension(SpringExtension::class)
+class GroupControllerTest(
+    @Autowired private val mockMvc: MockMvc,
+    @Autowired private val jsonMapper: JsonMapper,
+    @Autowired private val groupRepository: GroupRepository,
+    @Autowired private val memberRepository: GroupMemberRepository,
+    @Autowired private val database: JdbcTemplate,
+    @Autowired private val userRepository: UserRepository,
+    @Autowired private val events: ApplicationEventPublisher,
+    @Autowired private val transactions: TransactionTemplate,
+) : IntegrationSpec() {
+    @field:MockkSpyBean
+    private lateinit var codeGenerator: InviteCodeGenerator
+
+    private var userSequence = 0
+
+    init {
+        beforeTest {
+            userSequence = 0
+            clearMocks(codeGenerator)
+        }
+
+        context("POST /api/v1/groups") {
+            test("모임에 참여하지 않은 회원도 내 프로필을 조회할 수 있다") {
+                val userId = createUser()
+
+                groupRepository.count() shouldBe 0L
+                mockMvc.get("/api/v1/users/me") {
+                    with(jwt().jwt { it.subject(userId) })
+                }.andReturn().response.status shouldBe 200
+            }
+
+            test("모임 이름의 앞뒤 공백을 제거하고 중간 연속 공백은 하나로 저장한다") {
+                val response = create(
+                    createUser(),
+                    mapOf("name" to "  루     부  "),
+                )
+
+                response.status shouldBe 201
+                data(response).path("name").asString() shouldBe "루 부"
+                groupRepository.findAll().single().name shouldBe "루 부"
+            }
+
+            test("공백을 정리한 이름을 기준으로 15자 제한을 검사한다") {
+                val firstWord = "가".repeat(7)
+                val lastWord = "나".repeat(7)
+                val response = create(
+                    createUser(),
+                    mapOf("name" to "  " + firstWord + " ".repeat(20) + lastWord + "  "),
+                )
+
+                response.status shouldBe 201
+                data(response).path("name").asString() shouldBe firstWord + " " + lastWord
+            }
+
+            test("모임 이름에 한글과 영문, 숫자, 특수문자는 허용한다") {
+                create(
+                    createUser(),
+                    mapOf("name" to "모임_AB12!#"),
+                ).status shouldBe 201
+            }
+
+            test("숫자 키캡 이모지도 모임 이름으로 사용할 수 없다") {
+                assertError(
+                    create(
+                        createUser(),
+                        mapOf("name" to "모임1️⃣"),
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("모임과 방장 참여를 저장하고 13자리 IDX와 초대 코드를 반환한다") {
+                val response = create(
+                    createUser(),
+                    createGroupRequestFixture(),
+                )
+                val createdGroup = data(response)
+
+                response.status shouldBe 201
+                TSID.isValid(createdGroup.path("groupId").asString()) shouldBe true
+                TSID.isValid(createdGroup.path("groupMemberId").asString()) shouldBe true
+                createdGroup.path("role").asString() shouldBe GroupMemberRole.OWNER.name
+                createdGroup.path("inviteCode").asString().length shouldBe 8
+                memberRepository.countByGroupId(createdGroup.path("groupId").asString()) shouldBe 1L
+            }
+
+            test("정원을 생략하면 방장을 포함해 한 명으로 생성한다") {
+                data(
+                    create(
+                        createUser(),
+                        mapOf("name" to "한 명 모임"),
+                    ),
+                ).path("capacity").asInt() shouldBe 1
+            }
+
+            test("다른 모임과 같은 이름을 사용할 수 있다") {
+                val userId = createUser()
+                create(userId).status shouldBe 201
+                create(userId).status shouldBe 201
+                groupRepository.count() shouldBe 2L
+            }
+
+            test("정원 0은 거절하고 모임과 참여를 저장하지 않는다") {
+                assertError(
+                    create(
+                        createUser(),
+                        mapOf(
+                            "name" to "모임",
+                            "capacity" to 0,
+                        ),
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+                groupRepository.count() shouldBe 0L
+                memberRepository.count() shouldBe 0L
+            }
+
+            test("정원 11은 거절한다") {
+                assertError(
+                    create(
+                        createUser(),
+                        mapOf(
+                            "name" to "모임",
+                            "capacity" to 11,
+                        ),
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("모임 이름에 이모지 조합을 사용할 수 없다") {
+                assertError(
+                    create(
+                        createUser(),
+                        mapOf("name" to "모임👨‍👩‍👧‍👦"),
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("이름이 16글자이면 거절한다") {
+                assertError(
+                    create(
+                        createUser(),
+                        mapOf("name" to "가".repeat(16)),
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("이름이 null이면 거절한다") {
+                assertError(
+                    create(
+                        createUser(),
+                        mapOf("name" to null),
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("공백 이름은 거절한다") {
+                assertError(
+                    create(
+                        createUser(),
+                        mapOf("name" to "   "),
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("로그인하지 않은 요청은 401이다") {
+                assertError(
+                    create(null),
+                    ErrorCode.UNAUTHORIZED,
+                )
+            }
+
+            test("초대 코드 충돌 시 롤백한 뒤 새 코드로 다시 생성한다") {
+                val userId = createUser()
+                val existingGroup = data(create(userId))
+                clearMocks(codeGenerator)
+                every { codeGenerator.generate() } returnsMany listOf(
+                    existingGroup.path("inviteCode").asString(),
+                    "ABCD1234",
+                )
+
+                val response = create(userId)
+
+                response.status shouldBe 201
+                data(response).path("inviteCode").asString() shouldBe "ABCD1234"
+                groupRepository.count() shouldBe 2L
+                memberRepository.count() shouldBe 2L
+                verify(exactly = 2) { codeGenerator.generate() }
+            }
+
+            test("코드 충돌이 반복되면 제한된 횟수 후 503이며 반쪽 모임을 남기지 않는다") {
+                val userId = createUser()
+                val code = data(create(userId)).path("inviteCode").asString()
+                clearMocks(codeGenerator)
+                every { codeGenerator.generate() } returns code
+
+                assertError(
+                    create(userId),
+                    ErrorCode.GROUP_CREATION_UNAVAILABLE,
+                )
+
+                groupRepository.count() shouldBe 1L
+                memberRepository.count() shouldBe 1L
+                verify(exactly = 3) { codeGenerator.generate() }
+            }
+        }
+
+        context("모임 초대") {
+            test("방장과 참여자는 초대 코드를 조회할 수 있다") {
+                val owner = createUser()
+                val member = createUser()
+                val group = data(create(owner))
+                join(
+                    member,
+                    group.code(),
+                ).status shouldBe 200
+
+                data(
+                    invitation(
+                        owner,
+                        group.id(),
+                    ),
+                ).path("inviteCode").asString() shouldBe group.code()
+                data(
+                    invitation(
+                        member,
+                        group.id(),
+                    ),
+                ).path("inviteCode").asString() shouldBe group.code()
+            }
+
+            test("참여하지 않은 회원에게는 코드를 공개하지 않는다") {
+                val owner = createUser()
+                val stranger = createUser()
+                val group = data(create(owner))
+
+                assertError(
+                    invitation(
+                        stranger,
+                        group.id(),
+                    ),
+                    ErrorCode.GROUP_ACCESS_DENIED,
+                )
+            }
+
+            test("잘못된 모임 IDX는 400이다") {
+                assertError(
+                    invitation(
+                        createUser(),
+                        "invalid",
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("초대 코드의 앞뒤 공백과 소문자를 보정해 모임을 확인한다") {
+                val owner = createUser()
+                val stranger = createUser()
+                val group = data(create(owner))
+
+                val response = lookup(
+                    stranger,
+                    "  " + group.code().lowercase() + "  ",
+                )
+
+                response.status shouldBe 200
+                data(response).path("groupId").asString() shouldBe group.id()
+                data(response).path("ownerNickname").asString() shouldBe "모임회원1"
+                data(response).path("memberCount").asLong() shouldBe 1L
+                data(response).path("isJoined").asBoolean() shouldBe false
+            }
+
+            test("존재하지 않는 초대 코드는 404이다") {
+                assertError(
+                    lookup(
+                        createUser(),
+                        "Z".repeat(GroupInviteCode.LENGTH),
+                    ),
+                    ErrorCode.GROUP_NOT_FOUND,
+                )
+            }
+
+            test("형식이 잘못된 초대 코드는 400이다") {
+                val userId = createUser()
+                assertError(
+                    lookup(userId, "bad-code"),
+                    ErrorCode.INVALID_INPUT,
+                )
+                assertError(
+                    lookup(userId, "ABCD123O"),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("8자리를 넘는 초대 코드는 거절한다") {
+                assertError(
+                    lookup(
+                        createUser(),
+                        "A".repeat(12),
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("빈 초대 코드는 400이다") {
+                assertError(
+                    lookup(
+                        createUser(),
+                        "",
+                    ),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+        }
+
+        context("POST /api/v1/groups/join") {
+            test("초대 코드로 참여하며 MEMBER 역할을 받는다") {
+                val owner = createUser()
+                val member = createUser()
+                val group = data(create(owner))
+
+                val response = join(
+                    member,
+                    group.code(),
+                )
+
+                response.status shouldBe 200
+                data(response).path("role").asString() shouldBe "MEMBER"
+                memberRepository.countByGroupId(group.id()) shouldBe 2L
+            }
+
+            test("이미 가입한 요청은 같은 참여 IDX를 반환한다") {
+                val owner = createUser()
+                val member = createUser()
+                val group = data(
+                    create(
+                        owner,
+                        createGroupRequestFixture(capacity = 2),
+                    ),
+                )
+                val first = data(
+                    join(
+                        member,
+                        group.code(),
+                    ),
+                )
+
+                val second = data(
+                    join(
+                        member,
+                        group.code(),
+                    ),
+                )
+
+                second.path("groupMemberId").asString() shouldBe first.path("groupMemberId").asString()
+                memberRepository.countByGroupId(group.id()) shouldBe 2L
+            }
+
+            test("정원이 찬 모임에는 새 회원이 가입할 수 없다") {
+                val owner = createUser()
+                val member = createUser()
+                val group = data(
+                    create(
+                        owner,
+                        createGroupRequestFixture(capacity = 1),
+                    ),
+                )
+
+                assertError(
+                    join(
+                        member,
+                        group.code(),
+                    ),
+                    ErrorCode.GROUP_FULL,
+                )
+                data(
+                    lookup(
+                        member,
+                        group.code(),
+                    ),
+                ).path("isFull").asBoolean() shouldBe true
+            }
+
+            test("마지막 한 자리에 동시 가입해도 정원을 넘지 않는다") {
+                val owner = createUser()
+                val firstMember = createUser()
+                val secondMember = createUser()
+                val group = data(
+                    create(
+                        owner,
+                        createGroupRequestFixture(capacity = 2),
+                    ),
+                )
+
+                parallel(
+                    {
+                        join(
+                            firstMember,
+                            group.code(),
+                        )
+                    },
+                    {
+                        join(
+                            secondMember,
+                            group.code(),
+                        )
+                    },
+                )
+                    .shouldContainExactlyInAnyOrder(200, 409)
+                memberRepository.countByGroupId(group.id()) shouldBe 2L
+            }
+
+            test("같은 회원이 동시에 가입해도 활성 참여는 하나다") {
+                val owner = createUser()
+                val member = createUser()
+                val group = data(create(owner))
+
+                parallel(
+                    {
+                        join(
+                            member,
+                            group.code(),
+                        )
+                    },
+                    {
+                        join(
+                            member,
+                            group.code(),
+                        )
+                    },
+                )
+                    .shouldContainExactlyInAnyOrder(200, 200)
+                memberRepository.countByGroupId(group.id()) shouldBe 2L
+            }
+
+            test("종료된 모임은 초대 조회와 가입을 거절한다") {
+                val owner = createUser()
+                val member = createUser()
+                val group = data(create(owner))
+                database.update(
+                    "update rooms set ended_at = now() where id = ?",
+                    group.id(),
+                )
+
+                assertError(
+                    join(
+                        member,
+                        group.code(),
+                    ),
+                    ErrorCode.GROUP_CLOSED,
+                )
+                assertError(
+                    lookup(
+                        member,
+                        group.code(),
+                    ),
+                    ErrorCode.GROUP_CLOSED,
+                )
+                assertError(
+                    invitation(
+                        owner,
+                        group.id(),
+                    ),
+                    ErrorCode.GROUP_CLOSED,
+                )
+            }
+        }
+
+        context("계정 탈퇴와 모임 참여") {
+            test("탈퇴 트랜잭션이 롤백되면 방장 참여와 모임 상태도 복원된다") {
+                val owner = createUser()
+                val group = data(create(owner))
+                transactions.executeWithoutResult { transaction ->
+                    userRepository.findByIdForUpdate(owner)
+                    events.publishEvent(UserWithdrawn(owner))
+                    transaction.setRollbackOnly()
+                }
+
+                groupRepository.findById(group.id()).orElseThrow().endedAt shouldBe null
+                memberRepository.countByGroupId(group.id()) shouldBe 1L
+            }
+
+            test("참여자가 계정을 탈퇴하면 자리를 반환한다") {
+                val owner = createUser()
+                val member = createUser()
+                val group = data(
+                    create(
+                        owner,
+                        createGroupRequestFixture(capacity = 2),
+                    ),
+                )
+                join(
+                    member,
+                    group.code(),
+                )
+
+                publishWithdrawal(member)
+
+                memberRepository.countByGroupId(group.id()) shouldBe 1L
+                join(
+                    createUser(),
+                    group.code(),
+                ).status shouldBe 200
+            }
+
+            test("방장이 계정을 탈퇴하면 모임을 종료해 방장 없는 모임을 남기지 않는다") {
+                val owner = createUser()
+                val member = createUser()
+                val group = data(create(owner))
+                join(
+                    member,
+                    group.code(),
+                )
+
+                publishWithdrawal(owner)
+
+                (groupRepository.findById(group.id()).orElseThrow().endedAt != null) shouldBe true
+                assertError(
+                    lookup(
+                        member,
+                        group.code(),
+                    ),
+                    ErrorCode.GROUP_CLOSED,
+                )
+            }
+        }
+    }
+
+    private fun createUser(): String {
+        userSequence++
+        val nickname = "모임회원$userSequence"
+        val user = User.create(SocialProvider.GOOGLE, "group-user-$userSequence", nickname, nickname)
+
+        return userRepository.saveAndFlush(user).id
+    }
+
+    private fun create(
+        userId: String?,
+        request: Any = createGroupRequestFixture(),
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/groups") {
+            if (userId != null) {
+                with(jwt().jwt { it.subject(userId) })
+            }
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(request)
+        }.andReturn().response
+    }
+
+    private fun invitation(
+        userId: String,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return mockMvc.get("/api/v1/groups/" + groupId + "/invitations") {
+            with(jwt().jwt { it.subject(userId) })
+        }.andReturn().response
+    }
+
+    private fun lookup(
+        userId: String,
+        inviteCode: String,
+    ): MockHttpServletResponse {
+        return postCode("/api/v1/groups/invitations/check", userId, inviteCode)
+    }
+
+    private fun join(
+        userId: String,
+        inviteCode: String,
+    ): MockHttpServletResponse {
+        return postCode("/api/v1/groups/join", userId, inviteCode)
+    }
+
+    private fun postCode(
+        path: String,
+        userId: String,
+        inviteCode: String,
+    ): MockHttpServletResponse {
+        return mockMvc.post(path) {
+            with(jwt().jwt { it.subject(userId) })
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(mapOf("inviteCode" to inviteCode))
+        }.andReturn().response
+    }
+
+    private fun publishWithdrawal(
+        userId: String,
+    ) {
+        transactions.executeWithoutResult {
+            userRepository.findByIdForUpdate(userId) ?: error("탈퇴할 회원이 필요합니다.")
+            events.publishEvent(UserWithdrawn(userId))
+        }
+    }
+
+    private fun data(
+        response: MockHttpServletResponse,
+    ): JsonNode {
+        return jsonMapper.readTree(response.contentAsString).path("data")
+    }
+
+    private fun JsonNode.id(): String {
+        return path("groupId").asString()
+    }
+
+    private fun JsonNode.code(): String {
+        return path("inviteCode").asString()
+    }
+
+    private fun assertError(
+        response: MockHttpServletResponse,
+        errorCode: ErrorCode,
+    ) {
+        response.status shouldBe errorCode.status.value()
+        jsonMapper.readTree(response.contentAsString).path("code").asString() shouldBe errorCode.code
+    }
+
+    private fun parallel(
+        vararg actions: () -> MockHttpServletResponse,
+    ): List<Int> {
+        val executor = Executors.newFixedThreadPool(actions.size)
+        val start = CountDownLatch(1)
+        try {
+            val futures = actions.map { action ->
+                executor.submit(
+                    Callable {
+                        start.await()
+                        action().status
+                    },
+                )
+            }
+            start.countDown()
+
+            return futures.map { it.get(10, TimeUnit.SECONDS) }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+}

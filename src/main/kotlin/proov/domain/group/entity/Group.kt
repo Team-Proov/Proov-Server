@@ -6,6 +6,7 @@ import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import jakarta.persistence.UniqueConstraint
 import jakarta.validation.constraints.Pattern
 import org.hibernate.annotations.SQLDelete
 import proov.domain.group.model.GroupInviteCode
@@ -18,6 +19,9 @@ import java.time.Instant
 @Table(
     name = Group.TABLE_NAME,
     comment = "모임",
+    uniqueConstraints = [
+        UniqueConstraint(name = "uk_rooms_invite_code", columnNames = ["invite_code"]),
+    ],
     check = [CheckConstraint(constraint = "capacity between ${Group.MIN_CAPACITY} and ${Group.MAX_CAPACITY}")],
 )
 @SQLDelete(sql = "UPDATE ${Group.TABLE_NAME} SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
@@ -40,7 +44,7 @@ class Group protected constructor(
 
     // PK와 마찬가지로 유니크 제약이 조회 인덱스도 생성하므로 같은 인덱스를 추가하지 않는다.
     @field:Pattern(regexp = GroupInviteCode.PATTERN)
-    @Column(nullable = false, unique = true, updatable = false, comment = "초대 코드")
+    @Column(nullable = false, updatable = false, comment = "초대 코드")
     val inviteCode: String = inviteCode
 
     @Column(nullable = false, comment = "모임 정원")

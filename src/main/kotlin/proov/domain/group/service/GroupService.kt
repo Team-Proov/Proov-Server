@@ -1,0 +1,78 @@
+package proov.domain.group.service
+
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.dto.command.CreateGroupCommand
+import proov.domain.group.dto.response.GroupCreatedResponse
+import proov.domain.group.dto.response.GroupInvitationResponse
+import proov.domain.group.dto.response.GroupPreviewResponse
+import proov.domain.group.entity.Group
+import proov.domain.group.entity.GroupMember
+import proov.domain.group.enums.GroupMemberRole
+import proov.domain.group.repository.GroupMemberRepository
+import proov.domain.group.repository.GroupRepository
+import proov.domain.user.repository.UserRepository
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
+
+@Service
+class GroupService(
+    private val groupRepository: GroupRepository,
+    private val memberRepository: GroupMemberRepository,
+    private val userRepository: UserRepository,
+) {
+    @Transactional
+    fun create(
+        userId: String,
+        command: CreateGroupCommand,
+        inviteCode: String,
+    ): GroupCreatedResponse {
+        // 탈퇴와 같은 회원 잠금 순서를 사용해 탈퇴한 회원의 모임이 뒤늦게 생기지 않게 한다.
+        userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
+
+        val group = groupRepository.saveAndFlush(
+            Group.create(command.name, inviteCode, command.capacity),
+        )
+        val owner = memberRepository.saveAndFlush(
+            GroupMember.create(group.id, userId, GroupMemberRole.OWNER),
+        )
+
+        return GroupCreatedResponse.from(group, owner)
+    }
+
+    @Transactional(readOnly = true)
+    fun invitation(
+        userId: String,
+        groupId: String,
+    ): GroupInvitationResponse {
+        val group = groupRepository.findById(groupId).orElseThrow { CustomException(ErrorCode.GROUP_NOT_FOUND) }
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_CLOSED)
+        }
+        if (memberRepository.findByGroupIdAndUserId(groupId, userId) == null
+        ) {
+            throw CustomException(ErrorCode.GROUP_ACCESS_DENIED)
+        }
+
+        return GroupInvitationResponse.from(group)
+    }
+
+    @Transactional(readOnly = true)
+    fun preview(
+        userId: String,
+        inviteCode: String,
+    ): GroupPreviewResponse {
+        val group = groupRepository.findByInviteCode(inviteCode) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_CLOSED)
+        }
+
+        return GroupPreviewResponse.from(
+            group,
+            memberRepository.findNicknameByGroupIdAndRole(group.id, GroupMemberRole.OWNER)
+                ?: throw CustomException(ErrorCode.GROUP_CLOSED),
+            memberRepository.countByGroupId(group.id),
+            memberRepository.findByGroupIdAndUserId(group.id, userId) != null,
+        )
+    }
+}

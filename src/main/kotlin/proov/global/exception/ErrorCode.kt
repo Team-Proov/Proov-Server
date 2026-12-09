@@ -21,9 +21,11 @@ enum class ErrorCode(
 
     // 403 Forbidden
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    GROUP_ACCESS_DENIED(HttpStatus.FORBIDDEN, "참여 중인 모임만 조회할 수 있습니다."),
 
     // 404 Not Found
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
+    GROUP_NOT_FOUND(HttpStatus.NOT_FOUND, "모임을 찾을 수 없습니다."),
 
     // 405 Method Not Allowed
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
@@ -34,6 +36,8 @@ enum class ErrorCode(
     // 409 Conflict
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
+    GROUP_CLOSED(HttpStatus.CONFLICT, "종료된 모임입니다."),
+    GROUP_FULL(HttpStatus.CONFLICT, "모임 정원이 찼습니다."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
 
     // 413 Payload Too Large
@@ -48,6 +52,7 @@ enum class ErrorCode(
     // 503 Service Unavailable
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "잠시 후 다시 시도해 주세요."),
     SOCIAL_LOGIN_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "소셜 로그인 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    GROUP_CREATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "모임을 만들지 못했습니다. 잠시 후 다시 시도해 주세요."),
     ;
 
     override val code: String get() = name
