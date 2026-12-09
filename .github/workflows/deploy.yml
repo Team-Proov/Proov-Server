@@ -1,0 +1,73 @@
+name: Deploy server
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment environment
+        type: choice
+        options: [dev, prod]
+        required: true
+      revision:
+        description: Full develop commit SHA published by Server CI
+        type: string
+        required: true
+      digest:
+        description: Image digest from the same Server CI run (sha256:...)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.target }}
+    concurrency:
+      group: deploy-server-${{ inputs.target }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the checked image
+        id: image
+        env:
+          REVISION: ${{ inputs.revision }}
+          DIGEST: ${{ inputs.digest }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ && "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          published=$(docker buildx imagetools inspect "$image:sha-$REVISION" --format '{{.Manifest.Digest}}')
+          [[ "$published" == "$DIGEST" ]]
+          printf 'reference=%s@%s\n' "$image" "$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Deploy and verify the app
+        env:
+          TARGET: ${{ inputs.target }}
+          IMAGE: ${{ steps.image.outputs.reference }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          USERNAME: ${{ vars.DEPLOY_USER }}
+          DIRECTORY: ${{ vars.DEPLOY_DIRECTORY }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$USERNAME" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$DIRECTORY" =~ ^/[a-zA-Z0-9/_.-]+$ && -n "$SSH_KEY" && -n "$KNOWN_HOSTS" ]]
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=10 \
+            -i "$RUNNER_TEMP/deploy_key" "$USERNAME@$HOST" \
+            "bash -s -- '$TARGET' '$IMAGE' '$DIRECTORY'" < docker/deploy.sh
+          printf 'Deployed `%s` to `%s`.\n' "$IMAGE" "$TARGET" >> "$GITHUB_STEP_SUMMARY"
