@@ -1,5 +1,6 @@
 package proov.global.auth.jwt.handler
 
+import io.hypersistence.tsid.TSID
 import io.kotest.assertions.assertSoftly
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
@@ -18,6 +19,12 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import proov.common.IntegrationSpec
 import proov.config.SecurityProbeConfig
+import proov.domain.auth.component.RandomTokenGenerator
+import proov.domain.auth.entity.RefreshToken
+import proov.domain.auth.repository.RefreshTokenRepository
+import proov.domain.user.repository.UserRepository
+import proov.fixtures.userFixture
+import proov.global.auth.jwt.components.AccessTokenClaims
 import proov.global.auth.jwt.components.AccessTokenGenerator
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.json.JsonMapper
@@ -30,19 +37,22 @@ class JwtSecurityIntegrationTest(
     @Autowired private val accessTokenGenerator: AccessTokenGenerator,
     @Autowired private val jwtEncoder: JwtEncoder,
     @Autowired private val jsonMapper: JsonMapper,
+    @Autowired private val userRepository: UserRepository,
+    @Autowired private val refreshTokenRepository: RefreshTokenRepository,
 ) : IntegrationSpec() {
     init {
         context("로그인이 필요한 API의 Access Token 인증") {
             test("우리 토큰으로 회원 IDX를 확인한다") {
                 // given
-                val token = accessTokenGenerator.generate(USER_ID).value
+                val session = createSession()
+                val token = accessTokenGenerator.generate(session.userId, session.sessionId, session.expiresAt).value
 
                 // when
                 val response = getWithToken("/test/me", token)
 
                 // then
                 response.status shouldBe HttpStatus.OK.value()
-                jsonMapper.readTree(response.contentAsString).path("userId").asString() shouldBe USER_ID
+                jsonMapper.readTree(response.contentAsString).path("userId").asString() shouldBe session.userId
             }
 
             test("토큰이 없으면 401 UNAUTHORIZED를 반환한다") {
@@ -59,7 +69,8 @@ class JwtSecurityIntegrationTest(
 
             test("서명이 바뀐 토큰이면 401 INVALID_TOKEN을 반환한다") {
                 // given
-                val token = accessTokenGenerator.generate(USER_ID).value
+                val session = createSession()
+                val token = accessTokenGenerator.generate(session.userId, session.sessionId, session.expiresAt).value
                 val tamperedToken = token.substringBeforeLast('.') + ".AAAA"
 
                 // when
@@ -116,9 +127,10 @@ class JwtSecurityIntegrationTest(
 
         context("경로 권한 검사") {
             test("인증됐지만 권한이 부족하면 403 FORBIDDEN을 반환한다") {
+                val session = createSession()
                 val response = getWithToken(
                     "/test/admin",
-                    accessTokenGenerator.generate(USER_ID).value,
+                    accessTokenGenerator.generate(session.userId, session.sessionId, session.expiresAt).value,
                 )
 
                 assertError(response, ErrorCode.FORBIDDEN)
@@ -158,9 +170,12 @@ class JwtSecurityIntegrationTest(
     private fun accessToken(
         customize: JwtClaimsSet.Builder.() -> Unit,
     ): String {
+        val session = createSession()
         val claims = JwtClaimsSet.builder()
             .issuer("proov")
-            .subject(USER_ID)
+            .subject(session.userId)
+            .claim(AccessTokenClaims.SESSION_ID, session.sessionId)
+            .claim(AccessTokenClaims.TOKEN_TYPE, AccessTokenClaims.ACCESS)
             .issuedAt(Instant.now().minusSeconds(60))
             .expiresAt(Instant.now().plusSeconds(3600))
             .apply(customize)
@@ -184,7 +199,16 @@ class JwtSecurityIntegrationTest(
         }
     }
 
-    companion object {
-        private const val USER_ID = "0ABCDEFGHJKMN"
+    private fun createSession(): RefreshToken {
+        val user = userRepository.saveAndFlush(userFixture())
+
+        return refreshTokenRepository.saveAndFlush(
+            RefreshToken.create(
+                userId = user.id,
+                sessionId = TSID.Factory.getTsid().toString(),
+                tokenHash = RandomTokenGenerator.hash(RandomTokenGenerator.generate()),
+                expiresAt = Instant.now().plusSeconds(3600),
+            ),
+        )
     }
 }

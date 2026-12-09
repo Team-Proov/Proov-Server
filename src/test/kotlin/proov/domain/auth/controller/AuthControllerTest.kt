@@ -2,20 +2,31 @@ package proov.domain.auth.controller
 
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jwt.JWTClaimsSet
+import com.nimbusds.jwt.SignedJWT
 import com.ninjasquad.springmockk.MockkBean
 import com.ninjasquad.springmockk.MockkSpyBean
+import io.hypersistence.tsid.TSID
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldHaveLength
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.mockk.clearMocks
 import io.mockk.every
+import io.mockk.slot
 import io.mockk.verify
+import org.mockito.Mockito.doThrow
+import org.mockito.Mockito.reset
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
+import org.springframework.dao.DataAccessResourceFailureException
+import org.springframework.dao.InvalidDataAccessResourceUsageException
+import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -24,15 +35,29 @@ import org.springframework.http.ResponseEntity
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.CannotCreateTransactionException
+import org.springframework.transaction.TransactionSystemException
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.util.MultiValueMap
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestOperations
 import proov.common.IntegrationSpec
+import proov.config.AdjustableClock
+import proov.config.AdjustableClockConfig
+import proov.domain.auth.component.RandomTokenGenerator
+import proov.domain.auth.dto.TokenRefreshResult
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.dto.request.SignUpRequest
+import proov.domain.auth.dto.response.TokenResponse
+import proov.domain.auth.entity.RefreshToken
+import proov.domain.auth.repository.RefreshTokenRepository
+import proov.domain.auth.scheduler.RefreshTokenScheduler
+import proov.domain.auth.service.RefreshTokenService
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
 import proov.domain.user.service.UserService
@@ -44,7 +69,12 @@ import proov.global.auth.jwt.components.AccessTokenGenerator
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.nio.charset.StandardCharsets
+import java.sql.SQLException
+import java.sql.SQLTransientConnectionException
+import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
@@ -52,14 +82,23 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 @ApplyExtension(SpringExtension::class)
+@Import(AdjustableClockConfig::class)
 class AuthControllerTest(
     @Autowired private val mockMvc: MockMvc,
-    @Autowired private val userRepository: UserRepository,
     @Autowired private val jwtDecoder: JwtDecoder,
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val userService: UserService,
+    @Autowired private val refreshTokenScheduler: RefreshTokenScheduler,
+    @Autowired private val refreshTokenService: RefreshTokenService,
+    @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
+
+    @field:MockitoSpyBean
+    private lateinit var userRepository: UserRepository
+
+    @field:MockitoSpyBean
+    private lateinit var refreshTokenRepository: RefreshTokenRepository
 
     @field:MockkBean(name = "oidcRestOperations")
     private lateinit var restOperations: RestOperations
@@ -72,7 +111,7 @@ class AuthControllerTest(
     init {
         beforeTest {
             clearMocks(accessTokenGenerator)
-            userRepository.deleteAllInBatch()
+            clock.reset()
             clearMocks(restOperations)
             every {
                 restOperations.exchange(
@@ -110,7 +149,7 @@ class AuthControllerTest(
                             user.id.length shouldBe 13
                             accessToken.subject shouldBe user.id
                             accessToken.getClaimAsString("iss") shouldBe "proov"
-                            accessToken.expiresAt?.epochSecond shouldBe Instant.parse(data.path("accessTokenExpiresAt").asString()).epochSecond
+                            accessToken.expiresAt shouldBe Instant.parse(data.path("accessTokenExpiresAt").asString())
                             userRepository.count() shouldBe 1L
                         }
                     }
@@ -379,11 +418,21 @@ class AuthControllerTest(
         }
 
         context("POST /api/v1/auth/sign-up") {
-            test("INSERT 이후 토큰 발급이 실패하면 회원 저장도 롤백한다") {
-                every { accessTokenGenerator.generate(any()) } throws IllegalStateException("test token generation failure")
+            test("토큰 발급이 실패하면 회원과 재발급 토큰을 함께 롤백한다") {
+                every {
+                    accessTokenGenerator.generate(
+                        any(),
+                        any(),
+                        any(),
+                    )
+                } throws IllegalStateException("Token signing failed")
 
-                signUp(request("token-failure-account")).status shouldBe 500
+                assertError(
+                    signUp(request("token-failure-account")),
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                )
                 userRepository.count() shouldBe 0L
+                refreshTokenRepository.count() shouldBe 0L
             }
 
             test("로그인 API를 거치지 않아도 유효한 소셜 토큰을 서버에서 검증하고 가입한다") {
@@ -817,6 +866,355 @@ class AuthControllerTest(
                 ErrorCode.UNAUTHORIZED,
             )
         }
+
+        context("인증 저장소 장애 응답") {
+            val socialId = "storage-test-account"
+            val submittedToken = "storage-refresh-token"
+
+            // 저장소 spy는 평소 실제 JPA 프록시에 위임한다. 장애 응답을 검사하는 동안에만 메서드 하나를 바꾼다.
+            beforeEach { reset(userRepository, refreshTokenRepository) }
+            afterEach { reset(userRepository, refreshTokenRepository) }
+
+            fun protectedRequest(): MockHttpServletResponse {
+                val token = accessTokenGenerator.generate(
+                    "storage-member",
+                    "storage-session",
+                    clock.instant().plusSeconds(300),
+                )
+                return me(token.value)
+            }
+
+            test("보호 API의 세션 저장소에 연결할 수 없으면 공통 503으로 응답한다") {
+                doThrow(DataAccessResourceFailureException("DB unavailable"))
+                    .`when`(refreshTokenRepository).isSessionActive("storage-session", "storage-member", clock.instant())
+
+                assertDefaultError(protectedRequest(), ErrorCode.SERVICE_UNAVAILABLE)
+            }
+
+            test("보호 API의 세션 조회 쿼리가 잘못되면 공통 500으로 응답한다") {
+                doThrow(InvalidDataAccessResourceUsageException("Session lookup failed", SQLException("Session column unavailable", "42703")))
+                    .`when`(refreshTokenRepository).isSessionActive("storage-session", "storage-member", clock.instant())
+
+                assertDefaultError(protectedRequest(), ErrorCode.INTERNAL_SERVER_ERROR)
+            }
+
+            test("보호 API에서 정상 조회된 세션이 비활성이면 401로 응답한다") {
+                assertDefaultError(protectedRequest(), ErrorCode.INVALID_TOKEN)
+            }
+
+            test("로그인 중 회원 저장소에 연결할 수 없으면 공통 503으로 응답한다") {
+                doThrow(DataAccessResourceFailureException("DB unavailable"))
+                    .`when`(userRepository).findBySocialAccountForUpdate(SocialProvider.KAKAO, socialId)
+
+                assertDefaultError(login(socialRequest(socialId)), ErrorCode.SERVICE_UNAVAILABLE)
+            }
+
+            test("가입 중 회원 저장소에 연결할 수 없으면 공통 503으로 응답한다") {
+                doThrow(DataAccessResourceFailureException("DB unavailable"))
+                    .`when`(userRepository).findBySocialProviderAndSocialId(SocialProvider.KAKAO, socialId)
+
+                assertDefaultError(signUp(request(socialId)), ErrorCode.SERVICE_UNAVAILABLE)
+            }
+
+            test("닉네임 조회 중 회원 저장소에 연결할 수 없으면 공통 503으로 응답한다") {
+                doThrow(DataAccessResourceFailureException("DB unavailable")).`when`(userRepository).existsByNicknameKey("수달")
+
+                assertDefaultError(availability("수달"), ErrorCode.SERVICE_UNAVAILABLE)
+            }
+
+            test("재발급 트랜잭션에서 DB 연결을 얻을 수 없으면 공통 503으로 응답한다") {
+                doThrow(CannotCreateTransactionException("Cannot begin transaction", SQLTransientConnectionException()))
+                    .`when`(refreshTokenRepository).findUserIdByTokenHash(RandomTokenGenerator.hash(submittedToken))
+
+                assertDefaultError(refresh(submittedToken), ErrorCode.SERVICE_UNAVAILABLE)
+            }
+
+            test("로그아웃 트랜잭션의 연결 장애는 공통 503이고 같은 토큰으로 재시도할 수 있다") {
+                val session = signUpAndGetTokens(socialId)
+                doThrow(TransactionSystemException("Commit failed", SQLException("Connection lost", "08006")))
+                    .`when`(refreshTokenRepository).findUserIdByTokenHash(RandomTokenGenerator.hash(session.refreshToken))
+
+                assertDefaultError(logout(session.refreshToken), ErrorCode.SERVICE_UNAVAILABLE)
+
+                reset(refreshTokenRepository)
+                me(session.accessToken).status shouldBe 200
+                logout(session.refreshToken).status shouldBe 200
+                assertDefaultError(me(session.accessToken), ErrorCode.INVALID_TOKEN)
+            }
+
+            test("로그아웃 트랜잭션에서 연결 장애가 아닌 오류는 500으로 응답한다") {
+                doThrow(TransactionSystemException("Commit failed", SQLException("Constraint violation", "23505")))
+                    .`when`(refreshTokenRepository).findUserIdByTokenHash(RandomTokenGenerator.hash(submittedToken))
+
+                assertDefaultError(logout(submittedToken), ErrorCode.INTERNAL_SERVER_ERROR)
+            }
+
+            test("연결 장애와 무관한 트랜잭션 실패는 500으로 응답한다") {
+                doThrow(CannotCreateTransactionException("Transaction configuration error", IllegalStateException()))
+                    .`when`(refreshTokenRepository).findUserIdByTokenHash(RandomTokenGenerator.hash(submittedToken))
+
+                assertDefaultError(refresh(submittedToken), ErrorCode.INTERNAL_SERVER_ERROR)
+            }
+        }
+
+        context("POST /api/v1/auth/refresh") {
+            test("Refresh Token을 교체하고 원문 대신 해시만 저장한다") {
+                val initialTokens = signUpAndGetTokens("refresh-account")
+
+                val refreshResponse = refresh(initialTokens.refreshToken)
+                val rotatedTokens = tokenResponse(refreshResponse)
+
+                refreshResponse.status shouldBe 200
+                (rotatedTokens.refreshToken != initialTokens.refreshToken) shouldBe true
+                val storedHashes = refreshTokenRepository.findAll().map { it.tokenHash }
+                storedHashes.shouldContain(RandomTokenGenerator.hash(initialTokens.refreshToken))
+                storedHashes.shouldContain(RandomTokenGenerator.hash(rotatedTokens.refreshToken))
+                storedHashes.shouldNotContain(initialTokens.refreshToken)
+                storedHashes.shouldNotContain(rotatedTokens.refreshToken)
+                me(rotatedTokens.accessToken).status shouldBe 200
+            }
+
+            test("동시 재발급에서는 새 토큰을 한 번만 발급한다") {
+                val initialTokens = signUpAndGetTokens("refresh-race")
+
+                val statuses = parallelSessionStatuses(
+                    { refresh(initialTokens.refreshToken) },
+                    { refresh(initialTokens.refreshToken) },
+                )
+
+                statuses.shouldContainExactlyInAnyOrder(200, 409)
+            }
+
+            test("회전 직후 중복 요청은 409이고 세션은 유지한다") {
+                val initialTokens = signUpAndGetTokens("refresh-retry")
+                val rotatedTokens = tokenResponse(refresh(initialTokens.refreshToken))
+
+                val duplicateResponse = refresh(initialTokens.refreshToken)
+
+                assertError(duplicateResponse, ErrorCode.REFRESH_TOKEN_RACE)
+                me(rotatedTokens.accessToken).status shouldBe 200
+            }
+
+            test("요청 도착 후 잠금 대기 중 유예 시간이 지나도 정상 중복으로 처리한다") {
+                val initialTokens = signUpAndGetTokens("refresh-queued")
+                val rotatedTokens = tokenResponse(refresh(initialTokens.refreshToken))
+                val duplicateRequestReceivedAt = clock.instant()
+                clock.advance(Duration.ofSeconds(11))
+
+                refreshTokenService.refresh(
+                    initialTokens.refreshToken,
+                    duplicateRequestReceivedAt,
+                ) shouldBe TokenRefreshResult.DuplicateRequest
+                me(rotatedTokens.accessToken).status shouldBe 200
+            }
+
+            test("로그인 30일 후 세션이 만료되며 마지막 회전도 기한을 연장하지 않는다") {
+                val sessionStartedAt = clock.instant()
+                val initialTokens = signUpAndGetTokens("absolute-expiry")
+                val sessionExpiresAt = sessionStartedAt.plus(Duration.ofDays(30)).truncatedTo(ChronoUnit.MICROS)
+                initialTokens.refreshTokenExpiresAt shouldBe sessionExpiresAt
+                clock.advance(
+                    Duration.between(
+                        clock.instant(),
+                        sessionExpiresAt.minusSeconds(60),
+                    ),
+                )
+
+                val rotatedTokens = tokenResponse(refresh(initialTokens.refreshToken))
+                rotatedTokens.refreshTokenExpiresAt shouldBe sessionExpiresAt
+                rotatedTokens.accessTokenExpiresAt shouldBe sessionExpiresAt.truncatedTo(ChronoUnit.SECONDS)
+                SignedJWT.parse(rotatedTokens.accessToken).jwtClaimsSet.expirationTime.toInstant() shouldBe rotatedTokens.accessTokenExpiresAt
+                val refreshRequestReceivedAt = clock.instant()
+                clock.advance(Duration.ofMinutes(1))
+
+                refreshTokenService.refresh(
+                    rotatedTokens.refreshToken,
+                    refreshRequestReceivedAt,
+                ) shouldBe TokenRefreshResult.InvalidToken
+                assertError(
+                    refresh(rotatedTokens.refreshToken),
+                    ErrorCode.REFRESH_TOKEN_INVALID,
+                )
+            }
+
+            test("세션 만료까지 30초 남으면 기존 토큰을 소비하지 않고 재발급을 거절한다") {
+                val initialTokens = signUpAndGetTokens("refresh-near-expiry")
+                clock.advance(
+                    Duration.between(
+                        clock.instant(),
+                        initialTokens.refreshTokenExpiresAt.minusSeconds(30),
+                    ),
+                )
+
+                assertError(
+                    refresh(initialTokens.refreshToken),
+                    ErrorCode.REFRESH_TOKEN_INVALID,
+                )
+
+                val storedRefreshToken = refreshTokenRepository.findAll().single()
+                storedRefreshToken.tokenHash shouldBe RandomTokenGenerator.hash(initialTokens.refreshToken)
+                storedRefreshToken.usedAt shouldBe null
+                storedRefreshToken.revokedAt shouldBe null
+            }
+
+            test("유예 이후 이전 토큰을 재사용하면 오류 응답 전에 세션 폐기를 커밋한다") {
+                val initialTokens = signUpAndGetTokens("refresh-reuseResponse")
+                val rotatedTokens = tokenResponse(refresh(initialTokens.refreshToken))
+                clock.advance(Duration.ofSeconds(11))
+
+                val reuseResponse = refresh(initialTokens.refreshToken)
+
+                assertError(reuseResponse, ErrorCode.REFRESH_TOKEN_REUSED)
+                refresh(rotatedTokens.refreshToken).status shouldBe 401
+                me(rotatedTokens.accessToken).status shouldBe 401
+            }
+
+            test("등록되지 않은 토큰이면 401로 거절한다") {
+                assertError(
+                    refresh("unknown-token"),
+                    ErrorCode.REFRESH_TOKEN_INVALID,
+                )
+            }
+
+            test("만료된 토큰이면 401로 거절한다") {
+                val initialTokens = signUpAndGetTokens("refresh-expired")
+                clock.advance(Duration.ofDays(31))
+
+                assertError(
+                    refresh(initialTokens.refreshToken),
+                    ErrorCode.REFRESH_TOKEN_INVALID,
+                )
+            }
+        }
+
+        context("POST /api/v1/auth/logout") {
+            test("현재 세션만 폐기하고 다른 기기의 세션은 유지한다") {
+                val targetSessionTokens = signUpAndGetTokens("logout-account")
+                val otherSessionTokens = tokenResponse(
+                    loginSocialAccount("logout-account"),
+                    signedIn = true,
+                )
+
+                val logoutResponse = logout(
+                    refreshToken = targetSessionTokens.refreshToken,
+                    accessToken = otherSessionTokens.accessToken,
+                )
+
+                logoutResponse.status shouldBe 200
+                body(logoutResponse).path("data").isNull shouldBe true
+                me(targetSessionTokens.accessToken).status shouldBe 401
+                refresh(targetSessionTokens.refreshToken).status shouldBe 401
+                me(otherSessionTokens.accessToken).status shouldBe 200
+                refresh(otherSessionTokens.refreshToken).status shouldBe 200
+            }
+        }
+
+        context("로그아웃 재시도") {
+            test("JPQL 일괄 폐기는 회전 이력까지 포함하고 다른 로그인 토큰은 보존한다") {
+                val initialTokens = signUpAndGetTokens("bulk-logout")
+                val rotatedTokens = tokenResponse(refresh(initialTokens.refreshToken))
+                val otherSessionTokens = tokenResponse(
+                    loginSocialAccount("bulk-logout"),
+                    signedIn = true,
+                )
+                val targetTokenHashes = setOf(
+                    RandomTokenGenerator.hash(initialTokens.refreshToken),
+                    RandomTokenGenerator.hash(rotatedTokens.refreshToken),
+                )
+
+                logout(initialTokens.refreshToken).status shouldBe 200
+
+                val storedTokens = refreshTokenRepository.findAll()
+                val revokedTokens = storedTokens.filter { it.tokenHash in targetTokenHashes }
+                revokedTokens.size shouldBe 2
+                revokedTokens.all { it.revokedAt != null } shouldBe true
+                storedTokens.single { it.tokenHash == RandomTokenGenerator.hash(otherSessionTokens.refreshToken) }.revokedAt shouldBe null
+            }
+
+            test("로그아웃을 재시도해도 최초 폐기 시각을 덮어쓰지 않는다") {
+                val initialTokens = signUpAndGetTokens("repeat-logout-time")
+                logout(initialTokens.refreshToken).status shouldBe 200
+                val firstRevokedAt = refreshTokenRepository.findAll().single().revokedAt
+                clock.advance(Duration.ofMinutes(1))
+
+                logout(initialTokens.refreshToken).status shouldBe 200
+
+                refreshTokenRepository.findAll().single().revokedAt shouldBe firstRevokedAt
+            }
+
+            test("재발급 응답이 유실되면 이전 Refresh Token으로 새 토큰까지 폐기한다") {
+                val initialTokens = signUpAndGetTokens("lost-rotation")
+                val rotatedTokens = tokenResponse(refresh(initialTokens.refreshToken))
+
+                logout(initialTokens.refreshToken).status shouldBe 200
+                logout(initialTokens.refreshToken).status shouldBe 200
+                me(rotatedTokens.accessToken).status shouldBe 401
+                assertError(
+                    refresh(rotatedTokens.refreshToken),
+                    ErrorCode.REFRESH_TOKEN_INVALID,
+                )
+            }
+
+            test("만료된 Access Token 헤더와 함께 로그아웃한 뒤 같은 요청을 재시도할 수 있다") {
+                clock.advance(Duration.ofHours(-2))
+                val initialTokens = signUpAndGetTokens("expired-bearer")
+                clock.reset()
+                assertError(
+                    me(initialTokens.accessToken),
+                    ErrorCode.EXPIRED_TOKEN,
+                )
+
+                logout(initialTokens.refreshToken, initialTokens.accessToken).status shouldBe 200
+                logout(initialTokens.refreshToken, initialTokens.accessToken).status shouldBe 200
+                assertError(
+                    refresh(initialTokens.refreshToken),
+                    ErrorCode.REFRESH_TOKEN_INVALID,
+                )
+            }
+
+            test("알 수 없는 토큰의 로그아웃은 성공하고 빈 토큰은 거절한다") {
+                logout("unregistered-token").status shouldBe 200
+                assertError(
+                    logout(" "),
+                    ErrorCode.INVALID_INPUT,
+                )
+            }
+
+            test("동시에 실행한 재발급과 로그아웃이 끝나면 활성 세션이 남지 않는다") {
+                val initialTokens = signUpAndGetTokens("logout-race")
+                val (refreshStatus, logoutStatus) = parallelSessionStatuses(
+                    { refresh(initialTokens.refreshToken) },
+                    { logout(initialTokens.refreshToken) },
+                )
+
+                logoutStatus shouldBe 200
+                (
+                    refreshStatus in setOf(200, 401)
+                    ) shouldBe true
+                refreshTokenRepository.findAll().all { it.revokedAt != null } shouldBe true
+                me(initialTokens.accessToken).status shouldBe 401
+            }
+        }
+
+        context("만료 토큰 정리") {
+            test("만료된 이력만 배치로 지우고 활성 세션은 유지한다") {
+                val initialTokens = signUpAndGetTokens("cleanup-account")
+                val user = userRepository.findAll().single()
+                refreshTokenRepository.saveAndFlush(
+                    RefreshToken.create(
+                        user.id,
+                        TSID.Factory.getTsid().toString(),
+                        RandomTokenGenerator.hash("expired-token"),
+                        clock.instant().minusSeconds(1),
+                    ),
+                )
+
+                refreshTokenScheduler.deleteExpiredTokens()
+
+                refreshTokenRepository.findAll().single().tokenHash shouldBe RandomTokenGenerator.hash(initialTokens.refreshToken)
+                me(initialTokens.accessToken).status shouldBe 200
+            }
+        }
     }
 
     private fun login(
@@ -843,6 +1241,17 @@ class AuthControllerTest(
             body.path("code").asString() shouldBe errorCode.code
             body.path("message").asString().shouldNotBeBlank()
         }
+    }
+
+    // 팀 기본 오류의 메시지와 응답 필드까지 확인한다.
+    private fun assertDefaultError(
+        response: MockHttpServletResponse,
+        errorCode: ErrorCode,
+    ) {
+        assertError(response, errorCode)
+        val error = body(response)
+        error.path("message").asString() shouldBe errorCode.message
+        error.properties().map { it.key }.toSet() shouldBe setOf("status", "code", "message")
     }
 
     private fun socialRequest(
@@ -945,6 +1354,115 @@ class AuthControllerTest(
             start.countDown()
 
             return tasks.map { it.get(15, TimeUnit.SECONDS) }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private fun loginSocialAccount(
+        socialId: String,
+        provider: SocialProvider = SocialProvider.KAKAO,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/auth/login") {
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(
+                loginRequestFixture(
+                    tokens.idToken(provider, socialId),
+                    provider.name,
+                ),
+            )
+        }.andReturn().response
+    }
+
+    private fun signUpAndGetTokens(
+        socialId: String,
+        nickname: String = "테스트 회원",
+        provider: SocialProvider = SocialProvider.KAKAO,
+    ): TokenResponse {
+        val loginRequest = loginRequestFixture(
+            tokens.idToken(provider, socialId),
+            provider.name,
+        )
+        val login = mockMvc.post("/api/v1/auth/login") {
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(loginRequest)
+        }.andReturn().response
+        login.status shouldBe 200
+
+        val response = mockMvc.post("/api/v1/auth/sign-up") {
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(
+                signUpRequestFixture(loginRequest, nickname),
+            )
+        }.andReturn().response
+        response.status shouldBe 201
+
+        return tokenResponse(response)
+    }
+
+    private fun refresh(
+        refreshToken: String,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/auth/refresh") {
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(mapOf("refreshToken" to refreshToken))
+        }.andReturn().response
+    }
+
+    private fun logout(
+        refreshToken: String,
+        accessToken: String? = null,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/auth/logout") {
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(mapOf("refreshToken" to refreshToken))
+            if (accessToken != null) {
+                header(
+                    HttpHeaders.AUTHORIZATION,
+                    "Bearer $accessToken",
+                )
+            }
+        }.andReturn().response
+    }
+
+    private fun tokenResponse(
+        response: MockHttpServletResponse,
+        signedIn: Boolean = false,
+    ): TokenResponse {
+        val data = body(response).path("data")
+
+        return jsonMapper.treeToValue(
+            if (signedIn) {
+                data.path("tokens")
+            } else {
+                data
+            },
+            TokenResponse::class.java,
+        )
+    }
+
+    private fun body(
+        response: MockHttpServletResponse,
+    ): JsonNode {
+        return jsonMapper.readTree(response.contentAsString)
+    }
+
+    private fun parallelSessionStatuses(
+        vararg actions: () -> MockHttpServletResponse,
+    ): List<Int> {
+        val executor = Executors.newFixedThreadPool(actions.size)
+        val start = CountDownLatch(1)
+        try {
+            val futures = actions.map { action ->
+                executor.submit(
+                    Callable {
+                        start.await()
+                        action().status
+                    },
+                )
+            }
+            start.countDown()
+            return futures.map { it.get(10, TimeUnit.SECONDS) }
         } finally {
             executor.shutdownNow()
         }

@@ -16,6 +16,10 @@ class ApiResponse<T> private constructor(
             return of(HttpStatus.OK, "요청에 성공했습니다.", data)
         }
 
+        fun ok(): ResponseEntity<ApiResponse<Unit>> {
+            return of(HttpStatus.OK, "요청에 성공했습니다.", null)
+        }
+
         fun <T> created(
             data: T,
         ): ResponseEntity<ApiResponse<T>> {
@@ -25,7 +29,7 @@ class ApiResponse<T> private constructor(
         private fun <T> of(
             status: HttpStatus,
             message: String,
-            data: T,
+            data: T?,
         ): ResponseEntity<ApiResponse<T>> {
             return ResponseEntity.status(status).body(
                 ApiResponse(
