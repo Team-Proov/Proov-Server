@@ -20,6 +20,7 @@ import java.time.ZoneId
 )
 class GroupReadService(
     private val groupReadRepository: GroupReadRepository,
+
     private val clock: Clock,
 ) {
     fun getMyGroups(

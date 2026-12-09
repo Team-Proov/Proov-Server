@@ -4,9 +4,6 @@ import jakarta.validation.Constraint
 import jakarta.validation.ConstraintValidator
 import jakarta.validation.ConstraintValidatorContext
 import jakarta.validation.Payload
-import jakarta.validation.ReportAsSingleViolation
-import jakarta.validation.constraints.NotBlank
-import jakarta.validation.constraints.Pattern
 import proov.domain.group.entity.Group
 import kotlin.reflect.KClass
 
@@ -17,12 +14,11 @@ import kotlin.reflect.KClass
 )
 @Retention(AnnotationRetention.RUNTIME)
 @Constraint(validatedBy = [GroupNameValidator::class])
-@NotBlank
-@Pattern(regexp = "[^\\p{Cc}\\p{Cs}]*")
-@ReportAsSingleViolation
 annotation class ValidGroupName(
     val message: String = "모임 이름은 공백 정리 후 1자 이상 15자까지이며 이모지는 사용할 수 없습니다.",
+
     val groups: Array<KClass<*>> = [],
+
     val payload: Array<KClass<out Payload>> = [],
 )
 
@@ -31,16 +27,20 @@ class GroupNameValidator : ConstraintValidator<ValidGroupName, String> {
         value: String?,
         context: ConstraintValidatorContext,
     ): Boolean {
-        if (value == null) {
-            return true
+        // 필수 여부부터 이 검증기에서 처리해 중첩된 검증 애너테이션을 두지 않는다.
+        if (value.isNullOrBlank()) {
+            return false
         }
 
         // 저장할 때와 같은 값으로 길이를 세어 공백 보정 전후의 검증 결과가 달라지지 않게 한다.
         val normalizedName = Group.normalizeName(value)
         val length = GRAPHEME.findAll(normalizedName).take(Group.MAX_NAME_LENGTH + 1).count()
         if (length !in Group.MIN_NAME_LENGTH..Group.MAX_NAME_LENGTH ||
-            normalizedName.codePointCount(0, normalizedName.length) > Group.MAX_NAME_STORAGE_LENGTH ||
-            INVALID_CHARACTERS.containsMatchIn(normalizedName) || !VISIBLE_CHARACTER.containsMatchIn(normalizedName)
+            normalizedName.codePointCount(
+                0,
+                normalizedName.length,
+            ) > Group.MAX_NAME_STORAGE_LENGTH ||
+            INVALID_CHARACTERS.containsMatchIn(value) || !VISIBLE_CHARACTER.containsMatchIn(normalizedName)
         ) {
             return false
         }

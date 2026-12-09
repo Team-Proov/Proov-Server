@@ -22,7 +22,8 @@ class UserService(
     ): User {
         // 중복 조회와 같은 보정 및 검증을 거친 값만 회원에 저장한다.
         val normalizedNickname = normalizeAndValidateNickname(nickname)
-        if (userRepository.findBySocialProviderAndSocialId(socialProvider, socialId) != null) {
+        if (userRepository.findBySocialProviderAndSocialId(socialProvider, socialId) != null
+        ) {
             throw CustomException(ErrorCode.ALREADY_SIGNED_UP)
         }
 
@@ -36,6 +37,16 @@ class UserService(
                 nicknameKey = createNicknameComparisonKey(normalizedNickname),
             ),
         )
+    }
+
+    // 기본 REQUIRED 전파로 AuthService가 연 트랜잭션에 참여한다. 별도 트랜잭션을 하나 더 열지 않는다.
+    // 회원 행 잠금도 이 메서드 반환 시점이 아닌 바깥 AuthService의 커밋·롤백 시점에 해제된다.
+    @Transactional
+    fun findBySocialAccountForUpdate(
+        socialProvider: SocialProvider,
+        socialId: String,
+    ): User? {
+        return userRepository.findBySocialAccountForUpdate(socialProvider, socialId)
     }
 
     @Transactional(readOnly = true)
@@ -64,12 +75,19 @@ class UserService(
         nickname: String,
     ): String {
         // HTTP 밖에서 호출해도 과도한 원문을 정규화하거나 DB 조회에 사용하지 않는다.
-        if (nickname.length > User.MAX_RAW_NICKNAME_LENGTH) throw CustomException(ErrorCode.INVALID_INPUT)
+        if (nickname.length > User.MAX_RAW_NICKNAME_LENGTH) {
+            throw CustomException(ErrorCode.INVALID_INPUT)
+        }
 
         // 앞뒤 공백과 중간 연속 공백을 먼저 정리해야 길이와 중복 검사가 같은 값을 기준으로 한다.
-        val normalizedNickname = Normalizer.normalize(nickname.trim().replace(WHITESPACE, " "), Normalizer.Form.NFC)
+        val normalizedNickname = Normalizer.normalize(
+            nickname.trim().replace(WHITESPACE, " "),
+            Normalizer.Form.NFC,
+        )
         val nicknameLength = normalizedNickname.codePointCount(0, normalizedNickname.length)
-        if (nicknameLength !in User.MIN_NICKNAME_LENGTH..User.MAX_NICKNAME_LENGTH) throw CustomException(ErrorCode.NICKNAME_LENGTH)
+        if (nicknameLength !in User.MIN_NICKNAME_LENGTH..User.MAX_NICKNAME_LENGTH) {
+            throw CustomException(ErrorCode.NICKNAME_LENGTH)
+        }
 
         // 기본 이모지와 키캡은 거절하되 ♥, © 같은 텍스트 기호까지 이모지로 취급하지 않는다.
         if (normalizedNickname.codePoints().anyMatch { Character.isEmojiPresentation(it) || it == 0x20E3 }) {
@@ -90,6 +108,7 @@ class UserService(
 
     companion object {
         private val WHITESPACE = Regex("[\\p{Z}\\s]+")
+
         // Unicode 15.0 Default_Ignorable 중 C 범주가 아닌 문자와 빈 점자 U+2800도 거절한다.
         // 조용히 제거하면 입력과 표시가 달라지므로, 보이는 이름 뒤에 붙인 경우도 입력 오류로 알린다.
         private val UNSAFE_CHARACTERS = Regex("[\\p{C}\\u034F\\u115F-\\u1160\\u17B4-\\u17B5\\u180B-\\u180F\\u2800\\u3164\\uFE00-\\uFE0F\\uFFA0\\x{E0100}-\\x{E01EF}]")
