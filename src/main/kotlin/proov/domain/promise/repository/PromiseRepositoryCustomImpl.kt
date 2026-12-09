@@ -87,7 +87,10 @@ class PromiseRepositoryCustomImpl(
             """,
         )
             .param("promiseId", promiseId)
-            .param("zoneId", zoneId.toPostgresTimeZone())
+            .param(
+                "zoneId",
+                zoneId.toPostgresTimeZone(),
+            )
             .param("today", today)
             .query { row, _ ->
                 PromiseActivity(
