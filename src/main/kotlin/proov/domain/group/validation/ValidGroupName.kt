@@ -7,7 +7,7 @@ import jakarta.validation.Payload
 import proov.domain.group.entity.Group
 import kotlin.reflect.KClass
 
-// 모임 이름은 공약 제목과 달리 이모지를 허용하지 않으므로 별도 입력 규칙으로 검증한다.
+// 모임 이름의 공백·길이·이모지 규칙을 요청과 엔티티 저장에서 동일하게 검사한다.
 @Target(
     AnnotationTarget.FIELD,
     AnnotationTarget.VALUE_PARAMETER,
