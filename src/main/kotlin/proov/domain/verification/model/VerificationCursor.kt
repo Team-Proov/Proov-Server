@@ -9,19 +9,21 @@ import java.time.format.DateTimeParseException
 // 최신순 조회의 마지막 등록 시각과 ID를 함께 전달해 같은 시각에 작성한 인증도 빠짐없이 이어 읽는다.
 data class VerificationCursor(
     val verifiedAt: Instant,
+
     val verificationId: String,
 ) {
     companion object {
         private val idPattern = Regex(TsidFormat.PATTERN)
 
-        fun parse(
-            cursor: String?,
-        ): VerificationCursor? {
+        fun parse(cursor: String?): VerificationCursor? {
             if (cursor == null) {
                 return null
             }
 
-            val id = cursor.substringAfter('_', "")
+            val id = cursor.substringAfter(
+                '_',
+                "",
+            )
             if (!idPattern.matches(id)) {
                 throw CustomException(ErrorCode.INVALID_INPUT)
             }
@@ -40,11 +42,14 @@ data class VerificationCursor(
                 throw CustomException(ErrorCode.INVALID_INPUT)
             }
 
-            return VerificationCursor(verifiedAt, id)
+            return VerificationCursor(
+                verifiedAt,
+                id,
+            )
         }
     }
 
     fun encode(): String {
-        return "${verifiedAt}_${verificationId}"
+        return "${verifiedAt}_$verificationId"
     }
 }

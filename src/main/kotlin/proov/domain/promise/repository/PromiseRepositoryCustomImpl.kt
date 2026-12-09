@@ -22,30 +22,39 @@ class PromiseRepositoryCustomImpl(
             """
                 with locked_groups as materialized (
                     select r.id
-                    from ${Group.TABLE_NAME} r
-                    join ${GroupMember.TABLE_NAME} m on m.room_id = r.id
+                    from groups r
+                    join group_members m on m.group_id = r.id
                     where m.user_id = :userId and m.deleted_at is null
                       and (m.id = :sourceMembershipId or r.id = :destinationGroupId)
                       and r.ended_at is null and r.deleted_at is null
                     order by r.id
                     for share of r
                 ), locked_memberships as materialized (
-                    select m.id, m.room_id
+                    select m.id, m.group_id
                     from locked_groups g
-                    join ${GroupMember.TABLE_NAME} m on m.room_id = g.id
+                    join group_members m on m.group_id = g.id
                     where m.user_id = :userId and m.deleted_at is null
-                    order by m.room_id
+                    order by m.group_id
                     for share of m
                 )
                 select destination.id
                 from locked_memberships destination
-                where destination.room_id = :destinationGroupId
+                where destination.group_id = :destinationGroupId
                   and exists (select 1 from locked_memberships where id = :sourceMembershipId)
             """,
         )
-            .param("userId", userId)
-            .param("sourceMembershipId", sourceMembershipId)
-            .param("destinationGroupId", destinationGroupId)
+            .param(
+                "userId",
+                userId,
+            )
+            .param(
+                "sourceMembershipId",
+                sourceMembershipId,
+            )
+            .param(
+                "destinationGroupId",
+                destinationGroupId,
+            )
             .query(String::class.java)
             .optional()
             .orElse(null)
@@ -64,8 +73,8 @@ class PromiseRepositoryCustomImpl(
                 with daily as (
                     select cast(verified_at at time zone :zoneId as date) as day,
                            count(*) as amount
-                    from ${Verification.TABLE_NAME}
-                    where pledge_id = :promiseId and deleted_at is null
+                    from verifications
+                    where promise_id = :promiseId and deleted_at is null
                     group by day
                 ), runs as (
                     select day,
@@ -86,12 +95,18 @@ class PromiseRepositoryCustomImpl(
                        ), 0) as "currentStreakDays"
             """,
         )
-            .param("promiseId", promiseId)
+            .param(
+                "promiseId",
+                promiseId,
+            )
             .param(
                 "zoneId",
                 zoneId.toPostgresTimeZone(),
             )
-            .param("today", today)
+            .param(
+                "today",
+                today,
+            )
             .query { row, _ ->
                 PromiseActivity(
                     verificationCount = row.getLong("verificationCount"),

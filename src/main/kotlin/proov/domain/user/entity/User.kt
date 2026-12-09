@@ -14,13 +14,19 @@ import java.time.ZoneId
 
 @Entity
 @Table(
-    name = User.TABLE_NAME,
+    name = "users",
     uniqueConstraints = [
-        UniqueConstraint(name = User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT, columnNames = ["social_provider", "social_id"]),
-        UniqueConstraint(name = User.NICKNAME_UNIQUE_CONSTRAINT, columnNames = ["nickname_key"]),
+        UniqueConstraint(
+            name = User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT,
+            columnNames = ["social_provider", "social_id"],
+        ),
+        UniqueConstraint(
+            name = User.NICKNAME_UNIQUE_CONSTRAINT,
+            columnNames = ["nickname_key"],
+        ),
     ],
 )
-class User protected constructor(
+class User(
     socialProvider: SocialProvider,
     socialId: String,
     nickname: String,
@@ -29,40 +35,59 @@ class User protected constructor(
 
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "회원 IDX")
+    @Column(
+        length = 13,
+        comment = "회원 IDX",
+    )
     lateinit var id: String
         protected set
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 10, comment = "소셜 로그인 제공자")
+    @Column(
+        nullable = false,
+        length = 10,
+        comment = "소셜 로그인 제공자",
+    )
     var socialProvider: SocialProvider = socialProvider
         protected set
 
-    @Column(nullable = false, comment = "소셜 계정 ID")
+    @Column(
+        nullable = false,
+        comment = "소셜 계정 ID",
+    )
     var socialId: String = socialId
         protected set
 
-    @Column(nullable = false, length = MAX_NICKNAME_LENGTH, comment = "닉네임")
+    @Column(
+        nullable = false,
+        length = MAX_NICKNAME_LENGTH,
+        comment = "닉네임",
+    )
     var nickname: String = nickname
         protected set
 
-    @Column(nullable = false, length = 512, comment = "닉네임 비교 키")
+    @Column(
+        nullable = false,
+        length = 512,
+        comment = "닉네임 비교 키",
+    )
     var nicknameKey: String = nicknameKey
         protected set
 
     // 첫 인증까지 끝낸 사실을 남겨 모임을 나간 뒤에도 온보딩을 다시 표시하지 않게 한다.
-    @Column(nullable = false, options = "DEFAULT false", comment = "온보딩 완료 여부")
+    @Column(
+        nullable = false,
+        comment = "온보딩 완료 여부",
+    )
     var onboardingCompleted: Boolean = false
         protected set
 
-    // 앱에서 전달한 시간대를 기준으로 오늘의 인증과 연속 인증 일수를 계산한다.
+    // 로그인 제공자의 값이 아닌 회원별 날짜 계산 기준이다. 미설정 회원의 기본 시간대는 서비스에서 정한다.
     @Column(comment = "회원의 현지 시간대")
     var timeZone: ZoneId? = null
         protected set
 
     companion object {
-        const val TABLE_NAME = "users"
-
         const val MIN_NICKNAME_LENGTH = 1
         const val MAX_NICKNAME_LENGTH = 15
         const val MAX_RAW_NICKNAME_LENGTH = 100
@@ -75,13 +100,16 @@ class User protected constructor(
             nickname: String,
             nicknameKey: String,
         ): User {
-            return User(socialProvider, socialId, nickname, nicknameKey)
+            return User(
+                socialProvider,
+                socialId,
+                nickname,
+                nicknameKey,
+            )
         }
     }
 
-    fun updateTimeZone(
-        timeZone: ZoneId,
-    ) {
+    fun updateTimeZone(timeZone: ZoneId) {
         this.timeZone = timeZone
     }
 

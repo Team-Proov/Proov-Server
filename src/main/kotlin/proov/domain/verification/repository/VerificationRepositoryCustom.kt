@@ -20,11 +20,18 @@ interface VerificationRepositoryCustom {
 
 data class VerificationRecord(
     val verificationId: String,
+
     val promiseId: String,
+
     val promiseTitle: String,
+
     val groupId: String,
+
     val groupName: String,
+
     val content: String,
+
     val verifiedAt: Instant,
+
     val ownerTimeZone: ZoneId?,
 )

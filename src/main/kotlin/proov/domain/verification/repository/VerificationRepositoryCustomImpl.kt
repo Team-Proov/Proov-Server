@@ -11,7 +11,12 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
         cursor: VerificationCursor?,
         limit: Int,
     ): List<VerificationRecord> {
-        return findRecords("v.promiseId = :scopeId", promiseId, cursor, limit)
+        return findRecords(
+            "v.promiseId = :scopeId",
+            promiseId,
+            cursor,
+            limit,
+        )
     }
 
     override fun findUserRecords(
@@ -19,7 +24,12 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
         cursor: VerificationCursor?,
         limit: Int,
     ): List<VerificationRecord> {
-        return findRecords("m.userId = :scopeId", userId, cursor, limit)
+        return findRecords(
+            "m.userId = :scopeId",
+            userId,
+            cursor,
+            limit,
+        )
     }
 
     private fun findRecords(
@@ -30,14 +40,16 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
     ): List<VerificationRecord> {
         // 작성자, 공약과 모임을 한 번에 읽는다. 엔티티 조회 조건이 탈퇴한 참여와 삭제된 기록도 제외한다.
         val statement = buildString {
-            append("""
+            append(
+                """
                 select v.id, p.id, p.title, g.id, g.name, v.content, v.verifiedAt, u.timeZone
                 from Verification v join Promise p on p.id = v.promiseId
                 join GroupMember m on m.id = p.groupMemberId
-                join ProovGroup g on g.id = m.groupId
+                join Group g on g.id = m.groupId
                 join User u on u.id = m.userId
                 where
-            """.trimIndent())
+                """.trimIndent(),
+            )
             append(" ").append(scopePredicate)
             if (cursor != null) {
                 append(" and (v.verifiedAt, v.id) < (:beforeTime, :beforeId)")
@@ -48,11 +60,20 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
             statement,
             VerificationRecord::class.java,
         )
-            .setParameter("scopeId", scopeId)
+            .setParameter(
+                "scopeId",
+                scopeId,
+            )
             .setMaxResults(limit)
         if (cursor != null) {
-            query.setParameter("beforeTime", cursor.verifiedAt)
-            query.setParameter("beforeId", cursor.verificationId)
+            query.setParameter(
+                "beforeTime",
+                cursor.verifiedAt,
+            )
+            query.setParameter(
+                "beforeId",
+                cursor.verificationId,
+            )
         }
 
         return query.resultList
