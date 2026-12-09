@@ -19,5 +19,8 @@ container=$("${compose[@]}" ps --quiet app)
 running_image=$(docker inspect --format '{{.Image}}' "$container")
 expected_image=$(docker image inspect --format '{{.Id}}' "$PROOV_SERVER_IMAGE")
 [[ "$running_image" == "$expected_image" ]]
-curl --fail --silent --show-error --retry 20 --retry-delay 3 --retry-all-errors \
-  --max-time 5 --retry-max-time 90 http://127.0.0.1:8080/actuator/health > /dev/null
+# A redirect or an empty 204 response does not confirm the Spring Boot health endpoint.
+health_status=$(curl --fail --silent --show-error --retry 20 --retry-delay 3 --retry-all-errors \
+  --max-time 5 --retry-max-time 90 --output /dev/null --write-out '%{http_code}' \
+  http://127.0.0.1:8080/actuator/health)
+[[ "$health_status" == 200 ]]
