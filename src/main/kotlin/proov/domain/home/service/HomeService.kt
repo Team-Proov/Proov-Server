@@ -17,7 +17,9 @@ import java.time.LocalDate
 @Service
 class HomeService(
     private val userRepository: UserRepository,
+
     private val promiseRepository: PromiseRepository,
+
     private val clock: Clock,
 ) {
     // 조회 사이에 모임 탈퇴나 인증 추가가 겹쳐도 같은 스냅샷의 공약과 실적을 표시한다.
@@ -25,9 +27,7 @@ class HomeService(
         readOnly = true,
         isolation = Isolation.REPEATABLE_READ,
     )
-    fun getHome(
-        userId: String,
-    ): HomeResponse {
+    fun getHome(userId: String): HomeResponse {
         val member = userRepository.findById(userId).orElseThrow { CustomException(ErrorCode.RESOURCE_NOT_FOUND) }
         val zone = member.timeZone ?: User.DEFAULT_TIME_ZONE
         val today = LocalDate.now(clock.withZone(zone))
@@ -58,6 +58,10 @@ class HomeService(
             )
         }
 
-        return HomeResponse(today, member.onboardingCompleted, cards)
+        return HomeResponse(
+            today,
+            member.onboardingCompleted,
+            cards,
+        )
     }
 }

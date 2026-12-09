@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatusCode
 
 enum class ErrorCode(
     override val status: HttpStatus,
+
     override val message: String,
 ) : BaseErrorCode {
     // 400 Bad Request
@@ -18,6 +19,8 @@ enum class ErrorCode(
     EXPIRED_TOKEN(HttpStatus.UNAUTHORIZED, "토큰이 만료되었습니다."),
     INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 토큰입니다."),
     INVALID_ID_TOKEN(HttpStatus.UNAUTHORIZED, "소셜 로그인 정보가 올바르지 않습니다."),
+    REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "유효하지 않은 재발급 토큰입니다."),
+    REFRESH_TOKEN_REUSED(HttpStatus.UNAUTHORIZED, "재사용이 감지되어 로그인 세션을 종료했습니다."),
 
     // 403 Forbidden
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
@@ -36,6 +39,7 @@ enum class ErrorCode(
     PROMISE_REVISION_LIMIT(HttpStatus.CONFLICT, "공약은 세 번까지 수정할 수 있습니다."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
+    REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
 
     // 413 Payload Too Large
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "요청 크기가 너무 큽니다."),
@@ -54,13 +58,18 @@ enum class ErrorCode(
     override val code: String get() = name
 
     companion object {
-        fun from(status: HttpStatusCode): BaseErrorCode =
-            entries.firstOrNull { it.status.value() == status.value() }
+        fun from(status: HttpStatusCode): BaseErrorCode {
+            return entries.firstOrNull { it.status.value() == status.value() }
                 ?: object : BaseErrorCode {
                     override val status = status
                     override val code = "HTTP_${status.value()}"
                     override val message =
-                        if (status.is4xxClientError) "요청을 처리할 수 없습니다." else INTERNAL_SERVER_ERROR.message
+                        if (status.is4xxClientError) {
+                            "요청을 처리할 수 없습니다."
+                        } else {
+                            INTERNAL_SERVER_ERROR.message
+                        }
                 }
+        }
     }
 }

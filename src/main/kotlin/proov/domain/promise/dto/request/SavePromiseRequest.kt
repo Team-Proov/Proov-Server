@@ -13,7 +13,10 @@ data class SavePromiseRequest(
     val title: String,
 
     val weeklyTargetDays: Int,
+
     val dailyTargetCount: Int,
+
     val startsOn: LocalDate,
+
     val endsOn: LocalDate?,
 )

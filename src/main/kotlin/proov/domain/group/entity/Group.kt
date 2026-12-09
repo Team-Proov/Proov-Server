@@ -1,7 +1,6 @@
 package proov.domain.group.entity
 
 import io.hypersistence.utils.hibernate.id.Tsid
-import jakarta.persistence.CheckConstraint
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
@@ -14,46 +13,65 @@ import proov.global.common.entity.BaseEntity
 import java.text.Normalizer
 import java.time.Instant
 
-@Entity(name = "ProovGroup")
+@Entity
 @Table(
-    name = Group.TABLE_NAME,
+    name = "groups",
     comment = "모임",
-    check = [CheckConstraint(constraint = "capacity between ${Group.MIN_CAPACITY} and ${Group.MAX_CAPACITY}")],
 )
-@SQLDelete(sql = "UPDATE ${Group.TABLE_NAME} SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-class Group protected constructor(
+@SQLDelete(sql = "UPDATE groups SET deleted_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ?")
+class Group(
     name: String,
 
-    inviteCode: String,
-    capacity: Int,
+    // 초대 코드는 생성한 뒤 바꾸지 않는다. 유니크 제약이 조회 인덱스도 만든다.
+    @field:Pattern(regexp = GroupInviteCode.PATTERN)
+    @Column(
+        nullable = false,
+        unique = true,
+        updatable = false,
+        comment = "초대 코드",
+    )
+    val inviteCode: String,
+
+    @Column(
+        nullable = false,
+        comment = "모임 정원",
+    )
+    val capacity: Int = DEFAULT_CAPACITY,
 ) : BaseEntity() {
     @Id
     @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "모임 IDX")
+    @Column(
+        length = 13,
+        comment = "모임 IDX",
+    )
     lateinit var id: String
         protected set
 
     @field:ValidGroupName
-    @Column(nullable = false, length = MAX_NAME_STORAGE_LENGTH, comment = "모임 이름")
-    var name: String = name
-        protected set
-
-    // PK와 마찬가지로 유니크 제약이 조회 인덱스도 생성하므로 같은 인덱스를 추가하지 않는다.
-    @field:Pattern(regexp = GroupInviteCode.PATTERN)
-    @Column(nullable = false, unique = true, updatable = false, comment = "초대 코드")
-    val inviteCode: String = inviteCode
-
-    @Column(nullable = false, comment = "모임 정원")
-    var capacity: Int = capacity
-        protected set
+    @Column(
+        nullable = false,
+        length = MAX_NAME_STORAGE_LENGTH,
+        comment = "모임 이름",
+    )
+    val name: String = normalizeName(name)
 
     @Column(comment = "모임 종료 일시")
     var endedAt: Instant? = null
         protected set
 
-    companion object {
-        const val TABLE_NAME = "rooms"
+    init {
+        require(capacity in MIN_CAPACITY..MAX_CAPACITY) { "모임 정원은 ${MIN_CAPACITY}명 이상 ${MAX_CAPACITY}명까지입니다." }
+    }
 
+    // 종료 요청을 다시 받아도 최초 종료 시각은 바꾸지 않는다.
+    // 여러 요청이 동시에 종료할 수 있는 서비스에서는 이 모임 행을 잠근 뒤 호출한다.
+    fun markAsEnded(endedAt: Instant) {
+        if (this.endedAt == null) {
+            this.endedAt = endedAt
+        }
+    }
+
+    companion object {
         const val MIN_NAME_LENGTH = 1
         const val MAX_NAME_LENGTH = 15
         const val MAX_NAME_STORAGE_LENGTH = 120
@@ -61,38 +79,29 @@ class Group protected constructor(
         const val MAX_CAPACITY = 10
         const val DEFAULT_CAPACITY = MIN_CAPACITY
 
-        private val SPACES = Regex("[\\p{Zs}]+")
-
-        internal fun normalizeName(
-            name: String,
-        ): String {
-            return Normalizer.normalize(
-                name.trim().replace(SPACES, " "),
-                Normalizer.Form.NFC,
-            )
-        }
         fun create(
             name: String,
             inviteCode: String,
             capacity: Int = DEFAULT_CAPACITY,
         ): Group {
-            // 정원은 저장 가능한 모임 상태의 범위다. 현재 잔여 자리와 가입 가능 여부는 서비스에서 판단한다.
-            require(capacity in MIN_CAPACITY..MAX_CAPACITY) { "모임 정원은 ${MIN_CAPACITY}명 이상 ${MAX_CAPACITY}명까지입니다." }
-
             return Group(
-                name = normalizeName(name),
+                name = name,
                 inviteCode = inviteCode,
                 capacity = capacity,
             )
         }
-    }
 
-    // 동시에 종료할 수 있는 호출부는 모임 행을 먼저 잠가 최초 종료 시각을 보존한다.
-    fun markAsEnded(
-        endedAt: Instant,
-    ) {
-        if (this.endedAt == null) {
-            this.endedAt = endedAt
+        // 입력과 저장에 같은 공백·한글 조합 규칙을 적용한다.
+        internal fun normalizeName(name: String): String {
+            return Normalizer.normalize(
+                name.trim().replace(
+                    CONSECUTIVE_SPACES,
+                    " ",
+                ),
+                Normalizer.Form.NFC,
+            )
         }
+
+        private val CONSECUTIVE_SPACES = Regex("[\\p{Zs}]+")
     }
 }

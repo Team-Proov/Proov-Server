@@ -23,30 +23,39 @@ class PromiseRepositoryCustomImpl(
             """
                 with locked_groups as materialized (
                     select r.id
-                    from ${Group.TABLE_NAME} r
-                    join ${GroupMember.TABLE_NAME} m on m.room_id = r.id
+                    from groups r
+                    join group_members m on m.group_id = r.id
                     where m.user_id = :userId and m.deleted_at is null
                       and (m.id = :sourceMembershipId or r.id = :destinationGroupId)
                       and r.ended_at is null and r.deleted_at is null
                     order by r.id
                     for share of r
                 ), locked_memberships as materialized (
-                    select m.id, m.room_id
+                    select m.id, m.group_id
                     from locked_groups g
-                    join ${GroupMember.TABLE_NAME} m on m.room_id = g.id
+                    join group_members m on m.group_id = g.id
                     where m.user_id = :userId and m.deleted_at is null
-                    order by m.room_id
+                    order by m.group_id
                     for share of m
                 )
                 select destination.id
                 from locked_memberships destination
-                where destination.room_id = :destinationGroupId
+                where destination.group_id = :destinationGroupId
                   and exists (select 1 from locked_memberships where id = :sourceMembershipId)
             """,
         )
-            .param("userId", userId)
-            .param("sourceMembershipId", sourceMembershipId)
-            .param("destinationGroupId", destinationGroupId)
+            .param(
+                "userId",
+                userId,
+            )
+            .param(
+                "sourceMembershipId",
+                sourceMembershipId,
+            )
+            .param(
+                "destinationGroupId",
+                destinationGroupId,
+            )
             .query(String::class.java)
             .optional()
             .orElse(null)
@@ -67,27 +76,27 @@ class PromiseRepositoryCustomImpl(
         return jdbcClient.sql(
             """
                 with daily as (
-                    select pledge_id, cast(verified_at at time zone :zoneId as date) as day, count(*) as amount
-                    from ${Verification.TABLE_NAME}
-                    where pledge_id = any(:promiseIds) and deleted_at is null
-                    group by pledge_id, day
+                    select promise_id, cast(verified_at at time zone :zoneId as date) as day, count(*) as amount
+                    from verifications
+                    where promise_id = any(:promiseIds) and deleted_at is null
+                    group by promise_id, day
                 ), runs as (
-                    select pledge_id, day,
-                           day - cast(row_number() over (partition by pledge_id order by day) as integer) as sequence
+                    select promise_id, day,
+                           day - cast(row_number() over (partition by promise_id order by day) as integer) as sequence
                     from daily
                     where day <= :today
                 ), streaks as (
-                    select pledge_id, max(day) as last_day, count(*) as days
+                    select promise_id, max(day) as last_day, count(*) as days
                     from runs
-                    group by pledge_id, sequence
+                    group by promise_id, sequence
                 ), totals as (
-                    select pledge_id, sum(amount) as total, coalesce(sum(amount) filter (where day = :today), 0) as today_amount
+                    select promise_id, sum(amount) as total, coalesce(sum(amount) filter (where day = :today), 0) as today_amount
                     from daily
-                    group by pledge_id
+                    group by promise_id
                 )
-                select t.pledge_id, t.total, t.today_amount, coalesce(s.days, 0) as streak_days
+                select t.promise_id, t.total, t.today_amount, coalesce(s.days, 0) as streak_days
                 from totals t left join streaks s
-                  on s.pledge_id = t.pledge_id and s.last_day >= cast(:today as date) - 1
+                  on s.promise_id = t.promise_id and s.last_day >= cast(:today as date) - 1
             """,
         )
             // 공약 수와 관계없이 PostgreSQL에 배열 매개변수 하나를 전달한다.
@@ -100,9 +109,12 @@ class PromiseRepositoryCustomImpl(
                 "zoneId",
                 zoneId.toPostgresTimeZone(),
             )
-            .param("today", today)
+            .param(
+                "today",
+                today,
+            )
             .query { row, _ ->
-                row.getString("pledge_id") to PromiseActivity(
+                row.getString("promise_id") to PromiseActivity(
                     verificationCount = row.getLong("total"),
                     currentStreakDays = row.getInt("streak_days"),
                     todayVerificationCount = row.getLong("today_amount"),

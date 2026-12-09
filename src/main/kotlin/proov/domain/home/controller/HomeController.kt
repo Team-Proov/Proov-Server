@@ -28,9 +28,7 @@ class HomeController(
             "오늘 인증 횟수와 연속 일수는 회원의 현지 날짜를 기준으로 계산하고, 공약이 없어도 온보딩 완료 여부를 반환합니다.",
     )
     @GetMapping
-    fun getHome(
-        @AuthenticationPrincipal jwt: Jwt,
-    ): ResponseEntity<ApiResponse<HomeResponse>> {
+    fun getHome(@AuthenticationPrincipal jwt: Jwt): ResponseEntity<ApiResponse<HomeResponse>> {
         return ApiResponse.ok(homeService.getHome(jwt.requireUserId()))
     }
 }
