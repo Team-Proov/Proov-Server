@@ -20,7 +20,8 @@ class PhotoStorageService(
     fun reserve(
         ownerId: String,
     ): UUID {
-        val photo = StoredPhoto.reserve(ownerId, clock.instant().plus(UPLOAD_LIFETIME))
+        val expiresAt = clock.instant().plus(UPLOAD_LIFETIME)
+        val photo = StoredPhoto.reserve(ownerId, expiresAt)
 
         return repository.save(photo).id
     }
