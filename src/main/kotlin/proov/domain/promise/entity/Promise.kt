@@ -18,6 +18,7 @@ import java.text.Normalizer
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 
 @Entity
 @Table(
@@ -97,6 +98,13 @@ class Promise private constructor(
         const val MAX_START_ADVANCE_DAYS = 30
         const val MAX_REVISIONS = 3
         private const val DEFAULT_PERIOD_WEEKS = 4L
+
+        fun achievementRate(
+            verificationCount: Long,
+            targetCount: Long,
+        ): Int {
+            return (verificationCount * 100.0 / targetCount).coerceAtMost(100.0).roundToInt()
+        }
 
         fun create(
             groupMemberId: String,

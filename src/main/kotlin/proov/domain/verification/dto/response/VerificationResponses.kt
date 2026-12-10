@@ -25,7 +25,10 @@ data class VerificationRecordResponse(
     val verifiedOn: LocalDate,
 )
 
-data class VerificationCheerCount(val type: CheerType, val count: Long)
+data class VerificationCheerCount(
+    val type: CheerType,
+    val count: Long,
+)
 
 data class PromiseVerificationGroupResponse(
     val promiseId: String,

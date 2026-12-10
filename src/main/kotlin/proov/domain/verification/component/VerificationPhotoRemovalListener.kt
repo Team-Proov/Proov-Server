@@ -43,7 +43,10 @@ class VerificationPhotoRemovalListener(
             from verifications v join promises p on p.id = v.promise_id
             where photo.target_type = :type and photo.target_id = v.id and $scopeColumn = :scopeId
             """.trimIndent(),
-        ).setParameter("now", clock.instant())
+        ).setParameter(
+            "now",
+            clock.instant(),
+        )
             .setParameter("type", PhotoTargetType.VERIFICATION.name)
             .setParameter("scopeId", scopeId)
             .executeUpdate()

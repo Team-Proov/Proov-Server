@@ -18,7 +18,6 @@ import java.time.Clock
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.roundToInt
 
 @Service
 class PromiseService(
@@ -106,7 +105,7 @@ class PromiseService(
         val today = LocalDate.now(clock.withZone(zone))
         val activity = promiseRepository.summarizeActivity(promiseId, zone, today)
         val target = promise.targetVerificationCount()
-        val percent = (activity.verificationCount * 100.0 / target).coerceAtMost(100.0).roundToInt()
+        val percent = Promise.achievementRate(activity.verificationCount, target)
 
         return PromiseDetailResponse(
             promiseId = promise.id,
