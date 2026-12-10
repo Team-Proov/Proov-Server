@@ -84,7 +84,7 @@ class GroupReadRepository(
         return jdbcClient.sql(
             """
                 $PROMISE_PROGRESS
-                SELECT id, group_member_id, nickname, title, starts_on, ends_on,
+                SELECT id, group_member_id, nickname, title, starts_on, ends_on, weekly_target_days, daily_target_count,
                        round(percent) AS percent, round(avg(percent) OVER ()) AS average
                 FROM progress
                 ORDER BY created_at DESC, id DESC
@@ -107,6 +107,8 @@ class GroupReadRepository(
                         "ends_on",
                         LocalDate::class.java,
                     ),
+                    weeklyTargetDays = row.getInt("weekly_target_days"),
+                    dailyTargetCount = row.getInt("daily_target_count"),
                     progressPercent = row.getInt("percent"),
                 ),
                 groupAveragePercent = row.getInt("average"),

@@ -138,8 +138,14 @@ class GroupReadControllerTest(
             listCard shouldBe detail.path("group")
             listCard.path("averageProgressPercent").asInt() shouldBe 63
             listCard.path("memberCountExcludingOwner").asInt() shouldBe 1
-            detail.path("myPromises").single().path("progressPercent").asInt() shouldBe 25
-            detail.path("friendPromises").single().path("progressPercent").asInt() shouldBe 100
+            val myPromiseCard = detail.path("myPromises").single()
+            myPromiseCard.path("weeklyTargetDays").asInt() shouldBe 3
+            myPromiseCard.path("dailyTargetCount").asInt() shouldBe 2
+            myPromiseCard.path("progressPercent").asInt() shouldBe 25
+            val friendPromiseCard = detail.path("friendPromises").single()
+            friendPromiseCard.path("weeklyTargetDays").asInt() shouldBe 7
+            friendPromiseCard.path("dailyTargetCount").asInt() shouldBe 1
+            friendPromiseCard.path("progressPercent").asInt() shouldBe 100
             detail.path("members").toList().map { it.path("role").asString() } shouldBe listOf("OWNER", "MEMBER")
             val friendDetail = call(
                 "/api/v1/groups/${group.id}",
