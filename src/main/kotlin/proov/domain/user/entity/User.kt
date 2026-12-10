@@ -9,6 +9,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
+import proov.domain.user.model.UserNickname
 import proov.global.common.entity.BaseEntity
 import java.time.ZoneId
 
@@ -23,8 +24,7 @@ import java.time.ZoneId
 class User(
     socialProvider: SocialProvider,
     socialId: String,
-    nickname: String,
-    nicknameKey: String,
+    userNickname: UserNickname,
 ) : BaseEntity() {
 
     @Id
@@ -43,11 +43,11 @@ class User(
         protected set
 
     @Column(nullable = false, length = MAX_NICKNAME_LENGTH, comment = "닉네임")
-    var nickname: String = nickname
+    var nickname: String = userNickname.value
         protected set
 
     @Column(nullable = false, length = 512, comment = "닉네임 비교 키")
-    var nicknameKey: String = nicknameKey
+    var nicknameKey: String = userNickname.comparisonKey
         protected set
 
     // 첫 인증까지 끝낸 사실을 남겨 모임을 나간 뒤에도 온보딩을 다시 표시하지 않게 한다.
@@ -61,9 +61,8 @@ class User(
         protected set
 
     companion object {
-        const val MIN_NICKNAME_LENGTH = 1
-        const val MAX_NICKNAME_LENGTH = 15
-        const val MAX_RAW_NICKNAME_LENGTH = 100
+        const val MAX_NICKNAME_LENGTH = UserNickname.MAX_LENGTH
+        const val MAX_RAW_NICKNAME_LENGTH = UserNickname.MAX_RAW_LENGTH
         const val SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT = "uk_users_social_account"
         const val NICKNAME_UNIQUE_CONSTRAINT = "uk_users_nickname"
 
@@ -71,9 +70,11 @@ class User(
             socialProvider: SocialProvider,
             socialId: String,
             nickname: String,
-            nicknameKey: String,
+            nicknameKey: String? = null,
         ): User {
-            return User(socialProvider, socialId, nickname, nicknameKey)
+            val validatedNickname = UserNickname.of(nickname)
+            require(nicknameKey == null || nicknameKey == validatedNickname.comparisonKey) { "닉네임과 비교 키가 일치해야 합니다." }
+            return User(socialProvider, socialId, validatedNickname)
         }
     }
 
