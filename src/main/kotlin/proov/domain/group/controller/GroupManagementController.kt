@@ -62,7 +62,7 @@ class GroupManagementController(private val groupManagementService: GroupManagem
 
     @Operation(
         summary = "모임 참여자 내보내기 API",
-        description = "모임장이 참여자를 내보내면 이전 코드는 모두에게 만료됩니다. 내보낸 회원도 새 코드로 다시 가입할 수 있고 이전 참여 기록은 복원되지 않습니다.",
+        description = "모임장이 참여자를 내보내면 그 참여의 공약, 인증과 주고받은 응원을 삭제하고 이전 초대 코드를 폐기합니다. 새 코드로 다시 가입해도 이전 기록은 복원되지 않습니다.",
     )
     @DeleteMapping("/members/{memberId}")
     fun expelMember(
@@ -92,7 +92,7 @@ class GroupManagementController(private val groupManagementService: GroupManagem
 
     @Operation(
         summary = "모임 나가기 API",
-        description = "이 모임의 내 공약, 인증, 보낸 응원을 삭제합니다. 재가입해도 이 기록은 복원되지 않습니다.",
+        description = "이 모임의 내 공약과 인증, 그 대상에 받은 응원, 내가 보낸 응원을 삭제합니다. 재가입해도 이전 기록은 복원되지 않습니다.",
     )
     @DeleteMapping("/members/me")
     fun leaveGroup(
