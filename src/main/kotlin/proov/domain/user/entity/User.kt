@@ -1,11 +1,9 @@
 package proov.domain.user.entity
 
-import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
-import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
@@ -26,12 +24,6 @@ class User(
     socialId: String,
     userNickname: UserNickname,
 ) : BaseEntity() {
-
-    @Id
-    @Tsid
-    @Column(length = 13, comment = "회원 IDX")
-    lateinit var id: String
-        protected set
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, comment = "소셜 로그인 제공자")
@@ -72,7 +64,7 @@ class User(
             nickname: String,
             nicknameKey: String? = null,
         ): User {
-            val validatedNickname = UserNickname.of(nickname)
+            val validatedNickname = UserNickname(nickname)
             require(nicknameKey == null || nicknameKey == validatedNickname.comparisonKey) { "닉네임과 비교 키가 일치해야 합니다." }
             return User(socialProvider, socialId, validatedNickname)
         }

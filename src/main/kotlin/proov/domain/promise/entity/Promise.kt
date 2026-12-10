@@ -1,9 +1,7 @@
 package proov.domain.promise.entity
 
-import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
-import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import jakarta.persistence.Version
@@ -36,12 +34,6 @@ class Promise private constructor(
     startsOn: LocalDate,
     endsOn: LocalDate,
 ) : BaseEntity() {
-    @Id
-    @Tsid
-    @Column(length = 13, comment = "공약 IDX")
-    lateinit var id: String
-        protected set
-
     // 참여를 참조하면 회원과 모임을 따로 중복 저장하거나 서로 다른 조합으로 갱신하지 않아도 된다.
     @Column(nullable = false, length = 13, comment = "모임 참여 IDX")
     var groupMemberId: String = groupMemberId

@@ -1,9 +1,7 @@
 package proov.domain.group.entity
 
-import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
-import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.SQLDelete
@@ -29,12 +27,6 @@ class Group(
     @Column(nullable = false, comment = "모임 정원")
     val capacity: Int = DEFAULT_CAPACITY,
 ) : BaseEntity() {
-    @Id
-    @Tsid
-    @Column(length = 13, comment = "모임 IDX")
-    lateinit var id: String
-        protected set
-
     @Column(nullable = false, length = GroupInviteCode.LENGTH, comment = "현재 초대 코드")
     var inviteCode: String = GroupInviteCode.requireValid(inviteCode)
         protected set

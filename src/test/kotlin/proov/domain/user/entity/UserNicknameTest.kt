@@ -10,7 +10,7 @@ import proov.global.exception.ErrorCode
 
 class UserNicknameTest : FunSpec({
     test("회원 생성 시 표시명과 중복 키는 같은 닉네임에서 결정한다") {
-        val member = User(SocialProvider.KAKAO, "social-user", UserNickname.of("  Ａ   회원  "))
+        val member = User(SocialProvider.KAKAO, "social-user", UserNickname("  Ａ   회원  "))
         member.nickname shouldBe "Ａ 회원"
         member.nicknameKey shouldBe "a 회원"
     }

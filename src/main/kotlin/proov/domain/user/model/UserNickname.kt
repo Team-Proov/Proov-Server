@@ -6,21 +6,16 @@ import java.text.Normalizer
 import java.util.Locale
 
 // 회원에게 표시할 닉네임과 전역 중복 판정에 쓸 키를 같은 원문에서 만든다.
-class UserNickname private constructor(
-    val value: String,
-    val comparisonKey: String,
+class UserNickname(
+    nickname: String,
 ) {
+    val value: String = normalizeAndValidateNickname(nickname)
+    val comparisonKey: String = createNicknameComparisonKey(value)
+
     companion object {
         const val MIN_LENGTH = 1
         const val MAX_LENGTH = 15
         const val MAX_RAW_LENGTH = 100
-
-        fun of(
-            nickname: String,
-        ): UserNickname {
-            val normalized = normalizeAndValidateNickname(nickname)
-            return UserNickname(normalized, createNicknameComparisonKey(normalized))
-        }
 
         internal fun normalizeAndValidateNickname(
             nickname: String,
