@@ -96,18 +96,31 @@ class VerificationService(
     }
 
     // 묶음과 미리보기, 응원 집계를 한 스냅샷에서 읽어 중간 가입 해제나 삭제가 섞이지 않게 한다.
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(
+        readOnly = true,
+        isolation = Isolation.REPEATABLE_READ,
+    )
     fun getMyGroupedRecords(
         userId: String,
         cursor: String?,
         size: Int,
     ): GroupedVerificationPageResponse {
-        val groups = verificationRepository.findUserGroups(userId, VerificationCursor.parse(cursor), size + 1)
+        val groups = verificationRepository.findUserGroups(
+            userId,
+            VerificationCursor.parse(cursor),
+            size + 1,
+        )
         val visible = groups.take(size)
         if (visible.isEmpty()) {
-            return GroupedVerificationPageResponse(emptyList(), null)
+            return GroupedVerificationPageResponse(
+                emptyList(),
+                null,
+            )
         }
-        val records = verificationRepository.findGroupPreviews(visible.map { it.promiseId }, PREVIEW_SIZE)
+        val records = verificationRepository.findGroupPreviews(
+            visible.map { it.promiseId },
+            PREVIEW_SIZE,
+        )
         val previews = toResponses(records).groupBy { it.promiseId }
         val result = visible.map { group ->
             val preview = previews.getValue(group.promiseId)
@@ -160,7 +173,10 @@ class VerificationService(
             return emptyList()
         }
         val cheers = verificationRepository.countRecordCheers(records.map { it.verificationId })
-            .groupBy({ it.verificationId }, { VerificationCheerCount(it.type, it.count) })
+            .groupBy(
+                { it.verificationId },
+                { VerificationCheerCount(it.type, it.count) },
+            )
 
         return records.map { record ->
             VerificationRecordResponse(
