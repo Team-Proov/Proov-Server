@@ -22,7 +22,10 @@ import proov.domain.auth.facade.AuthFacade
 import proov.domain.user.dto.request.UpdateProfileRequest
 import proov.domain.user.service.UserProfileService
 
-@Tag(name = "User", description = "내 정보와 닉네임")
+@Tag(
+    name = "User",
+    description = "내 정보와 닉네임",
+)
 @RestController
 class UserController(
     private val userService: UserService,

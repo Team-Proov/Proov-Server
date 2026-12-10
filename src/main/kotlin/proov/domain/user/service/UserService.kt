@@ -73,7 +73,10 @@ class UserService(
             userRepository.updateNickname(userId, normalized, key)
         } catch (exception: DataIntegrityViolationException) {
             if (exception.findCause<ConstraintViolationException>()?.constraintName == User.NICKNAME_UNIQUE_CONSTRAINT) {
-                throw CustomException(ErrorCode.NICKNAME_TAKEN, cause = exception)
+                throw CustomException(
+                    ErrorCode.NICKNAME_TAKEN,
+                    cause = exception,
+                )
             }
             throw exception
         }
