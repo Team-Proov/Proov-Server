@@ -19,6 +19,7 @@ import java.time.Clock
 @Service
 class GroupManagementService(
     private val groupRepository: GroupRepository,
+    private val codeIssuer: GroupInviteCodeIssuer,
     private val memberRepository: GroupMemberRepository,
     private val clock: Clock,
     private val events: ApplicationEventPublisher,
@@ -65,6 +66,8 @@ class GroupManagementService(
             throw CustomException(ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
         }
 
+        // 가입도 같은 모임 행을 잠근다. 내보내기와 코드 교체가 커밋되면 이전 코드는 누구에게도 유효하지 않다.
+        codeIssuer.replaceInviteCode(group)
         removeMemberRecords(target)
         memberRepository.expelMember(target.id)
     }

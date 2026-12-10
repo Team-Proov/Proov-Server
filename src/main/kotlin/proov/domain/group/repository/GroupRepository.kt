@@ -26,10 +26,6 @@ interface GroupRepository : JpaRepository<Group, String> {
         ownerRole: GroupMemberRole,
     ): InvitationPreview?
 
-    fun existsByInviteCode(
-        inviteCode: String,
-    ): Boolean
-
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select groupEntity from Group groupEntity where groupEntity.inviteCode = :inviteCode")
     fun findByInviteCodeForUpdate(

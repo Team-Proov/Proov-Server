@@ -18,6 +18,7 @@ import proov.global.exception.ErrorCode
 @Service
 class GroupService(
     private val groupRepository: GroupRepository,
+    private val codeIssuer: GroupInviteCodeIssuer,
     private val memberRepository: GroupMemberRepository,
     private val userRepository: UserRepository,
 ) {
@@ -25,11 +26,11 @@ class GroupService(
     fun create(
         userId: String,
         command: CreateGroupCommand,
-        inviteCode: String,
     ): GroupCreatedResponse {
         // 탈퇴와 같은 회원 잠금 순서를 사용해 탈퇴한 회원의 모임이 뒤늦게 생기지 않게 한다.
         userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
 
+        val inviteCode = codeIssuer.issueUnusedCode() ?: throw CustomException(ErrorCode.GROUP_CREATION_UNAVAILABLE)
         val group = groupRepository.saveAndFlush(
             Group.create(command.name, inviteCode, command.capacity),
         )

@@ -10,6 +10,7 @@ import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.verify
 import jakarta.persistence.EntityManager
+import org.awaitility.Awaitility.await
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.MediaType
@@ -90,7 +91,7 @@ class GroupControllerTest(
                 assertError(updateGroup(owner, group.id(), 3), ErrorCode.GROUP_CLOSED)
             }
 
-            test("참여자를 내보내면 그 참여의 공약과 인증만 삭제하고 동일 코드 재가입을 막는다") {
+            test("내보내면 이전 코드는 누구도 사용할 수 없고 기존 참여와 다른 회원의 새 초대는 유지된다") {
                 val owner = createUser()
                 val friend = createUser()
                 val group = data(create(owner, mapOf("name" to "운동", "capacity" to 3)))
@@ -105,7 +106,68 @@ class GroupControllerTest(
                 recordsAreActive(friendRecords) shouldBe false
                 recordsAreActive(ownerRecords) shouldBe true
                 memberRepository.countByGroupId(group.id()) shouldBe 1L
-                assertError(join(friend, group.code()), ErrorCode.GROUP_REJOIN_DENIED)
+                val replacement = data(invitation(owner, group.id())).code()
+                val newcomer = createUser()
+                (replacement != group.code()) shouldBe true
+                assertError(lookup(newcomer, group.code()), ErrorCode.GROUP_NOT_FOUND)
+                assertError(join(newcomer, group.code()), ErrorCode.GROUP_NOT_FOUND)
+                assertError(join(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
+                data(lookup(newcomer, replacement)).id() shouldBe group.id()
+                join(newcomer, replacement).status shouldBe 200
+                memberRepository.findByGroupIdAndUserId(group.id(), owner)?.id shouldBe ownerId
+            }
+
+            test("내보내기 커밋을 기다리던 이전 코드 가입은 잠금이 풀린 뒤에도 모임을 찾지 못한다") {
+                val owner = createUser()
+                val friend = createUser()
+                val newcomer = createUser()
+                val group = data(create(owner))
+                val memberId = data(join(friend, group.code())).path("groupMemberId").asString()
+
+                Executors.newSingleThreadExecutor().use { executor ->
+                    val pendingJoin = requireNotNull(transactions.execute {
+                        removeMember(owner, group.id(), memberId).status shouldBe 200
+                        val response = executor.submit(Callable { join(newcomer, group.code()) })
+                        // 다른 연결의 가입 요청이 이 트랜잭션의 잠금을 기다리는 것을 확인한 뒤에만 커밋한다.
+                        await().pollInSameThread().atMost(10, TimeUnit.SECONDS).until {
+                            database.queryForObject(
+                                """
+                                    select exists (
+                                        select 1 from pg_locks where not granted and locktype = 'transactionid'
+                                          and transactionid = pg_current_xact_id()::xid
+                                    )
+                                """.trimIndent(),
+                                Boolean::class.java,
+                            ) == true
+                        }
+                        response
+                    })
+
+                    assertError(pendingJoin.get(10, TimeUnit.SECONDS), ErrorCode.GROUP_NOT_FOUND)
+                    memberRepository.findByGroupIdAndUserId(group.id(), newcomer) shouldBe null
+                }
+            }
+
+            test("새 코드가 세 번 충돌하면 내보내기를 롤백하고 성공한 재시도에서는 이전 코드를 영구 폐기한다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner))
+                val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val records = createRecords(friendId)
+                database.update("delete from issued_group_invite_codes where code = ?", group.code())
+                every { codeGenerator.generate() } returns group.code()
+
+                assertError(removeMember(owner, group.id(), friendId), ErrorCode.SERVICE_UNAVAILABLE)
+                data(invitation(owner, group.id())).code() shouldBe group.code()
+                memberRepository.findByGroupIdAndUserId(group.id(), friend)?.id shouldBe friendId
+                recordsAreActive(records) shouldBe true
+
+                every { codeGenerator.generate() } returns "NEWCODE1"
+                removeMember(owner, group.id(), friendId).status shouldBe 200
+                data(invitation(owner, group.id())).code() shouldBe "NEWCODE1"
+                every { codeGenerator.generate() } returnsMany listOf(group.code(), "NEWCODE2")
+                data(create(owner)).code() shouldBe "NEWCODE2"
+                assertError(lookup(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
             }
 
             test("다른 모임의 참여 ID로 내보낼 수 없고 모임장은 나갈 수 없다") {
@@ -338,7 +400,7 @@ class GroupControllerTest(
                 )
             }
 
-            test("초대 코드 충돌 시 롤백한 뒤 새 코드로 다시 생성한다") {
+            test("이미 발급한 코드는 건너뛰고 다음 후보로 모임을 생성한다") {
                 val userId = createUser()
                 val existingGroup = data(create(userId))
                 clearMocks(codeGenerator)
@@ -354,6 +416,20 @@ class GroupControllerTest(
                 groupRepository.count() shouldBe 2L
                 memberRepository.count() shouldBe 2L
                 verify(exactly = 2) { codeGenerator.generate() }
+            }
+
+            test("기존 모임의 코드와 폐기 이력은 건너뛰고 I, L, O, U가 있는 코드를 발급한다") {
+                val owner = createUser()
+                val legacyGroup = data(create(owner))
+                database.update("delete from issued_group_invite_codes where code = ?", legacyGroup.code())
+                database.update("insert into issued_group_invite_codes (code) values (?)", "RETIRED1")
+                every { codeGenerator.generate() } returnsMany listOf(legacyGroup.code(), "RETIRED1", "ILOU1234")
+
+                val created = data(create(owner))
+                created.code() shouldBe "ILOU1234"
+                val member = createUser()
+                data(lookup(member, "ilou1234")).id() shouldBe created.id()
+                join(member, "ILOU1234").status shouldBe 200
             }
 
             test("코드 충돌이 반복되면 제한된 횟수 후 503이며 반쪽 모임을 남기지 않는다") {
@@ -469,7 +545,7 @@ class GroupControllerTest(
                     ErrorCode.INVALID_INPUT,
                 )
                 assertError(
-                    lookup(userId, "ABCD123O"),
+                    lookup(userId, "ABCD123"),
                     ErrorCode.INVALID_INPUT,
                 )
             }
