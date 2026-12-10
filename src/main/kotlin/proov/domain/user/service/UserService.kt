@@ -8,8 +8,8 @@ import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
-import proov.global.exception.ErrorCode
 import proov.global.exception.findCause
+import proov.global.exception.ErrorCode
 import java.text.Normalizer
 import java.util.Locale
 
