@@ -56,14 +56,22 @@ interface PromiseRepository :
         userId: String,
     ): String?
 
-    // 참여가 유지되는 모임의 내 공약만 생성 시각과 ID 역순으로 표시한다.
+    @Query("""
+        select exists (select 1 from GroupMember m join Group g on g.id = m.groupId
+                       where m.userId = :userId and g.endedAt is null)
+    """)
+    fun hasOpenGroup(
+        userId: String,
+    ): Boolean
+
+    // 최근에 가입하거나 생성한 모임을 먼저 표시하고 같은 모임 안에서는 최근 공약부터 표시한다.
     @Query(
         """
         select p as promise, g.id as groupId, g.name as groupName
         from Promise p join GroupMember m on m.id = p.groupMemberId
         join Group g on g.id = m.groupId
         where m.userId = :userId and g.endedAt is null
-        order by p.createdAt desc, p.id desc
+        order by m.createdAt desc, m.id desc, p.createdAt desc, p.id desc
     """,
     )
     fun findHomePromises(

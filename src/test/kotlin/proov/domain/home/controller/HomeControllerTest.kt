@@ -47,6 +47,13 @@ class HomeControllerTest(
             home.path("today").asString() shouldBe LocalDate.now(clock.withZone(User.DEFAULT_TIME_ZONE)).toString()
             home.path("onboardingCompleted").asBoolean() shouldBe false
             home.path("promises").size() shouldBe 0
+            home.path("nextOnboardingStep").asString() shouldBe "JOIN_GROUP"
+            home.path("weeklyAverageAchievementRate").asInt() shouldBe 0
+            home.path("calendar").size() shouldBe 7
+            val joined = transactions.execute { membership(group("첫 모임", "ABC12345"), member) }
+            data(getHome(member)).path("nextOnboardingStep").asString() shouldBe "CREATE_PROMISE"
+            transactions.executeWithoutResult { promise(joined, "첫 공약", LocalDate.now(clock)) }
+            data(getHome(member)).path("nextOnboardingStep").asString() shouldBe "VERIFY_PROMISE"
         }
 
         test("여러 모임의 내 공약을 회원 현지 자정으로 구분하고 공약 상세와 같은 실적을 반환한다") {
@@ -75,6 +82,19 @@ class HomeControllerTest(
             val home = data(getHome(member))
             home.path("today").asString() shouldBe "2025-03-09"
             home.path("onboardingCompleted").asBoolean() shouldBe true
+            home.path("nextOnboardingStep").isNull shouldBe true
+            home.path("weeklyAverageAchievementRate").asInt() shouldBe 15
+            home.path("todayVerificationCount").asLong() shouldBe 2L
+            home.path("tabCounts").path("all").asInt() shouldBe 2
+            home.path("tabCounts").path("pending").asInt() shouldBe 1
+            home.path("tabCounts").path("verified").asInt() shouldBe 1
+            val week = home.path("calendar").toList()
+            week.first().path("date").asString() shouldBe today.minusDays(6).toString()
+            week.last().path("date").asString() shouldBe today.toString()
+            week[5].path("verificationCount").asLong() shouldBe 1L
+            week[6].path("verificationCount").asLong() shouldBe 2L
+            week[6].path("verifiedPromiseCount").asInt() shouldBe 1
+            week[6].path("ongoingPromiseCount").asInt() shouldBe 2
             val cards = home.path("promises").toList()
             cards.map { it.path("promiseId").asString() } shouldBe listOf(secondPromise, firstPromise)
             val reading = cards.first()

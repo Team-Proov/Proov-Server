@@ -22,6 +22,7 @@ data class PromiseActivity(
     val verificationCount: Long = 0,
     val currentStreakDays: Int = 0,
     val todayVerificationCount: Long = 0,
+    val verificationCountsThisWeek: Map<Int, Long> = emptyMap(),
 ) {
     fun achievementRate(
         targetVerificationCount: Long,

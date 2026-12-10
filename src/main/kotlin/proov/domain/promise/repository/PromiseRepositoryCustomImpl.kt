@@ -5,7 +5,9 @@ import org.springframework.stereotype.Repository
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.verification.entity.Verification
+import java.sql.ResultSet
 import java.sql.Types
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -81,11 +83,14 @@ class PromiseRepositoryCustomImpl(
                     from runs
                     group by promise_id, sequence
                 ), totals as (
-                    select promise_id, sum(amount) as total, coalesce(sum(amount) filter (where day = :today), 0) as today_amount
+                    select promise_id, sum(amount) as total, coalesce(sum(amount) filter (where day = :today), 0) as today_amount,
+                           array_agg(cast(day - cast(:monday as date) as integer) order by day)
+                               filter (where day between :monday and :today) as week_days,
+                           array_agg(amount order by day) filter (where day between :monday and :today) as week_counts
                     from daily
                     group by promise_id
                 )
-                select t.promise_id, t.total, t.today_amount, coalesce(s.days, 0) as streak_days
+                select t.promise_id, t.total, t.today_amount, t.week_days, t.week_counts, coalesce(s.days, 0) as streak_days
                 from totals t left join streaks s
                   on s.promise_id = t.promise_id and s.last_day >= cast(:today as date) - 1
             """,
@@ -101,14 +106,26 @@ class PromiseRepositoryCustomImpl(
                 zoneId.toPostgresTimeZone(),
             )
             .param("today", today)
+            .param("monday", today.with(DayOfWeek.MONDAY))
             .query { row, _ ->
                 row.getString("promise_id") to PromiseActivity(
                     verificationCount = row.getLong("total"),
                     currentStreakDays = row.getInt("streak_days"),
                     todayVerificationCount = row.getLong("today_amount"),
+                    verificationCountsThisWeek = readWeekCounts(row),
                 )
             }
             .list()
             .toMap()
+    }
+
+    // 두 배열은 같은 날짜순이며 각각 최대 일곱 원소다. 과거 전체 인증 내역은 DB에서 집계한다.
+    private fun readWeekCounts(
+        row: ResultSet,
+    ): Map<Int, Long> {
+        val days = row.getArray("week_days")?.array as? Array<*> ?: return emptyMap()
+        val counts = row.getArray("week_counts").array as Array<*>
+
+        return days.indices.associate { (days[it] as Number).toInt() to (counts[it] as Number).toLong() }
     }
 }
