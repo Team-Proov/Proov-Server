@@ -61,6 +61,58 @@ class VerificationControllerTest(
     private val seoul = ZoneId.of("Asia/Seoul")
 
     init {
+        test("완료 결과는 현재 인증 전후 달성률과 회원 현지 날짜의 오늘 횟수를 반환한다") {
+            val zone = ZoneId.of("America/Los_Angeles")
+            val owner = account("progress-owner", zone)
+            val group = group("ABC12345", owner)
+            val day = clock.instant().atZone(zone).toLocalDate()
+            val promise = promise(group, owner, start = day.minusDays(1), end = day.plusDays(1))
+            val startOfDay = day.atStartOfDay(zone).toInstant()
+            tx.executeWithoutResult {
+                em.persist(Verification.create(promise, text, startOfDay.minusSeconds(1)))
+                em.persist(Verification.create(promise, text, startOfDay))
+            }
+
+            val result = data(call(HttpMethod.POST, url(promise), owner, text))
+            result.path("todayVerificationCount").asInt() shouldBe 2
+            result.path("dailyTargetCount").asInt() shouldBe 1
+            result.path("previousAchievementRate").asInt() shouldBe 67
+            result.path("achievementRate").asInt() shouldBe 100
+            val beyondGoal = data(call(HttpMethod.POST, url(promise), owner, text))
+            beyondGoal.path("todayVerificationCount").asInt() shouldBe 3
+            beyondGoal.path("previousAchievementRate").asInt() shouldBe 100
+            beyondGoal.path("achievementRate").asInt() shouldBe 100
+        }
+
+        test("상세 화면은 같은 모임에서만 열리고 인증에 받은 응원과 작성자를 반환한다") {
+            val owner = account("detail-owner")
+            val friend = account("detail-friend")
+            val stranger = account("detail-stranger")
+            val group = group("ABC12345", owner, friend)
+            val promise = promise(group, owner)
+            val id = data(call(HttpMethod.POST, url(promise), owner, text)).path("verificationId").asString()
+            tx.executeWithoutResult {
+                em.persist(Cheer.createForVerification(friend, em.find(Verification::class.java, id), CheerType.KEEP_GOING))
+            }
+
+            val path = "/api/v1/verifications/$id"
+            call(HttpMethod.GET, path, null).status shouldBe 401
+            call(HttpMethod.GET, path, stranger).status shouldBe 404
+            val detail = data(call(HttpMethod.GET, path, friend))
+            detail.path("mine").asBoolean() shouldBe false
+            detail.path("ownerNickname").asString() shouldBe "detail-owner"
+            val record = detail.path("record")
+            record.path("verificationId").asString() shouldBe id
+            record.path("content").asString() shouldBe text
+            record.path("cheers").single().path("type").asString() shouldBe "KEEP_GOING"
+            data(call(HttpMethod.GET, path, owner)).path("mine").asBoolean() shouldBe true
+
+            tx.executeWithoutResult { em.remove(membership(group, friend)) }
+            call(HttpMethod.GET, path, friend).status shouldBe 404
+            tx.executeWithoutResult { em.remove(em.find(Verification::class.java, id)) }
+            call(HttpMethod.GET, path, owner).status shouldBe 404
+        }
+
         test("공약에서 선택한 인증 입력을 모두 제출하고 내 사진만 연결한다") {
             val owner = account("photo-owner")
             val friend = account("photo-friend")
@@ -94,6 +146,8 @@ class VerificationControllerTest(
             val photoRecord = data(call(HttpMethod.GET, url(camera), friend)).path("records").single()
             photoRecord.hasNonNull("content") shouldBe false
             photoRecord.path("photo").path("photoId").asString() shouldBe photo.toString()
+            val detailPath = "/api/v1/verifications/${photoRecord.path("verificationId").asString()}"
+            data(call(HttpMethod.GET, detailPath, friend)).path("record").path("photo").path("photoId").asString() shouldBe photo.toString()
             URI.create(photoRecord.path("photo").path("url").asString()).query.contains("X-Amz-Expires=300") shouldBe true
             call(HttpMethod.GET, url(camera), stranger).status shouldBe 404
             data(call(HttpMethod.GET, myHistory, stranger)).path("records").isEmpty shouldBe true

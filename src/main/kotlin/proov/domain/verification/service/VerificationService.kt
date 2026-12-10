@@ -3,6 +3,7 @@ package proov.domain.verification.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.promise.repository.PromiseRepository
 import proov.domain.s3.enums.PhotoTargetType
@@ -12,6 +13,7 @@ import proov.domain.verification.dto.response.GroupedVerificationPageResponse
 import proov.domain.verification.dto.response.PromiseVerificationGroupResponse
 import proov.domain.verification.dto.response.VerificationCheerCount
 import proov.domain.verification.dto.response.VerificationCreatedResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.dto.response.VerificationRecordResponse
 import proov.domain.verification.entity.Verification
@@ -55,11 +57,18 @@ class VerificationService(
         }
 
         val verifiedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
-        val verifiedOn = verifiedAt.atZone(owner.timeZone ?: DEFAULT_TIME_ZONE).toLocalDate()
+        val zone = owner.timeZone ?: DEFAULT_TIME_ZONE
+        val verifiedOn = verifiedAt.atZone(zone).toLocalDate()
         if (verifiedOn !in promise.startsOn..promise.endsOn) {
             throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
         }
 
+        // 공약 쓰기 잠금을 보유한 상태에서 등록 직전의 전체 횟수와 회원 현지 날짜의 횟수를 한 번 읽는다.
+        val counts = verificationRepository.countForResult(
+            promiseId,
+            verifiedOn.atStartOfDay(zone).toInstant(),
+            verifiedOn.plusDays(1).atStartOfDay(zone).toInstant(),
+        )
         val verification = Verification.create(promiseId, content, verifiedAt)
         verificationRepository.save(verification)
         // 첨부 소유권이나 업로드 상태가 맞지 않으면 인증과 첫 온보딩 변경도 함께 롤백한다.
@@ -68,7 +77,29 @@ class VerificationService(
         }
         owner.completeOnboarding()
 
-        return VerificationCreatedResponse(verification.id, promiseId, verifiedAt, verifiedOn)
+        val target = promise.targetVerificationCount()
+
+        return VerificationCreatedResponse(
+            verificationId = verification.id,
+            promiseId = promiseId,
+            verifiedAt = verifiedAt,
+            verifiedOn = verifiedOn,
+            todayVerificationCount = counts.today + 1,
+            dailyTargetCount = promise.dailyTargetCount,
+            previousAchievementRate = Promise.achievementRate(counts.total, target),
+            achievementRate = Promise.achievementRate(counts.total + 1, target),
+        )
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun getVerification(
+        viewerId: String,
+        verificationId: String,
+    ): VerificationDetailResponse {
+        val record = verificationRepository.findVisibleRecord(verificationId, viewerId)
+            ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        return VerificationDetailResponse(toResponses(listOf(record)).single(), record.ownerNickname, record.ownerId == viewerId)
     }
 
     // 접근 확인과 페이지 조회가 같은 스냅샷을 사용해 그 사이의 탈퇴나 공약 이동으로 다른 모임의 기록을 보여주지 않는다.

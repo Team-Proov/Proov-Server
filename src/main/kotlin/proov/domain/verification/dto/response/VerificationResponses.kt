@@ -10,6 +10,16 @@ data class VerificationCreatedResponse(
     val promiseId: String,
     val verifiedAt: Instant,
     val verifiedOn: LocalDate,
+    val todayVerificationCount: Long,
+    val dailyTargetCount: Int,
+    val previousAchievementRate: Int,
+    val achievementRate: Int,
+)
+
+data class VerificationDetailResponse(
+    val record: VerificationRecordResponse,
+    val ownerNickname: String,
+    val mine: Boolean,
 )
 
 data class VerificationRecordResponse(
