@@ -18,7 +18,6 @@ import proov.global.common.entity.BaseEntity
         // 표현식 인덱스로 선언해야 Hibernate가 WHERE를 지원하지 않는 UNIQUE 테이블 제약으로 바꾸지 않는다.
         Index(columnList = "(group_id), user_id", unique = true, options = "WHERE deleted_at IS NULL"),
         Index(columnList = "(group_id)", unique = true, options = "WHERE deleted_at IS NULL AND role = 'OWNER'"),
-        Index(columnList = "group_id, user_id", options = "WHERE expelled"),
         Index(columnList = "user_id, created_at DESC, id DESC"),
         Index(columnList = "group_id, created_at DESC, id DESC"),
     ],
@@ -35,9 +34,6 @@ class GroupMember(
     @Column(nullable = false, length = 10, updatable = false, comment = "모임 역할")
     val role: GroupMemberRole,
 ) : BaseEntity() {
-    @Column(nullable = false, options = "DEFAULT false", comment = "모임장이 내보내 같은 모임에 다시 참여할 수 없는지 여부")
-    val expelled: Boolean = false
-
     companion object {
         fun create(
             groupId: String,

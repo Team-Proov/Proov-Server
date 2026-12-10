@@ -117,6 +117,34 @@ class GroupControllerTest(
                 memberRepository.findByGroupIdAndUserId(group.id(), owner)?.id shouldBe ownerId
             }
 
+            test("내보낸 회원이 새 코드로 재가입하면 새 참여 ID를 받고 예전 기록은 복원되지 않는다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner, mapOf("name" to "운동", "capacity" to 2)))
+                val formerMemberId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val oldRecords = createRecords(formerMemberId)
+                removeMember(owner, group.id(), formerMemberId).status shouldBe 200
+
+                val newCode = data(invitation(owner, group.id())).code()
+                assertError(lookup(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
+                assertError(join(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
+                data(lookup(friend, newCode)).id() shouldBe group.id()
+
+                val otherMember = createUser()
+                join(otherMember, newCode).status shouldBe 200
+                assertError(join(friend, newCode), ErrorCode.GROUP_FULL)
+                removeMember(otherMember, group.id(), "me").status shouldBe 200
+
+                val rejoined = data(join(friend, newCode))
+                val newMemberId = rejoined.path("groupMemberId").asString()
+                (newMemberId != formerMemberId) shouldBe true
+                rejoined.path("role").asString() shouldBe GroupMemberRole.MEMBER.name
+                data(join(friend, newCode)).path("groupMemberId").asString() shouldBe newMemberId
+                memberRepository.findByGroupIdAndUserId(group.id(), friend)?.id shouldBe newMemberId
+                memberRepository.findByGroupIdAndId(group.id(), formerMemberId) shouldBe null
+                recordsAreActive(oldRecords) shouldBe false
+            }
+
             test("내보내기 커밋을 기다리던 이전 코드 가입은 잠금이 풀린 뒤에도 모임을 찾지 못한다") {
                 val owner = createUser()
                 val friend = createUser()

@@ -17,34 +17,6 @@ interface GroupMemberRepository : JpaRepository<GroupMember, String> {
         id: String,
     ): GroupMember?
 
-    // 내보낸 참여 행은 soft delete되어 일반 조회에서 제외되므로 기존 초대 코드의 재가입 금지는 SQL로 확인한다.
-    @Query(
-        value = """
-            select exists (
-                select 1 from group_members
-                where group_id = :groupId and user_id = :userId and expelled
-            )
-        """,
-        nativeQuery = true,
-    )
-    fun hasExpelledMember(
-        groupId: String,
-        userId: String,
-    ): Boolean
-
-    // 내보낸 이유와 삭제 시각을 한 번에 남긴다. 활성 참여의 유니크 제약도 이 갱신에서 해제된다.
-    @Modifying
-    @Query(
-        value = """
-            update group_members set expelled = true, deleted_at = statement_timestamp(), updated_at = statement_timestamp()
-            where id = :memberId and deleted_at is null
-        """,
-        nativeQuery = true,
-    )
-    fun expelMember(
-        memberId: String,
-    ): Int
-
     // 공약 수정과 인증은 공약을 먼저 잠글 수 있다. 모임을 잠근 채 그 공약을 기다리지 않고,
     // 모든 대상 행의 잠금을 얻었을 때만 삭제한다. 잠긴 행을 건너뛴 채 일부만 삭제하지 않는다.
     @Query(

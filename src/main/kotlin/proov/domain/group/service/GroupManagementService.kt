@@ -68,8 +68,7 @@ class GroupManagementService(
 
         // 가입도 같은 모임 행을 잠근다. 내보내기와 코드 교체가 커밋되면 이전 코드는 누구에게도 유효하지 않다.
         codeIssuer.replaceInviteCode(group)
-        removeMemberRecords(target)
-        memberRepository.expelMember(target.id)
+        removeMembershipAndRecords(target)
     }
 
     @Transactional(
@@ -93,12 +92,11 @@ class GroupManagementService(
     ) {
         val group = lockGroup(groupId)
         val member = requireLeavingMember(group, userId)
-        removeMemberRecords(member)
-        memberRepository.delete(member)
+        removeMembershipAndRecords(member)
     }
 
     // 기록을 숨긴 트랜잭션에서 연결된 사진도 함께 정리할 수 있도록 참여 ID를 전달한다.
-    private fun removeMemberRecords(
+    private fun removeMembershipAndRecords(
         member: GroupMember,
     ) {
         if (!memberRepository.lockAllMemberPromises(member.id)) {
@@ -108,6 +106,7 @@ class GroupManagementService(
         memberRepository.deleteSentCheers(member.groupId, member.userId)
         memberRepository.deleteMemberRecords(member.id)
         events.publishEvent(GroupMemberRecordsRemoved(member.id))
+        memberRepository.delete(member)
     }
 
     private fun requireLeavingMember(
