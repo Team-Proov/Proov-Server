@@ -35,7 +35,7 @@ interface GroupMemberRepository : JpaRepository<GroupMember, String> {
         memberId: String,
     ): Boolean
 
-    // 참여가 끝난 회원의 공약과 인증을 같은 트랜잭션에서 숨긴다. 공약 버전도 올려 동시 수정을 막는다.
+    // 참여가 끝난 회원의 공약, 인증과 그 대상에 받은 응원을 같은 트랜잭션에서 숨긴다. 공약 버전도 올려 동시 수정을 막는다.
     @Modifying
     @Query(
         value = """
@@ -43,6 +43,9 @@ interface GroupMemberRepository : JpaRepository<GroupMember, String> {
                 update promises set deleted_at = statement_timestamp(), updated_at = statement_timestamp(), version = version + 1
                 where group_member_id = :memberId and deleted_at is null
                 returning id
+            ), removed_received_cheers as (
+                update cheers set deleted_at = statement_timestamp(), updated_at = statement_timestamp()
+                where promise_id in (select id from removed_promises) and deleted_at is null
             )
             update verifications set deleted_at = statement_timestamp(), updated_at = statement_timestamp()
             where promise_id in (select id from removed_promises) and deleted_at is null
@@ -64,7 +67,11 @@ interface GroupMemberRepository : JpaRepository<GroupMember, String> {
                    (select count(*) from cheers c
                     join promises p on p.id = c.promise_id
                     join group_members m on m.id = p.group_member_id
-                    where c.sender_user_id = :userId and m.group_id = :groupId and c.deleted_at is null)
+                    where c.sender_user_id = :userId and m.group_id = :groupId and c.deleted_at is null),
+                   (select count(*) from cheers c
+                    left join verifications v on v.id = c.verification_id and v.promise_id = c.promise_id and v.deleted_at is null
+                    where c.promise_id in (select id from owned) and c.deleted_at is null
+                      and (c.verification_id is null or v.id is not null))
         """,
         nativeQuery = true,
     )
