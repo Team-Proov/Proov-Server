@@ -66,6 +66,7 @@ class User(
         ): User {
             val validatedNickname = UserNickname(nickname)
             require(nicknameKey == null || nicknameKey == validatedNickname.comparisonKey) { "닉네임과 비교 키가 일치해야 합니다." }
+
             return User(socialProvider, socialId, validatedNickname)
         }
     }

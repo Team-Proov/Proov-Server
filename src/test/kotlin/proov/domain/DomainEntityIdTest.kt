@@ -22,7 +22,14 @@ class DomainEntityIdTest(
 ) : IntegrationSpec() {
     init {
         test("여섯 도메인 엔티티가 같은 TSID 매핑을 사용하고 저장한 ID로 프록시를 조회한다") {
-            val types = listOf(User::class.java, Group::class.java, GroupMember::class.java, Promise::class.java, Verification::class.java, Cheer::class.java)
+            val types = listOf(
+                User::class.java,
+                Group::class.java,
+                GroupMember::class.java,
+                Promise::class.java,
+                Verification::class.java,
+                Cheer::class.java,
+            )
             types.forEach { type ->
                 entityManager.metamodel.entity(type).getId(String::class.java).declaringType.javaType shouldBe BaseEntity::class.java
             }
