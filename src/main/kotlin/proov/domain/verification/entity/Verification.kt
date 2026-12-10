@@ -26,10 +26,7 @@ class Verification(
     val promiseId: String,
 
     @field:NotBlank
-    @field:CodePointLength(
-        min = MIN_CONTENT_LENGTH,
-        max = MAX_CONTENT_LENGTH,
-    )
+    @field:CodePointLength(min = MIN_CONTENT_LENGTH, max = MAX_CONTENT_LENGTH)
     @Column(nullable = false, length = MAX_CONTENT_LENGTH, updatable = false, comment = "텍스트 인증 내용")
     val content: String,
 
