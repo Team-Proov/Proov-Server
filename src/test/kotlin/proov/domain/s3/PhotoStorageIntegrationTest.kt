@@ -8,6 +8,8 @@ import org.springframework.mock.web.MockMultipartFile
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import proov.domain.s3.service.S3Service
+import proov.domain.s3.service.PhotoStorageService
+import java.util.UUID
 import proov.domain.user.service.UserService
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
@@ -48,8 +50,10 @@ class PhotoStorageIntegrationTest :
                     )
                     .build().use { s3 ->
                         s3.createBucket { it.bucket(bucket) }
-                        val uploaded = S3Service(users, s3, bucket).upload(userId, file)
-                        val objectBytes = s3.getObjectAsBytes { it.bucket(bucket).key("pending/photos/$userId/${uploaded.photoId}") }
+                        val storageService = mockk<PhotoStorageService>(relaxed = true)
+                        every { storageService.reserve(userId) } returns UUID.randomUUID()
+                        val uploaded = S3Service(users, s3, storageService, bucket).upload(userId, file)
+                        val objectBytes = s3.getObjectAsBytes { it.bucket(bucket).key("photos/$userId/${uploaded.photoId}") }
                         objectBytes.response().contentType() shouldBe "image/png"
                         objectBytes.asByteArray().toList() shouldBe image.toList()
                     }
