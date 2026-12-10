@@ -17,7 +17,7 @@ import java.time.ZoneId
 @SQLDelete(sql = "UPDATE users SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, social_id = NULL, time_zone = NULL, nickname = '탈퇴한 사용자', nickname_key = NULL WHERE id = ?")
 @Entity
 @Table(
-    name = "users",
+    name = User.TABLE_NAME,
     uniqueConstraints = [
         UniqueConstraint(name = User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT, columnNames = ["social_provider", "social_id"]),
         UniqueConstraint(name = User.NICKNAME_UNIQUE_CONSTRAINT, columnNames = ["nickname_key"]),
@@ -59,6 +59,8 @@ class User protected constructor(
         protected set
 
     companion object {
+        const val TABLE_NAME = "users"
+
         const val MIN_NICKNAME_LENGTH = 1
         const val MAX_NICKNAME_LENGTH = 15
         const val MAX_RAW_NICKNAME_LENGTH = 100
