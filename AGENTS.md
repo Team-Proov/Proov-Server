@@ -37,7 +37,7 @@ Proov 모바일 앱의 Kotlin 서버다. 공통 작업 규칙은 이 파일에�
 - 엔티티 생성자와 setter 제한은 필요한 경우만 둔다. 팩터리가 조합·상태 규칙을 보장할 때는 private 생성자를, 변경 메서드를 거쳐야 하는 상태에는 제한된 setter를 쓴다. JPA 생성 ID는 저장 전과 후의 생명주기를 보존하고 임의의 빈 ID를 만들지 않는다.
 - 엔티티 내부 참조 ID에 입력용 TSID 정규식을 중복 적용하지 않는다. 변경 가능한 정책은 생성·수정 로직에서 검증하고 긴 DDL CHECK로 중복 선언하지 않는다. NOT NULL·유니크·인덱스 등 저장 구조의 제약과 외부 API 입력 검증은 별도로 판단한다.
 - 디자인 기능 명세는 현재 구현 범위와 함께 대조한다. 엔티티 저장 값, 서비스 검증, 클라이언트 표시를 구분하고 명시적으로 제외한 기능의 필드를 추측해 추가하지 않는다. 입력 정규화와 저장·수정 시의 정규화는 같은 규칙을 사용한다.
-- API 경로는 `/auth/login/start`, `/auth/sign-up`, `/groups`, `/promises`, `/s3/photos`를 사용한다. 초대 정보는 복수형 invitations, 초대 확인 동작은 check로 표현한다.
+- API 경로는 `/auth/login/start`, `/auth/sign-up`, `/groups`, `/promises`, `/s3/photos`를 사용한다. 공유할 현재 코드 한 개는 `/groups/{groupId}/invitation-code`, 입력한 코드의 가입 전 확인은 `/groups/invitations/check`로 구분한다. 코드 확인만으로 참여를 저장하지 않는다.
 
 ## 저장소와 트랜잭션
 
