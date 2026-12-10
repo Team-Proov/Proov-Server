@@ -5,7 +5,7 @@ import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
-import jakarta.validation.constraints.Pattern
+import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.SQLDelete
 import proov.domain.group.model.GroupInviteCode
 import proov.domain.group.validation.ValidGroupName
@@ -17,15 +17,14 @@ import java.time.Instant
 @Table(
     name = "groups",
     comment = "모임",
+    uniqueConstraints = [
+        UniqueConstraint(name = "uk_groups_invite_code", columnNames = ["invite_code"]),
+    ],
 )
 @SQLDelete(sql = "UPDATE groups SET deleted_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ?")
 class Group(
     name: String,
-
-    // 초대 코드는 생성한 뒤 바꾸지 않는다. 유니크 제약이 조회 인덱스도 만든다.
-    @field:Pattern(regexp = GroupInviteCode.PATTERN)
-    @Column(nullable = false, unique = true, updatable = false, comment = "초대 코드")
-    val inviteCode: String,
+    inviteCode: String,
 
     @Column(nullable = false, comment = "모임 정원")
     val capacity: Int = DEFAULT_CAPACITY,
@@ -34,6 +33,10 @@ class Group(
     @Tsid
     @Column(length = 13, comment = "모임 IDX")
     lateinit var id: String
+        protected set
+
+    @Column(nullable = false, length = GroupInviteCode.LENGTH, comment = "현재 초대 코드")
+    var inviteCode: String = GroupInviteCode.requireValid(inviteCode)
         protected set
 
     @field:ValidGroupName
@@ -79,6 +82,14 @@ class Group(
         }
 
         private val CONSECUTIVE_SPACES = Regex("[\\p{Zs}]+")
+    }
+
+    // 호출자가 모임 행을 잠그고 새 코드를 확보한 뒤 현재 코드를 교체한다.
+    fun replaceInviteCode(
+        newInviteCode: String,
+    ) {
+        require(newInviteCode != inviteCode) { "새 초대 코드는 현재 코드와 달라야 합니다." }
+        inviteCode = GroupInviteCode.requireValid(newInviteCode)
     }
 
     // 종료 요청을 다시 받아도 최초 종료 시각은 바꾸지 않는다.
