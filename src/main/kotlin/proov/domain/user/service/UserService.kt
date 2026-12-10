@@ -4,8 +4,8 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
-import proov.domain.user.model.UserNickname.Companion.createNicknameComparisonKey
-import proov.domain.user.model.UserNickname.Companion.normalizeAndValidateNickname
+import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
+import proov.domain.user.entity.User.Companion.normalizeAndValidateNickname
 import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -21,7 +21,7 @@ class UserService(
         nickname: String,
     ): User {
         // 중복 조회와 같은 보정 및 검증을 거친 값만 회원에 저장한다.
-        val user = User.create(socialProvider, socialId, nickname)
+        val user = User(socialProvider, socialId, nickname)
         if (userRepository.findBySocialProviderAndSocialId(socialProvider, socialId) != null
         ) {
             throw CustomException(ErrorCode.ALREADY_SIGNED_UP)
