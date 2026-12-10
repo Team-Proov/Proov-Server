@@ -25,6 +25,7 @@ data class GroupSummaryResponse(
 
 data class GroupDetailResponse(
     val group: GroupSummaryResponse,
+    val myGroupMemberId: String,
     val members: List<GroupParticipantResponse>,
     val myPromises: List<GroupPromiseResponse>,
     val friendPromises: List<GroupPromiseResponse>,

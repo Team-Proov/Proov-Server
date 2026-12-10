@@ -63,6 +63,7 @@ class GroupReadService(
 
         return GroupDetailResponse(
             group = header.summary.copy(averageProgressPercent = promises.firstOrNull()?.groupAveragePercent ?: 0),
+            myGroupMemberId = header.viewerMemberId,
             members = groupReadRepository.findMembers(groupId),
             myPromises = mine.map { it.promise },
             friendPromises = friends.map { it.promise },

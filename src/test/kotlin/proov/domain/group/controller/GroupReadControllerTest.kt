@@ -146,6 +146,10 @@ class GroupReadControllerTest(
                 friend.id,
             )
             friendDetail.path("group").path("myRole").asString() shouldBe "MEMBER"
+            val myParticipation = friendDetail.path("members").single {
+                it.path("groupMemberId").asString() == friendDetail.path("myGroupMemberId").asString()
+            }
+            myParticipation.path("role").asString() shouldBe "MEMBER"
             friendDetail.path("myPromises").single().path("title").asString() shouldBe "운동"
         }
 
