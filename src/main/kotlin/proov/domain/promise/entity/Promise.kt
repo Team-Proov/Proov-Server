@@ -3,12 +3,15 @@ package proov.domain.promise.entity
 import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import jakarta.persistence.Version
 import org.hibernate.annotations.SQLDelete
 import org.hibernate.jdbc.Expectation
+import proov.domain.promise.enums.VerificationMode
 import proov.domain.promise.validation.ValidPromiseTitle
 import proov.global.common.entity.BaseEntity
 import java.text.Normalizer
@@ -33,6 +36,7 @@ class Promise private constructor(
     dailyTargetCount: Int,
     startsOn: LocalDate,
     endsOn: LocalDate,
+    verificationMode: VerificationMode,
 ) : BaseEntity() {
     @Id
     @Tsid
@@ -48,6 +52,11 @@ class Promise private constructor(
     @field:ValidPromiseTitle
     @Column(nullable = false, length = MAX_TITLE_STORAGE_LENGTH, comment = "공약 제목")
     var title: String = title
+        protected set
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16, options = "DEFAULT 'TEXT'", comment = "공약 인증 방식")
+    var verificationMode: VerificationMode = verificationMode
         protected set
 
     // 주 7일은 매일과 같으므로 별도 주기 타입을 중복 저장하지 않는다.
@@ -97,6 +106,7 @@ class Promise private constructor(
             startsOn: LocalDate,
             endsOn: LocalDate? = null,
             today: LocalDate,
+            verificationMode: VerificationMode = VerificationMode.TEXT,
         ): Promise {
             val period = resolvePeriod(weeklyTargetDays, dailyTargetCount, startsOn, endsOn, today)
 
@@ -107,6 +117,7 @@ class Promise private constructor(
                 dailyTargetCount = dailyTargetCount,
                 startsOn = period.start,
                 endsOn = period.endInclusive,
+                verificationMode = verificationMode,
             )
         }
 
@@ -166,6 +177,7 @@ class Promise private constructor(
         startsOn: LocalDate,
         endsOn: LocalDate?,
         today: LocalDate,
+        verificationMode: VerificationMode = this.verificationMode,
     ) {
         val period = resolvePeriod(
             weeklyTargetDays,
@@ -179,7 +191,7 @@ class Promise private constructor(
         // 앱이 같은 수정을 재전송해도 수정 기회를 다시 소비하지 않는다.
         if (this.groupMemberId == groupMemberId && this.title == normalizedTitle &&
             this.weeklyTargetDays == weeklyTargetDays && this.dailyTargetCount == dailyTargetCount &&
-            this.startsOn == period.start && this.endsOn == period.endInclusive
+            this.startsOn == period.start && this.endsOn == period.endInclusive && this.verificationMode == verificationMode
         ) {
             return
         }
@@ -189,6 +201,7 @@ class Promise private constructor(
 
         this.groupMemberId = groupMemberId
         this.title = normalizedTitle
+        this.verificationMode = verificationMode
         this.weeklyTargetDays = weeklyTargetDays
         this.dailyTargetCount = dailyTargetCount
         this.startsOn = period.start
