@@ -78,6 +78,7 @@ class VerificationService(
         owner.completeOnboarding()
 
         val target = promise.targetVerificationCount()
+        val updatedCount = counts.total + 1
 
         return VerificationCreatedResponse(
             verificationId = verification.id,
@@ -87,11 +88,14 @@ class VerificationService(
             todayVerificationCount = counts.today + 1,
             dailyTargetCount = promise.dailyTargetCount,
             previousAchievementRate = Promise.achievementRate(counts.total, target),
-            achievementRate = Promise.achievementRate(counts.total + 1, target),
+            achievementRate = Promise.achievementRate(updatedCount, target),
         )
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(
+        readOnly = true,
+        isolation = Isolation.REPEATABLE_READ,
+    )
     fun getVerification(
         viewerId: String,
         verificationId: String,
@@ -99,7 +103,11 @@ class VerificationService(
         val record = verificationRepository.findVisibleRecord(verificationId, viewerId)
             ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
 
-        return VerificationDetailResponse(toResponses(listOf(record)).single(), record.ownerNickname, record.ownerId == viewerId)
+        return VerificationDetailResponse(
+            record = toResponses(listOf(record)).single(),
+            ownerNickname = record.ownerNickname,
+            mine = record.ownerId == viewerId,
+        )
     }
 
     // 접근 확인과 페이지 조회가 같은 스냅샷을 사용해 그 사이의 탈퇴나 공약 이동으로 다른 모임의 기록을 보여주지 않는다.

@@ -63,7 +63,9 @@ class VerificationController(private val verificationService: VerificationServic
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable @Pattern(regexp = TsidFormat.PATTERN) verificationId: String,
     ): ResponseEntity<ApiResponse<VerificationDetailResponse>> {
-        return ApiResponse.ok(verificationService.getVerification(jwt.requireUserId(), verificationId))
+        val userId = jwt.requireUserId()
+
+        return ApiResponse.ok(verificationService.getVerification(userId, verificationId))
     }
 
     @Operation(

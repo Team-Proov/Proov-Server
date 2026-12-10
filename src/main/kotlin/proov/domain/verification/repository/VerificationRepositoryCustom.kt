@@ -45,7 +45,10 @@ interface VerificationRepositoryCustom {
     ): List<VerificationRecord>
 }
 
-data class VerificationCounts(val total: Long, val today: Long)
+data class VerificationCounts(
+    val total: Long,
+    val today: Long,
+)
 
 data class VerificationGroup(
     val promiseId: String,
