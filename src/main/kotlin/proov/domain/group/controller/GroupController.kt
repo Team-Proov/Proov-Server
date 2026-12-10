@@ -50,27 +50,27 @@ class GroupController(
     }
 
     @Operation(summary = "참여 중인 모임의 초대 코드 조회 API")
-    @GetMapping("/{groupId}/invitations")
+    @GetMapping("/{groupId}/invitation-code")
     fun getInvitationCode(
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
     ): ResponseEntity<ApiResponse<GroupInvitationResponse>> {
         return ApiResponse.ok(
-            groupService.invitation(
+            groupService.getInvitationCode(
                 jwt.requireUserId(),
                 groupId,
             ),
         )
     }
 
-    @Operation(summary = "초대 코드로 모임 확인 API")
+    @Operation(summary = "초대 코드로 가입 전 모임 정보 조회 API")
     @PostMapping("/invitations/check")
-    fun checkInvitation(
+    fun getInvitationPreview(
         @AuthenticationPrincipal jwt: Jwt,
         @Valid @RequestBody request: InviteCodeRequest,
     ): ResponseEntity<ApiResponse<GroupPreviewResponse>> {
         return ApiResponse.ok(
-            groupService.preview(
+            groupService.getInvitationPreview(
                 jwt.requireUserId(),
                 request.toCommand().inviteCode,
             ),

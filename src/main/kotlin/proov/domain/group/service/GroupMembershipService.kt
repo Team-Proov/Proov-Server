@@ -22,6 +22,7 @@ class GroupMembershipService(
     private val userRepository: UserRepository,
     private val clock: Clock,
 ) {
+    // 미리보기 뒤 가입 버튼을 눌렀을 때만 참여를 저장한다. 그 사이 정원이나 코드가 바뀔 수 있어 다시 확인한다.
     @Transactional
     fun join(
         userId: String,
