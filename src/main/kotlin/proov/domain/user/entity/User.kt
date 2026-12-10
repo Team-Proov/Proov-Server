@@ -1,15 +1,15 @@
 package proov.domain.user.entity
 
-import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
-import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
-import proov.global.common.entity.BaseCreatedEntity
+import proov.domain.user.model.UserNickname
+import proov.global.common.entity.TsidEntity
+import java.time.ZoneId
 
 @Entity
 @Table(
@@ -19,18 +19,11 @@ import proov.global.common.entity.BaseCreatedEntity
         UniqueConstraint(name = User.NICKNAME_UNIQUE_CONSTRAINT, columnNames = ["nickname_key"]),
     ],
 )
-class User protected constructor(
+class User(
     socialProvider: SocialProvider,
     socialId: String,
-    nickname: String,
-    nicknameKey: String,
-) : BaseCreatedEntity() {
-
-    @Id
-    @Tsid
-    @Column(length = 13, columnDefinition = "varchar(13)", comment = "회원 IDX")
-    lateinit var id: String
-        protected set
+    userNickname: UserNickname,
+) : TsidEntity() {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, comment = "소셜 로그인 제공자")
@@ -42,17 +35,21 @@ class User protected constructor(
         protected set
 
     @Column(nullable = false, length = MAX_NICKNAME_LENGTH, comment = "닉네임")
-    var nickname: String = nickname
+    var nickname: String = userNickname.value
         protected set
 
     @Column(nullable = false, length = 512, comment = "닉네임 비교 키")
-    var nicknameKey: String = nicknameKey
+    var nicknameKey: String = userNickname.comparisonKey
+        protected set
+
+    // 로그인 제공자의 값이 아닌 회원별 날짜 계산 기준이다. 미설정 회원의 기본 시간대는 서비스에서 정한다.
+    @Column(comment = "회원의 현지 시간대")
+    var timeZone: ZoneId? = null
         protected set
 
     companion object {
-        const val MIN_NICKNAME_LENGTH = 1
-        const val MAX_NICKNAME_LENGTH = 15
-        const val MAX_RAW_NICKNAME_LENGTH = 100
+        const val MAX_NICKNAME_LENGTH = UserNickname.MAX_LENGTH
+        const val MAX_RAW_NICKNAME_LENGTH = UserNickname.MAX_RAW_LENGTH
         const val SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT = "uk_users_social_account"
         const val NICKNAME_UNIQUE_CONSTRAINT = "uk_users_nickname"
 
@@ -60,9 +57,12 @@ class User protected constructor(
             socialProvider: SocialProvider,
             socialId: String,
             nickname: String,
-            nicknameKey: String,
+            nicknameKey: String? = null,
         ): User {
-            return User(socialProvider, socialId, nickname, nicknameKey)
+            val validatedNickname = UserNickname(nickname)
+            require(nicknameKey == null || nicknameKey == validatedNickname.comparisonKey) { "닉네임과 비교 키가 일치해야 합니다." }
+
+            return User(socialProvider, socialId, validatedNickname)
         }
     }
 }
