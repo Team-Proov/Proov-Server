@@ -19,13 +19,15 @@ import org.springframework.web.bind.annotation.RequestBody
 import proov.domain.auth.dto.request.SignUpRequest
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.facade.AuthFacade
-import proov.domain.user.dto.request.UpdateNicknameRequest
+import proov.domain.user.dto.request.UpdateProfileRequest
+import proov.domain.user.service.UserProfileService
 
 @Tag(name = "User", description = "내 정보와 닉네임")
 @RestController
 class UserController(
     private val userService: UserService,
     private val authFacade: AuthFacade,
+    private val userProfileService: UserProfileService,
 ) {
     @Operation(
         summary = "회원가입 API",
@@ -48,12 +50,12 @@ class UserController(
         return ApiResponse.ok(NicknameAvailabilityResponse.of(userService.isNicknameAvailable(request.value)))
     }
 
-    @Operation(summary = "내 기본 정보 조회 API")
+    @Operation(summary = "내 기본 정보 조회 API", description = "내 닉네임과 프로필 사진의 임시 조회 URL을 반환합니다.")
     @GetMapping("/api/v1/users/me")
     fun me(
         @AuthenticationPrincipal(expression = "subject") userId: String,
     ): ResponseEntity<ApiResponse<UserProfileResponse>> {
-        return ApiResponse.ok(UserProfileResponse.from(userService.getById(userId)))
+        return ApiResponse.ok(userProfileService.getProfile(userId))
     }
 
     @Operation(
@@ -71,16 +73,14 @@ class UserController(
     }
 
     @Operation(
-        summary = "내 닉네임 수정 API",
-        description = "마이페이지에서 로그인한 회원의 닉네임을 수정하고 저장된 이름을 반환합니다. 다른 회원이 사용 중인 닉네임은 선택할 수 없습니다.",
+        summary = "내 프로필 수정 API",
+        description = "닉네임과 사진을 한 번에 저장합니다. photoId로 교체하고 resetPhoto로 기본 이미지로 복귀합니다. 생략한 설정은 유지합니다.",
     )
     @PatchMapping("/api/v1/users/me")
-    fun updateNickname(
+    fun updateProfile(
         @AuthenticationPrincipal(expression = "subject") userId: String,
-        @Valid @RequestBody request: UpdateNicknameRequest,
+        @Valid @RequestBody request: UpdateProfileRequest,
     ): ResponseEntity<ApiResponse<UserProfileResponse>> {
-        val savedNickname = userService.updateNickname(userId, request.nickname)
-
-        return ApiResponse.ok(UserProfileResponse(userId, savedNickname))
+        return ApiResponse.ok(userProfileService.updateProfile(userId, request))
     }
 }
