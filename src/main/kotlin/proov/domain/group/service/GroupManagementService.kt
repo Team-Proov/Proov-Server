@@ -69,7 +69,10 @@ class GroupManagementService(
         memberRepository.expelMember(target.id)
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(
+        readOnly = true,
+        isolation = Isolation.REPEATABLE_READ,
+    )
     fun previewLeave(
         groupId: String,
         userId: String,

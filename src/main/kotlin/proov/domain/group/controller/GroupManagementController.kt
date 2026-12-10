@@ -22,61 +22,85 @@ import proov.global.auth.jwt.components.requireUserId
 import proov.global.common.response.ApiResponse
 import proov.global.common.validation.TsidFormat
 
-@Tag(name = "Group", description = "모임 관리")
+@Tag(
+    name = "Group",
+    description = "모임 관리",
+)
 @RestController
 @RequestMapping("/api/v1/groups/{groupId}")
 class GroupManagementController(private val groupManagementService: GroupManagementService) {
-    @Operation(summary = "모임 정보 수정 API", description = "모임장이 진행 중인 모임의 이름과 정원을 저장합니다.")
+    @Operation(
+        summary = "모임 정보 수정 API",
+        description = "모임장이 진행 중인 모임의 이름과 정원을 저장합니다.",
+    )
     @PutMapping
     fun updateGroup(
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
         @Valid @RequestBody request: UpdateGroupRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        groupManagementService.updateGroup(groupId, jwt.requireUserId(), request.name, request.capacity)
+        val userId = jwt.requireUserId()
+        groupManagementService.updateGroup(groupId, userId, request.name, request.capacity)
 
         return ApiResponse.ok()
     }
 
-    @Operation(summary = "모임 종료 API", description = "모임장이 모임을 종료합니다. 최초 종료 시각과 기록은 유지합니다.")
+    @Operation(
+        summary = "모임 종료 API",
+        description = "모임장이 모임을 종료합니다. 최초 종료 시각과 기록은 유지합니다.",
+    )
     @PostMapping("/end")
     fun endGroup(
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
     ): ResponseEntity<ApiResponse<Unit>> {
-        groupManagementService.endGroup(groupId, jwt.requireUserId())
+        val userId = jwt.requireUserId()
+        groupManagementService.endGroup(groupId, userId)
 
         return ApiResponse.ok()
     }
 
-    @Operation(summary = "모임 참여자 내보내기 API", description = "모임장이 참여자의 기록을 삭제하고 같은 초대 코드로 다시 참여하지 못하게 합니다.")
+    @Operation(
+        summary = "모임 참여자 내보내기 API",
+        description = "모임장이 참여자의 기록을 삭제하고 같은 초대 코드로 다시 참여하지 못하게 합니다.",
+    )
     @DeleteMapping("/members/{memberId}")
     fun expelMember(
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
         @PathVariable @Pattern(regexp = TsidFormat.PATTERN) memberId: String,
     ): ResponseEntity<ApiResponse<Unit>> {
-        groupManagementService.expelMember(groupId, jwt.requireUserId(), memberId)
+        val userId = jwt.requireUserId()
+        groupManagementService.expelMember(groupId, userId, memberId)
 
         return ApiResponse.ok()
     }
 
-    @Operation(summary = "모임 나가기 미리보기 API", description = "나가기를 확인하기 전에 이 모임에서 사라질 내 공약, 인증, 보낸 응원 수를 보여줍니다.")
+    @Operation(
+        summary = "모임 나가기 미리보기 API",
+        description = "나가기를 확인하기 전에 이 모임에서 사라질 내 공약, 인증, 보낸 응원 수를 보여줍니다.",
+    )
     @GetMapping("/members/me/leave-preview")
     fun previewLeave(
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
     ): ResponseEntity<ApiResponse<GroupLeavePreviewResponse>> {
-        return ApiResponse.ok(groupManagementService.previewLeave(groupId, jwt.requireUserId()))
+        val userId = jwt.requireUserId()
+
+        return ApiResponse.ok(groupManagementService.previewLeave(groupId, userId))
     }
 
-    @Operation(summary = "모임 나가기 API", description = "이 모임의 내 공약, 인증, 보낸 응원을 삭제합니다. 재가입해도 이 기록은 복원되지 않습니다.")
+    @Operation(
+        summary = "모임 나가기 API",
+        description = "이 모임의 내 공약, 인증, 보낸 응원을 삭제합니다. 재가입해도 이 기록은 복원되지 않습니다.",
+    )
     @DeleteMapping("/members/me")
     fun leaveGroup(
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
     ): ResponseEntity<ApiResponse<Unit>> {
-        groupManagementService.leaveGroup(groupId, jwt.requireUserId())
+        val userId = jwt.requireUserId()
+        groupManagementService.leaveGroup(groupId, userId)
 
         return ApiResponse.ok()
     }
