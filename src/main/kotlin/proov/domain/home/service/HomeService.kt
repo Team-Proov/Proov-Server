@@ -8,6 +8,7 @@ import proov.domain.home.dto.response.HomeOnboardingStep
 import proov.domain.home.dto.response.HomePromiseResponse
 import proov.domain.home.dto.response.HomePromiseTabCounts
 import proov.domain.home.dto.response.HomeResponse
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseActivity
 import proov.domain.promise.repository.PromiseRepository
 import proov.domain.user.entity.User
@@ -59,7 +60,7 @@ class HomeService(
                 todayVerificationCount = activity.todayVerificationCount,
                 verificationCount = activity.verificationCount,
                 targetVerificationCount = target,
-                achievementRate = activity.achievementRate(target),
+                achievementRate = Promise.achievementRate(activity.verificationCount, target),
                 currentStreakDays = activity.currentStreakDays,
             )
         }
