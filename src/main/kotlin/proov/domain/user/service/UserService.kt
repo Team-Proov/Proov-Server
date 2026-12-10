@@ -68,13 +68,13 @@ class UserService(
         return !userRepository.existsByNicknameKey(createNicknameComparisonKey(normalizeAndValidateNickname(nickname)))
     }
 
+    // 탈퇴 사유 저장과 개인정보 해제를 같은 트랜잭션에서 처리해 일부만 반영되지 않게 한다.
     @Transactional
     fun withdraw(
         user: User,
         reason: WithdrawalReason,
         detail: String?,
     ) {
-        // 사유와 soft delete가 일부만 반영되지 않도록 같은 트랜잭션에서 처리한다.
         withdrawalRepository.save(
             UserWithdrawal.create(user.id, reason, detail),
         )
