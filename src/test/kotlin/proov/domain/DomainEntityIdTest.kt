@@ -10,10 +10,11 @@ import proov.common.IntegrationSpec
 import proov.domain.cheer.entity.Cheer
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
+import proov.domain.group.entity.IssuedGroupInviteCode
 import proov.domain.promise.entity.Promise
 import proov.domain.user.entity.User
 import proov.domain.verification.entity.Verification
-import proov.global.common.entity.BaseEntity
+import proov.global.common.entity.TsidEntity
 
 @ApplyExtension(SpringExtension::class)
 class DomainEntityIdTest(
@@ -31,8 +32,10 @@ class DomainEntityIdTest(
                 Cheer::class.java,
             )
             types.forEach { type ->
-                entityManager.metamodel.entity(type).getId(String::class.java).declaringType.javaType shouldBe BaseEntity::class.java
+                entityManager.metamodel.entity(type).getId(String::class.java).declaringType.javaType shouldBe TsidEntity::class.java
             }
+
+            entityManager.metamodel.entity(IssuedGroupInviteCode::class.java).getId(String::class.java).name shouldBe "code"
 
             val id = transaction.execute {
                 val group = Group.create(name = "아침 모임", inviteCode = "ABCD1234")

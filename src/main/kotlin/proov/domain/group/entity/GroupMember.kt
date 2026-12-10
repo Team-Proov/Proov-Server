@@ -8,7 +8,7 @@ import jakarta.persistence.Index
 import jakarta.persistence.Table
 import org.hibernate.annotations.SQLDelete
 import proov.domain.group.enums.GroupMemberRole
-import proov.global.common.entity.BaseEntity
+import proov.global.common.entity.TsidEntity
 
 @Entity
 @Table(
@@ -33,7 +33,7 @@ class GroupMember(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, updatable = false, comment = "모임 역할")
     val role: GroupMemberRole,
-) : BaseEntity() {
+) : TsidEntity() {
     companion object {
         fun create(
             groupId: String,
