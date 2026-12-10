@@ -7,6 +7,7 @@ import proov.domain.promise.dto.request.SavePromiseRequest
 import proov.domain.promise.dto.response.PromiseDetailResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.entity.Promise
+import proov.domain.promise.enums.VerificationMode
 import proov.domain.promise.repository.PromiseRepository
 import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
@@ -39,6 +40,7 @@ class PromiseService(
                 startsOn = request.startsOn,
                 endsOn = request.endsOn,
                 today = today,
+                verificationMode = request.verificationMethods?.let(VerificationMode::from) ?: VerificationMode.TEXT,
             )
         }
 
@@ -68,6 +70,7 @@ class PromiseService(
                 startsOn = request.startsOn,
                 endsOn = request.endsOn,
                 today = today,
+                verificationMode = request.verificationMethods?.let(VerificationMode::from) ?: promise.verificationMode,
             )
         }
 
@@ -110,6 +113,7 @@ class PromiseService(
             ownerNickname = promiseDetail.ownerNickname,
             mine = promiseDetail.ownerId == userId,
             title = promise.title,
+            verificationMethods = promise.verificationMode.methods,
             startsOn = promise.startsOn,
             endsOn = promise.endsOn,
             weeklyTargetDays = promise.weeklyTargetDays,

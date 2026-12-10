@@ -32,7 +32,10 @@ import proov.global.common.validation.TsidFormat
 class PromiseController(
     private val promiseService: PromiseService,
 ) {
-    @Operation(summary = "공약 생성 API")
+    @Operation(
+        summary = "공약 생성 API",
+        description = "내가 참여 중인 모임에 공약을 만듭니다. verificationMethods에는 TEXT, PHOTO 중 하나 또는 둘 다 지정할 수 있습니다. 생략하면 TEXT입니다.",
+    )
     @PostMapping
     fun createPromise(
         @AuthenticationPrincipal jwt: Jwt,
@@ -46,7 +49,10 @@ class PromiseController(
         )
     }
 
-    @Operation(summary = "공약 상세 조회 API")
+    @Operation(
+        summary = "공약 상세 조회 API",
+        description = "같은 모임 참여자에게 공약의 인증 방식, 일정, 실적과 본인 작성 여부를 반환합니다.",
+    )
     @GetMapping("/{promiseId}")
     fun getPromiseDetail(
         @AuthenticationPrincipal jwt: Jwt,
@@ -60,7 +66,10 @@ class PromiseController(
         )
     }
 
-    @Operation(summary = "공약 수정 API")
+    @Operation(
+        summary = "공약 수정 API",
+        description = "작성자가 최대 세 번 수정할 수 있습니다. 인증 방식을 생략하면 기존 방식을 유지하고 같은 내용의 재요청은 수정 횟수를 차감하지 않습니다.",
+    )
     @PutMapping("/{promiseId}")
     fun updatePromise(
         @AuthenticationPrincipal jwt: Jwt,
@@ -76,7 +85,10 @@ class PromiseController(
         )
     }
 
-    @Operation(summary = "공약 삭제 API")
+    @Operation(
+        summary = "공약 삭제 API",
+        description = "공약 작성자가 삭제하면 모임과 내 기록 조회에서 해당 공약이 사라집니다.",
+    )
     @DeleteMapping("/{promiseId}")
     fun deletePromise(
         @AuthenticationPrincipal jwt: Jwt,
