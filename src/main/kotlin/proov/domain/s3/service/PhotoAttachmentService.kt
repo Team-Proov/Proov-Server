@@ -53,7 +53,8 @@ class PhotoAttachmentService(
         targetId: String,
     ) {
         attach(ownerId, photoId, targetType, targetId)
-        repository.detachOthers(targetType, targetId, photoId, clock.instant())
+        val now = clock.instant()
+        repository.detachOthers(targetType, targetId, photoId, now)
     }
 
     // 대상 행과 함께 잠근 트랜잭션에서 연결을 없앤다. 외부 파일 정리는 커밋 후 별도 처리한다.
@@ -62,7 +63,8 @@ class PhotoAttachmentService(
         targetType: PhotoTargetType,
         targetId: String,
     ) {
-        repository.detachAll(targetType, targetId, clock.instant())
+        val now = clock.instant()
+        repository.detachAll(targetType, targetId, now)
     }
 
     // 탈퇴가 롤백되면 사진 분리도 함께 롤백한다. 아직 전송 중일 수 있는 파일은 기존 정리 기한까지 기다린다.
@@ -71,7 +73,8 @@ class PhotoAttachmentService(
     fun detachOnWithdrawal(
         event: UserWithdrawn,
     ) {
-        repository.detachOwned(event.userId, clock.instant())
+        val now = clock.instant()
+        repository.detachOwned(event.userId, now)
     }
 
     // 대상 접근 권한은 호출한 도메인이 검사한다. UUID만으로 파일을 열 수 있는 공개 API는 제공하지 않는다.
@@ -92,9 +95,13 @@ class PhotoAttachmentService(
                     request.getObjectRequest { it.bucket(bucket).key(photoObjectKey(photo.ownerId, photo.id)) }
                 }
             } catch (exception: SdkException) {
-                throw CustomException(ErrorCode.SERVICE_UNAVAILABLE, cause = exception)
+                throw CustomException(
+                    ErrorCode.SERVICE_UNAVAILABLE,
+                    cause = exception,
+                )
             }
-            AttachedPhotoResponse(photo.id, signed.url().toExternalForm())
+            val url = signed.url().toExternalForm()
+            AttachedPhotoResponse(photo.id, url)
         }
     }
 

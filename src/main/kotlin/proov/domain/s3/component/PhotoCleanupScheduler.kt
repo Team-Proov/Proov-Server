@@ -18,7 +18,10 @@ class PhotoCleanupScheduler(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    @Scheduled(fixedDelayString = "\${proov.s3.cleanup-delay:5m}", initialDelayString = "\${proov.s3.cleanup-delay:5m}")
+    @Scheduled(
+        fixedDelayString = "\${proov.s3.cleanup-delay:5m}",
+        initialDelayString = "\${proov.s3.cleanup-delay:5m}",
+    )
     fun deleteExpiredPhotos() {
         if (bucket.isBlank()) {
             return

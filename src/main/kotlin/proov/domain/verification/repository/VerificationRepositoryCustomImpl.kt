@@ -61,7 +61,10 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
             }
             append(" order by max(v.verifiedAt) desc, p.id desc")
         }
-        val query = entityManager.createQuery(statement, VerificationGroup::class.java)
+        val query = entityManager.createQuery(
+            statement,
+            VerificationGroup::class.java,
+        )
             .setParameter("userId", userId)
             .setMaxResults(limit)
         if (cursor != null) {
