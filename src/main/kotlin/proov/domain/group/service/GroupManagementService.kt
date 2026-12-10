@@ -1,5 +1,6 @@
 package proov.domain.group.service
 
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -7,6 +8,7 @@ import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
+import proov.domain.group.event.GroupMemberRecordsRemoved
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
 import proov.global.exception.CustomException
@@ -19,6 +21,7 @@ class GroupManagementService(
     private val groupRepository: GroupRepository,
     private val memberRepository: GroupMemberRepository,
     private val clock: Clock,
+    private val events: ApplicationEventPublisher,
 ) {
     @Transactional
     fun updateGroup(
@@ -62,8 +65,7 @@ class GroupManagementService(
             throw CustomException(ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
         }
 
-        memberRepository.deleteSentCheers(groupId, target.userId)
-        memberRepository.deleteMemberRecords(target.id)
+        removeMemberRecords(target)
         memberRepository.expelMember(target.id)
     }
 
@@ -85,9 +87,17 @@ class GroupManagementService(
     ) {
         val group = lockGroup(groupId)
         val member = requireLeavingMember(group, userId)
-        memberRepository.deleteSentCheers(groupId, userId)
-        memberRepository.deleteMemberRecords(member.id)
+        removeMemberRecords(member)
         memberRepository.delete(member)
+    }
+
+    // 기록을 숨긴 트랜잭션에서 연결된 사진도 함께 정리할 수 있도록 참여 ID를 전달한다.
+    private fun removeMemberRecords(
+        member: GroupMember,
+    ) {
+        memberRepository.deleteSentCheers(member.groupId, member.userId)
+        memberRepository.deleteMemberRecords(member.id)
+        events.publishEvent(GroupMemberRecordsRemoved(member.id))
     }
 
     private fun requireLeavingMember(
