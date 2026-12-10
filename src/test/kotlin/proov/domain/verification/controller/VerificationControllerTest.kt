@@ -113,6 +113,46 @@ class VerificationControllerTest(
             call(HttpMethod.GET, path, owner).status shouldBe 404
         }
 
+        test("인증 상세는 공약 응원이나 다른 회원의 응원을 섞지 않고 내가 그 인증에 마지막으로 보낸 응원을 반환한다") {
+            val owner = account("cheer-owner")
+            val friend = account("cheer-friend")
+            val other = account("cheer-other")
+            val groupId = group("ABC12345", owner, friend, other)
+            val promiseId = promise(groupId, owner)
+            val recordId = data(call(HttpMethod.POST, url(promiseId), owner, text)).path("verificationId").asString()
+            val secondRecordId = data(call(HttpMethod.POST, url(promiseId), owner, text)).path("verificationId").asString()
+            val path = "/api/v1/verifications/$recordId"
+            tx.executeWithoutResult {
+                val record = em.find(Verification::class.java, recordId)
+                val secondRecord = em.find(Verification::class.java, secondRecordId)
+                em.persist(Cheer.createForPromise(friend, promiseId, CheerType.GREAT_JOB))
+                em.persist(Cheer.createForVerification(friend, secondRecord, CheerType.CONGRATULATIONS))
+                em.persist(Cheer.createForVerification(other, record, CheerType.CHEER_UP))
+            }
+
+            data(call(HttpMethod.GET, path, friend)).path("myLastCheer").isNull shouldBe true
+            data(call(HttpMethod.GET, path, other)).path("myLastCheer").path("type").asString() shouldBe "CHEER_UP"
+
+            val latestId = tx.execute {
+                val record = em.find(Verification::class.java, recordId)
+                val first = Cheer.createForVerification(friend, record, CheerType.KEEP_GOING)
+                em.persist(first)
+                em.flush()
+                em.createNativeQuery("update cheers set created_at = :time where id = :id")
+                    .setParameter("time", Instant.EPOCH)
+                    .setParameter("id", first.id)
+                    .executeUpdate()
+                val latest = Cheer.createForVerification(friend, record, CheerType.GREAT_JOB)
+                em.persist(latest)
+                latest.id
+            }
+            val expectedTime = tx.execute { em.find(Cheer::class.java, latestId).createdAt }
+            val myCheer = data(call(HttpMethod.GET, path, friend)).path("myLastCheer")
+            myCheer.path("type").asString() shouldBe "GREAT_JOB"
+            Instant.parse(myCheer.path("sentAt").asString()) shouldBe expectedTime
+            data(call(HttpMethod.GET, path, owner)).path("myLastCheer").isNull shouldBe true
+        }
+
         test("공약에서 선택한 인증 입력을 모두 제출하고 내 사진만 연결한다") {
             val owner = account("photo-owner")
             val friend = account("photo-friend")

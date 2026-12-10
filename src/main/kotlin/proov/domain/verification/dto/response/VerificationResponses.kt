@@ -20,6 +20,12 @@ data class VerificationDetailResponse(
     val record: VerificationRecordResponse,
     val ownerNickname: String,
     val mine: Boolean,
+    val myLastCheer: SentVerificationCheer?,
+)
+
+data class SentVerificationCheer(
+    val type: CheerType,
+    val sentAt: Instant,
 )
 
 data class VerificationRecordResponse(

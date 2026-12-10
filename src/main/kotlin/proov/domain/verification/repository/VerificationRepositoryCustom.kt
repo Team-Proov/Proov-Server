@@ -1,6 +1,7 @@
 package proov.domain.verification.repository
 
 import proov.domain.cheer.enums.CheerType
+import proov.domain.verification.dto.response.SentVerificationCheer
 import proov.domain.verification.model.VerificationCursor
 import java.time.Instant
 import java.time.ZoneId
@@ -16,6 +17,11 @@ interface VerificationRepositoryCustom {
         verificationId: String,
         viewerId: String,
     ): VerificationRecord?
+
+    fun findLastCheerByViewer(
+        verificationId: String,
+        viewerId: String,
+    ): SentVerificationCheer?
 
     fun findUserGroups(
         userId: String,

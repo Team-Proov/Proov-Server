@@ -18,7 +18,7 @@ import proov.global.common.entity.BaseEntity
     indexes = [
         Index(columnList = "sender_user_id, promise_id"),
         Index(columnList = "promise_id, type, created_at DESC, id DESC"),
-        Index(columnList = "verification_id, created_at DESC, id DESC", options = "WHERE verification_id IS NOT NULL"),
+        Index(columnList = "verification_id, sender_user_id, created_at DESC, id DESC", options = "WHERE verification_id IS NOT NULL AND deleted_at IS NULL"),
     ],
 )
 @SQLDelete(sql = "UPDATE cheers SET deleted_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ?")

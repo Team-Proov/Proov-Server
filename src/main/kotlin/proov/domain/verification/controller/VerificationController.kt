@@ -56,7 +56,7 @@ class VerificationController(private val verificationService: VerificationServic
 
     @Operation(
         summary = "인증 상세 조회 API",
-        description = "같은 모임의 인증 한 건을 조회합니다. 작성자 닉네임, 내 인증 여부, 인증 내용과 사진, 받은 응원 횟수를 반환합니다.",
+        description = "같은 모임의 인증 한 건을 조회합니다. 작성자와 인증 내용, 사진, 받은 응원 횟수와 내가 이 인증에 마지막으로 보낸 응원의 종류 및 시각을 반환합니다.",
     )
     @GetMapping("/verifications/{verificationId}")
     fun getVerification(

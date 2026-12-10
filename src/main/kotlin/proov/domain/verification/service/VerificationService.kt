@@ -107,6 +107,7 @@ class VerificationService(
             record = toResponses(listOf(record)).single(),
             ownerNickname = record.ownerNickname,
             mine = record.ownerId == viewerId,
+            myLastCheer = verificationRepository.findLastCheerByViewer(verificationId, viewerId),
         )
     }
 

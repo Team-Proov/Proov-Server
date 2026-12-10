@@ -2,6 +2,7 @@ package proov.domain.verification.repository
 
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Repository
+import proov.domain.verification.dto.response.SentVerificationCheer
 import proov.domain.verification.model.VerificationCursor
 import java.time.Instant
 
@@ -37,6 +38,24 @@ class VerificationRepositoryCustomImpl(private val entityManager: EntityManager)
             VerificationRecord::class.java,
         ).setParameter("id", verificationId)
             .setParameter("viewerId", viewerId)
+            .resultList.singleOrNull()
+    }
+
+    override fun findLastCheerByViewer(
+        verificationId: String,
+        viewerId: String,
+    ): SentVerificationCheer? {
+        // 같은 공약의 다른 인증이나 공약 자체에 보낸 응원이 버튼 상태에 섞이지 않도록 인증 ID를 사용한다.
+        return entityManager.createQuery(
+            """
+            select c.type, c.createdAt from Cheer c
+            where c.verificationId = :verificationId and c.senderUserId = :viewerId
+            order by c.createdAt desc, c.id desc
+            """.trimIndent(),
+            SentVerificationCheer::class.java,
+        ).setParameter("verificationId", verificationId)
+            .setParameter("viewerId", viewerId)
+            .setMaxResults(1)
             .resultList.singleOrNull()
     }
 
