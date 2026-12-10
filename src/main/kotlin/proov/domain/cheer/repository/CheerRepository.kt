@@ -54,16 +54,19 @@ interface CheerRepository : JpaRepository<Cheer, String> {
 
     @Query(
         """
-            select count(p) > 0 from Promise p
+            select owner.userId from Promise p
             join GroupMember owner on owner.id = p.groupMemberId
+            join User recipient on recipient.id = owner.userId
             join Group g on g.id = owner.groupId
-            where p.id = :promiseId and owner.userId = :userId
+            join GroupMember viewer on viewer.groupId = g.id and viewer.userId = :viewerId
+            join User activeViewer on activeViewer.id = viewer.userId
+            where p.id = :promiseId
         """,
     )
-    fun isOwnedPromise(
-        userId: String,
+    fun findVisiblePromiseOwnerId(
+        viewerId: String,
         promiseId: String,
-    ): Boolean
+    ): String?
 
     // 접근 가능한 공약을 기준으로 조회해 응원 이력이 없어도 한 행을 반환한다.
     // 인덱스 순서로 내가 공약에 직접 보낸 마지막 한 건만 읽고, 인증에 보낸 응원은 제외한다.

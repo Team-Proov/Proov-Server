@@ -139,6 +139,56 @@ class CheerControllerTest(
             received(target.friendId).isEmpty() shouldBe true
         }
 
+        test("모임원은 공약과 인증의 받은 응원만 합산해 최근 순서로 보고 개인 응원함은 소유자만 본다") {
+            val target = createTarget()
+            val path = "/api/v1/promises/${target.promiseId}/cheers"
+            val otherPromise = createPromise(target.ownerMembershipId)
+            val outsider = account("외부친구")
+            call(HttpMethod.GET, path, null).status shouldBe 401
+            call(HttpMethod.GET, path, outsider).status shouldBe 404
+            call(HttpMethod.GET, "/api/v1/promises/x/cheers", target.friendId).status shouldBe 400
+
+            val empty = call(HttpMethod.GET, path, target.friendId)
+            empty.status shouldBe 200
+            mapper.readTree(empty.contentAsByteArray).path("data").isEmpty shouldBe true
+
+            val first = Instant.parse("2026-01-02T00:00:00Z")
+            val last = first.plusSeconds(20)
+            setCreatedAt(createCheer(target, target.promiseId, CheerType.CHEER_UP), first)
+            setCreatedAt(createCheer(target, target.promiseId, CheerType.GREAT_JOB), first.plusSeconds(10))
+            setCreatedAt(createCheer(target, target.promiseId, CheerType.CHEER_UP, target.verificationId), last)
+            createCheer(target, otherPromise, CheerType.GREAT_JOB)
+
+            val friendResponse = call(HttpMethod.GET, path, target.friendId)
+            friendResponse.status shouldBe 200
+            val items = mapper.readTree(friendResponse.contentAsByteArray).path("data").toList()
+            items.map { it.path("type").asString() } shouldBe listOf("CHEER_UP", "GREAT_JOB")
+            items.map { it.path("count").asLong() } shouldBe listOf(2L, 1L)
+            items.first().path("lastReceivedAt").asString() shouldBe last.toString()
+            val ownerResponse = call(HttpMethod.GET, path, target.ownerId)
+            ownerResponse.status shouldBe 200
+            mapper.readTree(ownerResponse.contentAsByteArray).path("data").toList() shouldBe items
+            call(HttpMethod.GET, "$receivedPath?promiseId=${target.promiseId}", target.friendId).status shouldBe 404
+        }
+
+        test("종료한 모임은 받은 응원을 조회할 수 있고 탈퇴한 멤버와 삭제한 공약은 조회할 수 없다") {
+            val target = createTarget()
+            val path = "/api/v1/promises/${target.promiseId}/cheers"
+            createCheer(target, target.promiseId, CheerType.CHEER_UP)
+            transactions.executeWithoutResult {
+                entities.find(Group::class.java, target.groupId).markAsEnded(Instant.now())
+            }
+            call(HttpMethod.GET, path, target.friendId).status shouldBe 200
+            transactions.executeWithoutResult {
+                entities.remove(entities.find(GroupMember::class.java, target.friendMembershipId))
+            }
+            call(HttpMethod.GET, path, target.friendId).status shouldBe 404
+            transactions.executeWithoutResult {
+                entities.remove(entities.find(Promise::class.java, target.promiseId))
+            }
+            call(HttpMethod.GET, path, target.ownerId).status shouldBe 404
+        }
+
         test("삭제한 인증, 응원, 공약과 탈퇴한 발신자는 받은 응원에 포함되지 않는다") {
             val target = createTarget()
             val plain = createCheer(target, target.promiseId, CheerType.CHEER_UP)

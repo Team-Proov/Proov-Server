@@ -66,6 +66,20 @@ class CheerController(
     }
 
     @Operation(
+        summary = "공약별 받은 응원 조회 API",
+        description = "같은 모임의 공약과 그 인증에 받은 응원을 종류별로 합산하고 마지막 수신 시각이 최근인 순서로 반환합니다.",
+    )
+    @GetMapping("/api/v1/promises/{promiseId}/cheers")
+    fun getPromiseReceivedCheers(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) promiseId: String,
+    ): ResponseEntity<ApiResponse<List<ReceivedCheerResponse>>> {
+        val userId = jwt.requireUserId()
+
+        return ApiResponse.ok(cheerService.getPromiseReceivedCheers(userId, promiseId))
+    }
+
+    @Operation(
         summary = "받은 응원 조회 API",
         description = "한 번 이상 받은 응원 종류를 최근 수신 순으로 조회합니다. 공약 ID를 지정하면 내 공약 한 개의 응원을 조회합니다.",
     )

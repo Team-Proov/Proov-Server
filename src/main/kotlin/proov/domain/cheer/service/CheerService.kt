@@ -58,12 +58,34 @@ class CheerService(
         userId: String,
         promiseId: String?,
     ): List<ReceivedCheerResponse> {
-        if (promiseId != null && !cheerRepository.isOwnedPromise(userId, promiseId)) {
+        if (promiseId != null && cheerRepository.findVisiblePromiseOwnerId(userId, promiseId) != userId) {
             throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         }
 
+        return summarizeReceivedCheers(userId, promiseId)
+    }
+
+    @Transactional(
+        readOnly = true,
+        isolation = Isolation.REPEATABLE_READ,
+    )
+    fun getPromiseReceivedCheers(
+        viewerId: String,
+        promiseId: String,
+    ): List<ReceivedCheerResponse> {
+        // 같은 스냅샷에서 모임 참여 여부를 확인하고 해당 공약에 받은 응원만 집계한다.
+        val ownerId = cheerRepository.findVisiblePromiseOwnerId(viewerId, promiseId)
+            ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
+
+        return summarizeReceivedCheers(ownerId, promiseId)
+    }
+
+    private fun summarizeReceivedCheers(
+        ownerId: String,
+        promiseId: String?,
+    ): List<ReceivedCheerResponse> {
         // 받은 종류만 표시한다. 마지막 수신 시각이 같으면 앱의 종류 표시 순서를 따른다.
-        return cheerRepository.countReceivedByType(userId, promiseId)
+        return cheerRepository.countReceivedByType(ownerId, promiseId)
             .sortedWith(compareByDescending<ReceivedCheerCount> { it.lastReceivedAt }.thenBy { it.type })
             .map {
                 ReceivedCheerResponse(it.type, it.receivedCount, it.lastReceivedAt)
