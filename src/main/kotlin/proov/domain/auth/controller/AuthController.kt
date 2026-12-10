@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.dto.request.RefreshTokenRequest
-import proov.domain.auth.dto.request.SignUpRequest
 import proov.domain.auth.dto.response.LoginResponse
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.facade.AuthFacade
@@ -37,17 +36,6 @@ class AuthController(
         @Valid @RequestBody request: LoginRequest,
     ): ResponseEntity<ApiResponse<LoginResponse>> {
         return ApiResponse.ok(authFacade.login(request.toCommand()))
-    }
-
-    @Operation(
-        summary = "회원가입 API",
-        description = "소셜 ID 토큰을 서버에서 검증한 뒤 닉네임을 저장하고 로그인 토큰을 발급합니다.",
-    )
-    @PostMapping(value = ["/sign-up", "/signup"])
-    fun signUp(
-        @Valid @RequestBody request: SignUpRequest,
-    ): ResponseEntity<ApiResponse<TokenResponse>> {
-        return ApiResponse.created(authFacade.signUp(request.toCommand()))
     }
 
     @Operation(
