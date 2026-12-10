@@ -9,7 +9,7 @@ import jakarta.persistence.Table
 import org.hibernate.annotations.SQLDelete
 import proov.domain.cheer.enums.CheerType
 import proov.domain.verification.entity.Verification
-import proov.global.common.entity.BaseEntity
+import proov.global.common.entity.TsidEntity
 
 @Entity
 @Table(
@@ -35,7 +35,7 @@ class Cheer private constructor(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20, updatable = false, comment = "응원 종류")
     val type: CheerType,
-) : BaseEntity() {
+) : TsidEntity() {
     companion object {
         fun createForPromise(
             senderUserId: String,
