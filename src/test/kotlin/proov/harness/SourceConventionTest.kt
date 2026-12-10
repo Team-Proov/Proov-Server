@@ -173,6 +173,9 @@ class SourceConventionTest :
 
                     @field:Size(min = 1, max = 128)
                     val token: String,
+
+                    @field:CodePointLength(min = 15, max = 300)
+                    val content: String,
                 )
             """.trimIndent()
 
@@ -438,7 +441,7 @@ private fun sourceViolations(
         ) {
             return@forEach
         }
-        val isCompactField = parent is KtAnnotationEntry && parent.shortName?.asString() in setOf("Size", "Column")
+        val isCompactField = parent is KtAnnotationEntry && parent.shortName?.asString() in setOf("Size", "CodePointLength", "Column")
         val isTableConstraint = parent is KtCallExpression &&
             parent.calleeExpression?.text in setOf("Index", "UniqueConstraint") &&
             PsiTreeUtil.getParentOfType(parent, KtAnnotationEntry::class.java)?.shortName?.asString() == "Table"
