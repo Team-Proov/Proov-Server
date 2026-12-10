@@ -50,7 +50,7 @@ class UserController(
     fun nicknameAvailability(
         @Valid request: NicknameAvailabilityRequest,
     ): ResponseEntity<ApiResponse<NicknameAvailabilityResponse>> {
-        return ApiResponse.ok(NicknameAvailabilityResponse.of(userService.isNicknameAvailable(request.value)))
+        return ApiResponse.ok(NicknameAvailabilityResponse.from(userService.isNicknameAvailable(request.value)))
     }
 
     @Operation(
@@ -75,7 +75,7 @@ class UserController(
     ): ResponseEntity<ApiResponse<NicknameAvailabilityResponse>> {
         val available = userService.isNicknameAvailableForEdit(userId, request.value)
 
-        return ApiResponse.ok(NicknameAvailabilityResponse.of(available))
+        return ApiResponse.ok(NicknameAvailabilityResponse.from(available))
     }
 
     @Operation(
