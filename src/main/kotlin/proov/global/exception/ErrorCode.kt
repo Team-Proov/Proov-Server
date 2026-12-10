@@ -25,7 +25,6 @@ enum class ErrorCode(
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
     GROUP_ACCESS_DENIED(HttpStatus.FORBIDDEN, "모임 참여 권한이 필요합니다."),
     GROUP_OWNER_REQUIRED(HttpStatus.FORBIDDEN, "모임장만 할 수 있는 작업입니다."),
-    GROUP_REJOIN_DENIED(HttpStatus.FORBIDDEN, "내보내진 모임의 초대 코드로 다시 가입할 수 없습니다."),
 
     // 404 Not Found
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),

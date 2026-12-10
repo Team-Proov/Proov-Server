@@ -18,6 +18,6 @@ data class CreateGroupRequest(
     val coverPhotoId: UUID? = null,
 ) {
     fun toCommand(): CreateGroupCommand {
-        return CreateGroupCommand.of(name, capacity, coverPhotoId)
+        return CreateGroupCommand(name, capacity, coverPhotoId)
     }
 }

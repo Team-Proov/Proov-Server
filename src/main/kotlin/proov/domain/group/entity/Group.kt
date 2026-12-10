@@ -7,7 +7,7 @@ import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.SQLDelete
 import proov.domain.group.model.GroupInviteCode
 import proov.domain.group.validation.ValidGroupName
-import proov.global.common.entity.BaseEntity
+import proov.global.common.entity.TsidEntity
 import java.text.Normalizer
 import java.time.Instant
 
@@ -24,7 +24,7 @@ class Group(
     name: String,
     inviteCode: String,
     capacity: Int = DEFAULT_CAPACITY,
-) : BaseEntity() {
+) : TsidEntity() {
     @Column(nullable = false, length = GroupInviteCode.LENGTH, comment = "현재 초대 코드")
     var inviteCode: String = GroupInviteCode.requireValid(inviteCode)
         protected set

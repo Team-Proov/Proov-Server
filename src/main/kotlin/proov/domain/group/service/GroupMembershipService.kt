@@ -41,11 +41,6 @@ class GroupMembershipService(
             return GroupJoinedResponse.from(existingMember)
         }
 
-        // 모임 잠금을 잡은 뒤 검사해 내보내기와 동시에 같은 코드로 재가입할 수 없게 한다.
-        if (memberRepository.hasExpelledMember(group.id, userId)) {
-            throw CustomException(ErrorCode.GROUP_REJOIN_DENIED)
-        }
-
         if (memberRepository.countByGroupId(group.id) >= group.capacity) {
             throw CustomException(ErrorCode.GROUP_FULL)
         }

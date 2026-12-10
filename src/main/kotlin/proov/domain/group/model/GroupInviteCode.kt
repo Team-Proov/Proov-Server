@@ -10,6 +10,7 @@ object GroupInviteCode {
         code: String,
     ): String {
         require(format.matches(code)) { "초대 코드는 영문 대문자와 숫자로 구성된 8자리여야 합니다." }
+
         return code
     }
 }

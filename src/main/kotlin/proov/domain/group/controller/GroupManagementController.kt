@@ -62,7 +62,7 @@ class GroupManagementController(private val groupManagementService: GroupManagem
 
     @Operation(
         summary = "모임 참여자 내보내기 API",
-        description = "모임장이 참여자를 내보내면 그 참여의 기록을 삭제하고 모임 초대 코드를 교체합니다. 이전 코드로는 누구도 모임을 확인하거나 가입할 수 없습니다.",
+        description = "모임장이 참여자를 내보내면 이전 코드는 모두에게 만료됩니다. 내보낸 회원도 새 코드로 다시 가입할 수 있고 이전 참여 기록은 복원되지 않습니다.",
     )
     @DeleteMapping("/members/{memberId}")
     fun expelMember(
