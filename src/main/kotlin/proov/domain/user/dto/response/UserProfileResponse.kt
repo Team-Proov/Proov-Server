@@ -2,7 +2,7 @@ package proov.domain.user.dto.response
 
 import proov.domain.user.entity.User
 
-class UserProfileResponse private constructor(
+class UserProfileResponse(
     val id: String,
     val nickname: String,
 ) {
