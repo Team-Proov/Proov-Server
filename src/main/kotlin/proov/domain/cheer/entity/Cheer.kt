@@ -1,15 +1,17 @@
 package proov.domain.cheer.entity
 
+import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import org.hibernate.annotations.SQLDelete
 import proov.domain.cheer.enums.CheerType
 import proov.domain.verification.entity.Verification
-import proov.global.common.entity.TsidEntity
+import proov.global.common.entity.BaseEntity
 
 @Entity
 @Table(
@@ -36,7 +38,14 @@ class Cheer private constructor(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20, updatable = false, comment = "응원 종류")
     val type: CheerType,
-) : TsidEntity() {
+) : BaseEntity() {
+    // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
+    @Id
+    @Tsid
+    @Column(length = 13, comment = "응원 IDX")
+    lateinit var id: String
+        protected set
+
     companion object {
         fun createForPromise(
             senderUserId: String,
