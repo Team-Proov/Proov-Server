@@ -16,6 +16,7 @@ import proov.common.IntegrationSpec
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.request.SavePromiseRequest
+import proov.domain.promise.enums.VerificationMethod
 import proov.domain.promise.entity.Promise
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
@@ -42,6 +43,30 @@ class PromiseControllerTest(
     private val base = "/api/v1/promises"
 
     init {
+        test("인증 방식을 하나 이상 선택하고 수정에서 생략하면 기존 방식을 유지한다") {
+            val owner = account("proof-method")
+            val group = group("ABC12345", owner)
+            val original = values(group)
+            val empty = original.copy(verificationMethods = emptySet())
+            call(HttpMethod.POST, base, owner.id, empty).status shouldBe 400
+
+            val id = data(call(HttpMethod.POST, base, owner.id, original)).path("promiseId").asString()
+            val path = "$base/$id"
+            data(call(HttpMethod.GET, path, owner.id)).path("verificationMethods").values()
+                .map { it.asString() } shouldBe listOf("TEXT")
+
+            val photo = original.copy(verificationMethods = setOf(VerificationMethod.PHOTO))
+            data(call(HttpMethod.PUT, path, owner.id, photo)).path("revisionCount").asInt() shouldBe 1
+            data(call(HttpMethod.PUT, path, owner.id, original)).path("revisionCount").asInt() shouldBe 1
+            data(call(HttpMethod.GET, path, owner.id)).path("verificationMethods").values()
+                .map { it.asString() } shouldBe listOf("PHOTO")
+
+            val both = original.copy(verificationMethods = VerificationMethod.entries.toSet())
+            data(call(HttpMethod.PUT, path, owner.id, both)).path("revisionCount").asInt() shouldBe 2
+            data(call(HttpMethod.GET, path, owner.id)).path("verificationMethods").values()
+                .map { it.asString() }.toSet() shouldBe setOf("TEXT", "PHOTO")
+        }
+
         test("참여자가 공약을 만들면 첫 주 보정과 기본 4주 기간을 상세 조회에서 확인할 수 있다") {
             val owner = account("one")
             val friend = account("two")
