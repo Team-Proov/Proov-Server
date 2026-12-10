@@ -22,6 +22,7 @@ import proov.domain.verification.entity.Verification
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -54,6 +55,30 @@ class HomeControllerTest(
             data(getHome(member)).path("nextOnboardingStep").asString() shouldBe "CREATE_PROMISE"
             transactions.executeWithoutResult { promise(joined, "첫 공약", LocalDate.now(clock)) }
             data(getHome(member)).path("nextOnboardingStep").asString() shouldBe "VERIFY_PROMISE"
+        }
+
+        test("이번 주와 겹치지 않는 공약은 조회 대상에서 제외하고 생성한 공약이 있는 회원의 온보딩 단계를 유지한다") {
+            val member = account("week")
+            val today = LocalDate.now(clock.withZone(User.DEFAULT_TIME_ZONE))
+            val monday = today.with(DayOfWeek.MONDAY)
+            val sunday = monday.plusDays(6)
+            val membership = transactions.execute { membership(group("아침 모임", "ILOU1234"), member) }
+            transactions.executeWithoutResult {
+                promise(membership, "지난 주", monday.minusDays(3))
+                promise(membership, "다음 주", sunday.plusDays(3))
+            }
+
+            promiseRepository.findHomePromisesForWeek(member.id, monday, sunday).isEmpty() shouldBe true
+            val home = data(getHome(member))
+            home.path("nextOnboardingStep").asString() shouldBe "VERIFY_PROMISE"
+            home.path("promises").size() shouldBe 0
+
+            transactions.executeWithoutResult {
+                promise(membership, "월요일 종료", monday.minusDays(2))
+                promise(membership, "일요일 시작", sunday.plusDays(2))
+            }
+            promiseRepository.findHomePromisesForWeek(member.id, monday, sunday).map { it.promise.title }.toSet() shouldBe
+                setOf("월요일 종료", "일요일 시작")
         }
 
         test("여러 모임의 내 공약을 회원 현지 자정으로 구분하고 공약 상세와 같은 실적을 반환한다") {

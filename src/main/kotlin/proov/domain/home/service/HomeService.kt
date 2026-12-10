@@ -37,13 +37,15 @@ class HomeService(
         val member = userRepository.findById(userId).orElseThrow { CustomException(ErrorCode.RESOURCE_NOT_FOUND) }
         val zone = member.timeZone ?: User.DEFAULT_TIME_ZONE
         val today = LocalDate.now(clock.withZone(zone))
-        val promises = promiseRepository.findHomePromises(userId)
+        val monday = today.with(DayOfWeek.MONDAY)
+        val sunday = today.with(DayOfWeek.SUNDAY)
+        val promises = promiseRepository.findHomePromisesForWeek(userId, monday, sunday)
         val activityByPromise = promiseRepository.summarizeActivities(
             promises.map { it.promise.id },
             zone,
             today,
         )
-        val cards = promises.map { row ->
+        val weekCards = promises.map { row ->
             val promise = row.promise
             val activity = activityByPromise[promise.id] ?: PromiseActivity()
             val target = promise.targetVerificationCount()
@@ -65,9 +67,6 @@ class HomeService(
             )
         }
 
-        val monday = today.with(DayOfWeek.MONDAY)
-        val sunday = today.with(DayOfWeek.SUNDAY)
-        val weekCards = cards.filter { it.startsOn <= sunday && it.endsOn >= monday }
         val calendar = (0..6).map { offset ->
             val date = monday.plusDays(offset.toLong())
             val ongoing = weekCards.filter { date in it.startsOn..it.endsOn }
@@ -88,9 +87,11 @@ class HomeService(
         }
         val nextStep = when {
             member.onboardingCompleted -> null
-            cards.isNotEmpty() -> HomeOnboardingStep.VERIFY_PROMISE
-            promiseRepository.hasOpenGroup(userId) -> HomeOnboardingStep.CREATE_PROMISE
-            else -> HomeOnboardingStep.JOIN_GROUP
+            weekCards.isNotEmpty() -> HomeOnboardingStep.VERIFY_PROMISE
+            !promiseRepository.hasOpenGroup(userId) -> HomeOnboardingStep.JOIN_GROUP
+            // 이 주에 공약이 없어도 이전에 만든 공약이 있으면 온보딩 단계는 유지한다.
+            promiseRepository.hasPromiseInOpenGroup(userId) -> HomeOnboardingStep.VERIFY_PROMISE
+            else -> HomeOnboardingStep.CREATE_PROMISE
         }
 
         return HomeResponse(

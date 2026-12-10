@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.entity.Promise
+import java.time.LocalDate
 import java.time.ZoneId
 
 interface PromiseRepository :
@@ -64,18 +65,29 @@ interface PromiseRepository :
         userId: String,
     ): Boolean
 
-    // 최근에 가입하거나 생성한 모임을 먼저 표시하고 같은 모임 안에서는 최근 공약부터 표시한다.
+    @Query("""
+        select exists (select 1 from Promise p join GroupMember m on m.id = p.groupMemberId
+                       join Group g on g.id = m.groupId where m.userId = :userId and g.endedAt is null)
+    """)
+    fun hasPromiseInOpenGroup(
+        userId: String,
+    ): Boolean
+
+    // 주간 캘린더에 걸치는 공약만 읽는다. 모임 참여와 공약 생성의 최신 순서는 유지한다.
     @Query(
         """
         select p as promise, g.id as groupId, g.name as groupName
         from Promise p join GroupMember m on m.id = p.groupMemberId
         join Group g on g.id = m.groupId
         where m.userId = :userId and g.endedAt is null
+          and p.startsOn <= :sunday and p.endsOn >= :monday
         order by m.createdAt desc, m.id desc, p.createdAt desc, p.id desc
     """,
     )
-    fun findHomePromises(
+    fun findHomePromisesForWeek(
         userId: String,
+        monday: LocalDate,
+        sunday: LocalDate,
     ): List<GroupPromise>
 
     @Query(
