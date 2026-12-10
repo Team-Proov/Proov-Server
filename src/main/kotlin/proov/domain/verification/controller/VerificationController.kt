@@ -35,7 +35,7 @@ import proov.global.common.validation.TsidFormat
 class VerificationController(private val verificationService: VerificationService) {
     @Operation(
         summary = "실천 인증 등록 API",
-        description = "참여 중인 모임의 내 공약에 텍스트 인증을 등록합니다. 공약 기간은 회원 현지 날짜를 기준으로 확인하며 첫 인증 시 온보딩을 완료합니다.",
+        description = "내 공약에서 선택한 인증 방식을 모두 제출합니다. 텍스트는 content, 촬영 후 업로드를 완료한 사진 한 장은 photoId로 보냅니다. 첫 인증 시 온보딩을 완료합니다.",
     )
     @PostMapping("/promises/{promiseId}/verifications")
     fun createVerification(
@@ -48,13 +48,14 @@ class VerificationController(private val verificationService: VerificationServic
                 jwt.requireUserId(),
                 promiseId,
                 request.content,
+                request.photoId,
             ),
         )
     }
 
     @Operation(
         summary = "공약별 인증 기록 조회 API",
-        description = "같은 모임의 공약에 등록된 인증을 최신순으로 조회합니다. 다음 페이지는 직전 응답의 nextCursor로 요청합니다.",
+        description = "같은 모임의 공약에 등록된 인증을 최신순으로 조회합니다. 사진 인증은 임시 조회 URL을 포함하며 다음 페이지는 nextCursor로 요청합니다.",
     )
     @GetMapping("/promises/{promiseId}/verifications")
     fun getPromiseVerifications(
@@ -75,7 +76,7 @@ class VerificationController(private val verificationService: VerificationServic
 
     @Operation(
         summary = "공약별로 묶은 내 인증 기록 조회 API",
-        description = "인증이 있는 내 공약을 최근 인증순으로 조회합니다. 공약마다 최신 인증 세 건과 응원을 반환합니다. " +
+        description = "인증이 있는 내 공약을 최근 인증순으로 조회합니다. 공약마다 최신 인증 세 건과 사진, 응원을 반환합니다. " +
             "다음 공약은 nextCursor, 공약 안의 다음 인증은 공약별 인증 기록 API에 nextRecordsCursor를 보내 조회합니다.",
     )
     @GetMapping("/users/me/verifications/by-promise")
@@ -95,7 +96,7 @@ class VerificationController(private val verificationService: VerificationServic
 
     @Operation(
         summary = "내 인증 기록 조회 API",
-        description = "내 공약에 남긴 인증을 모임 전체에서 최신순으로 조회합니다. 기록에는 공약과 모임, 회원 현지 날짜가 포함됩니다.",
+        description = "내 공약에 남긴 인증을 모임 전체에서 최신순으로 조회합니다. 기록에는 공약과 모임, 회원 현지 날짜 및 첨부한 사진의 임시 조회 URL이 포함됩니다.",
     )
     @GetMapping("/users/me/verifications")
     fun getMyVerifications(

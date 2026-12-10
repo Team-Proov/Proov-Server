@@ -3,8 +3,10 @@ package proov.domain.verification.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.promise.enums.VerificationMode
+import proov.domain.promise.enums.VerificationMethod
 import proov.domain.promise.repository.PromiseRepository
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.service.PhotoAttachmentService
 import proov.domain.user.repository.UserRepository
 import proov.domain.verification.dto.response.GroupedVerificationPageResponse
 import proov.domain.verification.dto.response.PromiseVerificationGroupResponse
@@ -21,12 +23,14 @@ import proov.global.exception.ErrorCode
 import java.time.Clock
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 @Service
 class VerificationService(
     private val verificationRepository: VerificationRepository,
     private val promiseRepository: PromiseRepository,
     private val userRepository: UserRepository,
+    private val photoAttachmentService: PhotoAttachmentService,
     private val clock: Clock,
 ) {
     // 회원을 먼저 잠가 탈퇴 및 다른 공약의 첫 인증과 직렬화한다. 공약과 참여 잠금은 공약 이동이나 모임 종료와 인증 등록의 순서를 보장한다.
@@ -34,7 +38,8 @@ class VerificationService(
     fun createVerification(
         userId: String,
         promiseId: String,
-        content: String,
+        content: String?,
+        photoId: UUID? = null,
     ): VerificationCreatedResponse {
         val owner = userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         val promise = promiseRepository.findForUpdate(promiseId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
@@ -42,7 +47,10 @@ class VerificationService(
             throw CustomException(ErrorCode.FORBIDDEN)
         }
 
-        if (promise.verificationMode != VerificationMode.TEXT) {
+        val methods = promise.verificationMode.methods
+        if ((content != null) != (VerificationMethod.TEXT in methods) ||
+            (photoId != null) != (VerificationMethod.PHOTO in methods)
+        ) {
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
@@ -54,6 +62,10 @@ class VerificationService(
 
         val verification = Verification.create(promiseId, content, verifiedAt)
         verificationRepository.save(verification)
+        // 첨부 소유권이나 업로드 상태가 맞지 않으면 인증과 첫 온보딩 변경도 함께 롤백한다.
+        if (photoId != null) {
+            photoAttachmentService.attach(userId, photoId, PhotoTargetType.VERIFICATION, verification.id)
+        }
         owner.completeOnboarding()
 
         return VerificationCreatedResponse(verification.id, promiseId, verifiedAt, verifiedOn)
@@ -80,7 +92,7 @@ class VerificationService(
         return page(records, size)
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun getMyRecords(
         userId: String,
         cursor: String?,
@@ -159,7 +171,9 @@ class VerificationService(
         if (records.isEmpty()) {
             return emptyList()
         }
-        val cheers = verificationRepository.countRecordCheers(records.map { it.verificationId })
+        val ids = records.map { it.verificationId }
+        val photos = photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, ids)
+        val cheers = verificationRepository.countRecordCheers(ids)
             .groupBy({ it.verificationId }, { VerificationCheerCount(it.type, it.count) })
 
         return records.map { record ->
@@ -170,6 +184,7 @@ class VerificationService(
                 groupId = record.groupId,
                 groupName = record.groupName,
                 content = record.content,
+                photo = photos[record.verificationId]?.single(),
                 cheers = cheers[record.verificationId].orEmpty(),
                 verifiedAt = record.verifiedAt,
                 verifiedOn = record.verifiedAt.atZone(record.ownerTimeZone ?: DEFAULT_TIME_ZONE).toLocalDate(),

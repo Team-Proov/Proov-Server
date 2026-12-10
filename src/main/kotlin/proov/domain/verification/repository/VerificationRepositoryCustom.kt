@@ -55,7 +55,7 @@ data class VerificationRecord(
     val promiseTitle: String,
     val groupId: String,
     val groupName: String,
-    val content: String,
+    val content: String?,
     val verifiedAt: Instant,
     val ownerTimeZone: ZoneId?,
 )
