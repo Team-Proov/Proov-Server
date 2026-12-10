@@ -7,6 +7,8 @@ import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
 import proov.domain.group.dto.response.GroupListStatus
 import proov.domain.group.repository.GroupReadRepository
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.service.PhotoAttachmentService
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
@@ -21,6 +23,7 @@ import java.time.ZoneId
 class GroupReadService(
     private val groupReadRepository: GroupReadRepository,
     private val clock: Clock,
+    private val photoAttachmentService: PhotoAttachmentService,
 ) {
     fun getMyGroups(
         userId: String,
@@ -35,14 +38,21 @@ class GroupReadService(
             size + 1,
         )
         val groups = headers.take(size).map { it.summary }
+        val groupIds = groups.map { it.groupId }
+        val covers = photoAttachmentService.readByTargets(PhotoTargetType.ROOM_COVER, groupIds)
         val progress = if (groups.isEmpty()) {
             emptyMap()
         } else {
-            groupReadRepository.averageProgress(groups.map { it.groupId })
+            groupReadRepository.averageProgress(groupIds)
         }
 
         return GroupListResponse(
-            groups = groups.map { it.copy(averageProgressPercent = progress[it.groupId] ?: 0) },
+            groups = groups.map { group ->
+                group.copy(
+                    averageProgressPercent = progress[group.groupId] ?: 0,
+                    coverPhoto = covers[group.groupId]?.singleOrNull(),
+                )
+            },
             hasNext = headers.size > size,
         )
     }
@@ -61,17 +71,40 @@ class GroupReadService(
         val promises = groupReadRepository.findPromises(groupId)
         val (mine, friends) = promises.partition { it.promise.groupMemberId == header.viewerMemberId }
 
+        // 참여가 확인된 상세 화면에 필요한 파일만 서명한다. 참여자 수와 관계없이 프로필 사진을 한 번에 찾는다.
+        val cover = photoAttachmentService.readByTargets(
+            PhotoTargetType.ROOM_COVER,
+            listOf(groupId),
+        )[groupId]?.singleOrNull()
+        val members = groupReadRepository.findMembers(groupId)
+        val profilePhotos = photoAttachmentService.readByTargets(
+            PhotoTargetType.PROFILE,
+            members.map { it.userId },
+        )
+        val verifications = groupReadRepository.findTodayVerifications(
+            groupId,
+            today.atStartOfDay(viewerZone).toInstant(),
+            today.plusDays(1).atStartOfDay(viewerZone).toInstant(),
+        )
+        val albumPhotos = photoAttachmentService.readByTargets(
+            PhotoTargetType.VERIFICATION,
+            verifications.map { it.verificationId },
+        )
+
         return GroupDetailResponse(
-            group = header.summary.copy(averageProgressPercent = promises.firstOrNull()?.groupAveragePercent ?: 0),
+            group = header.summary.copy(
+                averageProgressPercent = promises.firstOrNull()?.groupAveragePercent ?: 0,
+                coverPhoto = cover,
+            ),
             myGroupMemberId = header.viewerMemberId,
-            members = groupReadRepository.findMembers(groupId),
+            members = members.map { row ->
+                row.member.copy(profilePhoto = profilePhotos[row.userId]?.singleOrNull())
+            },
             myPromises = mine.map { it.promise },
             friendPromises = friends.map { it.promise },
-            todayVerifications = groupReadRepository.findTodayVerifications(
-                groupId,
-                today.atStartOfDay(viewerZone).toInstant(),
-                today.plusDays(1).atStartOfDay(viewerZone).toInstant(),
-            ),
+            todayVerifications = verifications.map { record ->
+                record.copy(photos = albumPhotos[record.verificationId].orEmpty())
+            },
         )
     }
 

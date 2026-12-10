@@ -29,6 +29,9 @@ import proov.domain.group.component.InviteCodeGenerator
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.model.GroupInviteCode
 import proov.domain.promise.entity.Promise
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.repository.StoredPhotoRepository
+import proov.domain.s3.service.PhotoStorageService
 import proov.domain.verification.entity.Verification
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
@@ -42,6 +45,7 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -58,6 +62,8 @@ class GroupControllerTest(
     @Autowired private val userRepository: UserRepository,
     @Autowired private val events: ApplicationEventPublisher,
     @Autowired private val transactions: TransactionTemplate,
+    @Autowired private val photoStorage: PhotoStorageService,
+    @Autowired private val storedPhotos: StoredPhotoRepository,
 ) : IntegrationSpec() {
     @field:MockkSpyBean
     private lateinit var codeGenerator: InviteCodeGenerator
@@ -68,6 +74,54 @@ class GroupControllerTest(
         beforeTest {
             userSequence = 0
             clearMocks(codeGenerator)
+        }
+
+        context("모임 대표 이미지") {
+            test("내 사진으로 모임을 만들고, 다른 회원 사진 또는 이미 연결된 사진이면 생성 전체를 취소한다") {
+                val owner = createUser()
+                val stranger = createUser()
+                val photo = readyPhoto(owner)
+                val strangerPhoto = readyPhoto(stranger)
+
+                val created = create(owner, mapOf("name" to "사진 모임", "coverPhotoId" to photo))
+                created.status shouldBe 201
+                val groupId = data(created).id()
+                val attached = storedPhotos.findById(photo).orElseThrow()
+                attached.targetType shouldBe PhotoTargetType.ROOM_COVER
+                attached.targetId shouldBe groupId
+
+                assertError(create(owner, mapOf("name" to "다른 모임", "coverPhotoId" to strangerPhoto)), ErrorCode.RESOURCE_NOT_FOUND)
+                assertError(create(owner, mapOf("name" to "또 다른 모임", "coverPhotoId" to photo)), ErrorCode.CONFLICT)
+                groupRepository.count() shouldBe 1L
+                storedPhotos.findById(strangerPhoto).orElseThrow().targetId shouldBe null
+            }
+
+            test("방장만 사진을 변경하며 실패하면 모임 정보와 기존 이미지가 유지된다") {
+                val owner = createUser()
+                val friend = createUser()
+                val first = readyPhoto(owner)
+                val second = readyPhoto(owner)
+                val friendPhoto = readyPhoto(friend)
+                val group = data(create(owner, mapOf("name" to "기존 모임", "capacity" to 3, "coverPhotoId" to first)))
+                join(friend, group.code()).status shouldBe 200
+
+                assertError(updateGroup(friend, group.id(), 2, mapOf("photoId" to friendPhoto)), ErrorCode.GROUP_OWNER_REQUIRED)
+                assertError(updateGroup(owner, group.id(), 2, mapOf("photoId" to friendPhoto)), ErrorCode.RESOURCE_NOT_FOUND)
+                groupRepository.findById(group.id()).orElseThrow().name shouldBe "기존 모임"
+                groupRepository.findById(group.id()).orElseThrow().capacity shouldBe 3
+
+                updateGroup(owner, group.id(), 3).status shouldBe 200
+                storedPhotos.findById(first).orElseThrow().targetId shouldBe group.id()
+                repeat(2) { updateGroup(owner, group.id(), 3, mapOf("photoId" to second)).status shouldBe 200 }
+                storedPhotos.findById(first).orElseThrow().deleting shouldBe true
+                storedPhotos.findById(second).orElseThrow().targetId shouldBe group.id()
+
+                updateGroup(owner, group.id(), 3, mapOf("photoId" to null)).status shouldBe 200
+                storedPhotos.findById(second).orElseThrow().deleting shouldBe true
+                storedPhotos.findAttachments(PhotoTargetType.ROOM_COVER, listOf(group.id())).size shouldBe 0
+                endGroup(owner, group.id()).status shouldBe 200
+                assertError(updateGroup(owner, group.id(), 3, mapOf("photoId" to null)), ErrorCode.GROUP_CLOSED)
+            }
         }
 
         context("모임 관리 권한과 기록") {
@@ -748,15 +802,28 @@ class GroupControllerTest(
         return promiseActive == true
     }
 
+    private fun readyPhoto(
+        ownerId: String,
+    ): UUID {
+        val photo = photoStorage.reserve(ownerId)
+        photoStorage.markUploaded(ownerId, photo)
+
+        return photo
+    }
+
     private fun updateGroup(
         userId: String,
         groupId: String,
         capacity: Int,
+        coverPhoto: Map<String, UUID?>? = null,
     ): MockHttpServletResponse {
+        val request = mutableMapOf<String, Any>("name" to "새  모임", "capacity" to capacity)
+        if (coverPhoto != null) request["coverPhoto"] = coverPhoto
+
         return mockMvc.put("/api/v1/groups/$groupId") {
             with(jwt().jwt { it.subject(userId) })
             contentType = MediaType.APPLICATION_JSON
-            content = jsonMapper.writeValueAsString(mapOf("name" to "새  모임", "capacity" to capacity))
+            content = jsonMapper.writeValueAsString(request)
         }.andReturn().response
     }
 

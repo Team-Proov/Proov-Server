@@ -4,18 +4,27 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManager
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
+import org.springframework.test.context.TestPropertySource
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.convention.TestBean
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
+import proov.config.PhotoSigningTestConfig
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.promise.entity.Promise
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.repository.StoredPhotoRepository
+import proov.domain.s3.service.PhotoAttachmentService
+import proov.domain.s3.service.PhotoStorageService
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
@@ -26,14 +35,22 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.UUID
 
 @ApplyExtension(SpringExtension::class)
+@Import(PhotoSigningTestConfig::class)
+@TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos"])
 class GroupReadControllerTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val json: JsonMapper,
     @Autowired private val em: EntityManager,
+    @Autowired private val photoStorage: PhotoStorageService,
+    @Autowired private val photoAttachments: PhotoAttachmentService,
     @Autowired transactionManager: PlatformTransactionManager,
 ) : IntegrationSpec() {
+    @field:MockitoSpyBean
+    private lateinit var photoRepository: StoredPhotoRepository
+
     private val transaction = TransactionTemplate(transactionManager)
     private val start = LocalDate.of(2026, 12, 2)
     private val midnight get() = clock.instant().minusSeconds(3600)
@@ -42,6 +59,52 @@ class GroupReadControllerTest(
     private lateinit var clock: Clock
 
     init {
+        test("목록과 상세는 허용된 모임의 대표, 참여자, 오늘 인증 사진을 종류별 한 번씩 조회한다") {
+            val (owner, friend, stranger) = transaction.execute { Triple(user("방장"), user("참여자"), user("다른회원")) }
+            val (first, ownerMember) = transaction.execute { group(owner, "사진 모임", "ABCD1111") }
+            val (other, _) = transaction.execute { group(owner, "기본 모임", "ABCD2222") }
+            val (record, textRecord) = transaction.execute {
+                persist(GroupMember.create(first.id, friend.id, GroupMemberRole.MEMBER))
+                val promise = persist(Promise.create(ownerMember.id, "걷기", 3, 1, start, start.plusWeeks(4), start))
+                verification(promise, clock.instant()) to verification(promise, clock.instant().minusSeconds(1))
+            }
+            val coverId = attachPhoto(owner.id, PhotoTargetType.ROOM_COVER, first.id)
+            val profileId = attachPhoto(friend.id, PhotoTargetType.PROFILE, friend.id)
+            val albumId = attachPhoto(owner.id, PhotoTargetType.VERIFICATION, record.id)
+
+            Mockito.clearInvocations(photoRepository)
+            val groups = call("/api/v1/groups", owner.id).path("groups").associateBy { it.path("groupId").asString() }
+            groups.getValue(first.id).path("coverPhoto").path("photoId").asString() shouldBe coverId.toString()
+            groups.getValue(other.id).path("coverPhoto").isNull shouldBe true
+            photoQueries() shouldBe listOf(PhotoTargetType.ROOM_COVER to setOf(first.id, other.id))
+
+            Mockito.clearInvocations(photoRepository)
+            val detail = call("/api/v1/groups/${first.id}", friend.id)
+            detail.path("group").path("coverPhoto").path("url").asString().contains("X-Amz-Signature=") shouldBe true
+            val members = detail.path("members").associateBy { it.path("nickname").asString() }
+            members.getValue("방장").path("profilePhoto").isNull shouldBe true
+            members.getValue("참여자").path("profilePhoto").path("photoId").asString() shouldBe profileId.toString()
+            members.getValue("참여자").has("userId") shouldBe false
+            val records = detail.path("todayVerifications").associateBy { it.path("verificationId").asString() }
+            records.getValue(record.id).path("photos").single().path("photoId").asString() shouldBe albumId.toString()
+            records.getValue(textRecord.id).path("photos").size() shouldBe 0
+            photoQueries() shouldBe listOf(
+                PhotoTargetType.ROOM_COVER to setOf(first.id),
+                PhotoTargetType.PROFILE to setOf(owner.id, friend.id),
+                PhotoTargetType.VERIFICATION to setOf(record.id, textRecord.id),
+            )
+
+            Mockito.clearInvocations(photoRepository)
+            call("/api/v1/groups/${other.id}", owner.id)
+            photoQueries() shouldBe listOf(PhotoTargetType.ROOM_COVER to setOf(other.id), PhotoTargetType.PROFILE to setOf(owner.id))
+
+            // 외부인 상세와 빈 목록에는 파일 식별자 배열도 서명 URL도 만들지 않는다.
+            Mockito.clearInvocations(photoRepository)
+            call("/api/v1/groups/${first.id}", stranger.id, 404)
+            call("/api/v1/groups", stranger.id).path("groups").size() shouldBe 0
+            photoQueries().size shouldBe 0
+        }
+
         test("참여한 모임이 없으면 빈 목록이고 로그인이 필요하다") {
             val viewer = transaction.execute { user("회원") }
             val data = call("/api/v1/groups", viewer.id)
@@ -261,6 +324,24 @@ class GroupReadControllerTest(
                 friendId,
             ).path("group") shouldBe ended
         }
+    }
+
+    private fun attachPhoto(
+        ownerId: String,
+        type: PhotoTargetType,
+        targetId: String,
+    ): UUID {
+        val photo = photoStorage.reserve(ownerId)
+        photoStorage.markUploaded(ownerId, photo)
+        transaction.executeWithoutResult { photoAttachments.attach(ownerId, photo, type, targetId) }
+
+        return photo
+    }
+
+    private fun photoQueries(): List<Pair<PhotoTargetType, Set<*>>> {
+        return Mockito.mockingDetails(photoRepository).invocations
+            .filter { it.method.name == "findAttachments" }
+            .map { call -> (call.arguments[0] as PhotoTargetType) to (call.arguments[1] as Collection<*>).toSet() }
     }
 
     private fun call(

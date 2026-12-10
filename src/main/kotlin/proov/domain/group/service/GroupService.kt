@@ -11,6 +11,8 @@ import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.service.PhotoAttachmentService
 import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -20,6 +22,7 @@ class GroupService(
     private val groupRepository: GroupRepository,
     private val memberRepository: GroupMemberRepository,
     private val userRepository: UserRepository,
+    private val photoAttachmentService: PhotoAttachmentService,
 ) {
     @Transactional
     fun create(
@@ -36,6 +39,11 @@ class GroupService(
         val owner = memberRepository.saveAndFlush(
             GroupMember.create(group.id, userId, GroupMemberRole.OWNER),
         )
+
+        // 생성과 첨부를 함께 커밋해 다른 회원의 사진이나 만료된 사진이면 모임도 남기지 않는다.
+        command.coverPhotoId?.let { photoId ->
+            photoAttachmentService.attach(userId, photoId, PhotoTargetType.ROOM_COVER, group.id)
+        }
 
         return GroupCreatedResponse.from(group, owner)
     }

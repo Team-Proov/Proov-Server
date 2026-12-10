@@ -31,7 +31,7 @@ import proov.global.common.validation.TsidFormat
 class GroupManagementController(private val groupManagementService: GroupManagementService) {
     @Operation(
         summary = "모임 정보 수정 API",
-        description = "모임장이 진행 중인 모임의 이름과 정원을 저장합니다.",
+        description = "모임장이 진행 중인 모임의 이름과 정원을 저장합니다. coverPhoto를 보내면 대표 이미지도 함께 변경합니다.",
     )
     @PutMapping
     fun updateGroup(
@@ -40,7 +40,7 @@ class GroupManagementController(private val groupManagementService: GroupManagem
         @Valid @RequestBody request: UpdateGroupRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
         val userId = jwt.requireUserId()
-        groupManagementService.updateGroup(groupId, userId, request.name, request.capacity)
+        groupManagementService.updateGroup(groupId, userId, request.name, request.capacity, request.coverPhoto)
 
         return ApiResponse.ok()
     }

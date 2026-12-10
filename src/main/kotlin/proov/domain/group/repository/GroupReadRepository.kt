@@ -30,6 +30,11 @@ class GroupReadRepository(
         val viewerMemberId: String,
         val viewerTimeZone: ZoneId?,
     )
+    data class MemberRow(
+        val userId: String,
+        val member: GroupParticipantResponse,
+    )
+
     data class PromiseRow(
         val promise: GroupPromiseResponse,
         val groupAveragePercent: Int,
@@ -116,20 +121,23 @@ class GroupReadRepository(
 
     fun findMembers(
         groupId: String,
-    ): List<GroupParticipantResponse> {
+    ): List<MemberRow> {
         return jdbcClient.sql(
             """
-                SELECT m.id, m.role, u.nickname
+                SELECT m.id, m.role, m.user_id, u.nickname
                 FROM group_members m
                 JOIN users u ON u.id = m.user_id AND u.deleted_at IS NULL
                 WHERE m.group_id = :groupId AND m.deleted_at IS NULL
                 ORDER BY (m.role = 'OWNER') DESC, m.created_at, m.id
                 """,
         ).param("groupId", groupId).query { row, _ ->
-            GroupParticipantResponse(
-                groupMemberId = row.getString("id"),
-                nickname = row.getString("nickname"),
-                role = GroupMemberRole.valueOf(row.getString("role")),
+            MemberRow(
+                userId = row.getString("user_id"),
+                member = GroupParticipantResponse(
+                    groupMemberId = row.getString("id"),
+                    nickname = row.getString("nickname"),
+                    role = GroupMemberRole.valueOf(row.getString("role")),
+                ),
             )
         }.list()
     }

@@ -1,6 +1,7 @@
 package proov.domain.group.dto.response
 
 import proov.domain.group.enums.GroupMemberRole
+import proov.domain.s3.dto.response.AttachedPhotoResponse
 import java.time.Instant
 import java.time.LocalDate
 
@@ -21,6 +22,7 @@ data class GroupSummaryResponse(
     val joinedAt: Instant,
     val endedAt: Instant?,
     val averageProgressPercent: Int,
+    val coverPhoto: AttachedPhotoResponse? = null,
 )
 
 data class GroupDetailResponse(
@@ -36,6 +38,7 @@ data class GroupParticipantResponse(
     val groupMemberId: String,
     val nickname: String,
     val role: GroupMemberRole,
+    val profilePhoto: AttachedPhotoResponse? = null,
 )
 
 data class GroupPromiseResponse(
@@ -55,4 +58,5 @@ data class GroupVerificationResponse(
     val authorNickname: String,
     val content: String?,
     val verifiedAt: Instant,
+    val photos: List<AttachedPhotoResponse> = emptyList(),
 )

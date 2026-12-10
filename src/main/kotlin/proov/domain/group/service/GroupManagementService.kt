@@ -9,8 +9,12 @@ import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.event.GroupMemberRecordsRemoved
+import proov.domain.group.model.GroupCoverPhotoChange
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.service.PhotoAttachmentService
+import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
@@ -21,6 +25,8 @@ class GroupManagementService(
     private val groupRepository: GroupRepository,
     private val memberRepository: GroupMemberRepository,
     private val clock: Clock,
+    private val photoAttachmentService: PhotoAttachmentService,
+    private val userRepository: UserRepository,
     private val events: ApplicationEventPublisher,
 ) {
     @Transactional
@@ -29,7 +35,12 @@ class GroupManagementService(
         userId: String,
         name: String,
         capacity: Int,
+        coverPhoto: GroupCoverPhotoChange? = null,
     ) {
+        // 소유 사진을 정리하는 회원탈퇴와 같은 순서로 회원, 모임, 사진을 잠근다.
+        if (coverPhoto != null) {
+            userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
+        }
         val group = lockOwnedGroup(groupId, userId)
         requireOpen(group)
 
@@ -38,6 +49,16 @@ class GroupManagementService(
         }
 
         group.updateInformation(name, capacity)
+
+        // 방장 권한을 확인한 모임 행을 잠근 동안만 교체한다. 사진 연결 실패 시 이름과 정원도 롤백된다.
+        if (coverPhoto != null) {
+            val photoId = coverPhoto.photoId
+            if (photoId == null) {
+                photoAttachmentService.detachAll(PhotoTargetType.ROOM_COVER, groupId)
+            } else {
+                photoAttachmentService.replaceSingle(userId, photoId, PhotoTargetType.ROOM_COVER, groupId)
+            }
+        }
     }
 
     @Transactional
