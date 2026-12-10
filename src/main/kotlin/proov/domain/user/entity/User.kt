@@ -13,16 +13,16 @@ import proov.domain.user.enums.SocialProvider
 import proov.global.common.entity.BaseEntity
 import java.time.ZoneId
 
+// 탈퇴 이력은 보존하되 식별 정보와 닉네임을 해제해 재가입이 과거 계정을 복구하지 않게 한다.
+@SQLDelete(sql = "UPDATE users SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, social_id = NULL, time_zone = NULL, nickname = '탈퇴한 사용자', nickname_key = NULL WHERE id = ?")
 @Entity
 @Table(
-    name = User.TABLE_NAME,
+    name = "users",
     uniqueConstraints = [
         UniqueConstraint(name = User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT, columnNames = ["social_provider", "social_id"]),
         UniqueConstraint(name = User.NICKNAME_UNIQUE_CONSTRAINT, columnNames = ["nickname_key"]),
     ],
 )
-// 탈퇴 이력은 보존하되 식별 정보와 닉네임을 해제해 재가입이 과거 계정을 복구하지 않게 한다.
-@SQLDelete(sql = "UPDATE ${User.TABLE_NAME} SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, social_id = NULL, time_zone = NULL, nickname = '탈퇴한 사용자', nickname_key = NULL WHERE id = ?")
 class User protected constructor(
     socialProvider: SocialProvider,
     socialId: String,
@@ -59,8 +59,6 @@ class User protected constructor(
         protected set
 
     companion object {
-        const val TABLE_NAME = "users"
-
         const val MIN_NICKNAME_LENGTH = 1
         const val MAX_NICKNAME_LENGTH = 15
         const val MAX_RAW_NICKNAME_LENGTH = 100

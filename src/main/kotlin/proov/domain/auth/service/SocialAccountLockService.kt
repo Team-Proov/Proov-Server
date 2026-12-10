@@ -4,15 +4,15 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
-import proov.global.common.extension.ofIgnoreCase
+import proov.domain.user.repository.UserRepository
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 @Service
 class SocialAccountLockService(
     private val jdbcTemplate: JdbcTemplate,
+    private val userRepository: UserRepository,
 ) {
     @Transactional(propagation = Propagation.MANDATORY)
     fun lock(
@@ -34,13 +34,7 @@ class SocialAccountLockService(
         userId: String,
     ) {
         // 회원 행 잠금보다 먼저 같은 소셜 계정 잠금을 잡아 로그인과 잠금 순서를 일치시킨다.
-        val accounts = jdbcTemplate.query(
-            "select social_provider, social_id from ${User.TABLE_NAME} where id = ? and deleted_at is null",
-            { result, _ -> ofIgnoreCase<SocialProvider>(result.getString("social_provider")) to result.getString("social_id") },
-            userId,
-        )
-        accounts.singleOrNull()?.let {
-            lock(it.first, it.second)
-        }
+        val account = userRepository.findSocialAccountId(userId) ?: return
+        lock(account.provider, account.socialId)
     }
 }
