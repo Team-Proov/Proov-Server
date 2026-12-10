@@ -50,7 +50,8 @@ class UserProfileService(
         userId: String,
         nickname: String,
     ): UserProfileResponse {
-        val photo = photoAttachments.readByTargets(PhotoTargetType.PROFILE, listOf(userId))[userId]?.single()
+        val targets = listOf(userId)
+        val photo = photoAttachments.readByTargets(PhotoTargetType.PROFILE, targets)[userId]?.single()
 
         return UserProfileResponse(userId, nickname, photo)
     }

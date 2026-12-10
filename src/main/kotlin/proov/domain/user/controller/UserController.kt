@@ -50,7 +50,10 @@ class UserController(
         return ApiResponse.ok(NicknameAvailabilityResponse.of(userService.isNicknameAvailable(request.value)))
     }
 
-    @Operation(summary = "내 기본 정보 조회 API", description = "내 닉네임과 프로필 사진의 임시 조회 URL을 반환합니다.")
+    @Operation(
+        summary = "내 기본 정보 조회 API",
+        description = "내 닉네임과 프로필 사진의 임시 조회 URL을 반환합니다. 사진이 없으면 앱에서 닉네임 마지막 단어의 첫 글자를 표시합니다.",
+    )
     @GetMapping("/api/v1/users/me")
     fun me(
         @AuthenticationPrincipal(expression = "subject") userId: String,
