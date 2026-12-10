@@ -1,11 +1,9 @@
 package proov.domain.cheer.entity
 
-import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
-import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import org.hibernate.annotations.SQLDelete
@@ -38,12 +36,6 @@ class Cheer private constructor(
     @Column(nullable = false, length = 20, updatable = false, comment = "응원 종류")
     val type: CheerType,
 ) : BaseEntity() {
-    @Id
-    @Tsid
-    @Column(length = 13, comment = "응원 IDX")
-    lateinit var id: String
-        protected set
-
     companion object {
         fun createForPromise(
             senderUserId: String,

@@ -1,11 +1,9 @@
 package proov.domain.group.entity
 
-import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
-import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import org.hibernate.annotations.SQLDelete
@@ -37,12 +35,6 @@ class GroupMember(
     @Column(nullable = false, length = 10, updatable = false, comment = "모임 역할")
     val role: GroupMemberRole,
 ) : BaseEntity() {
-    @Id
-    @Tsid
-    @Column(length = 13, comment = "모임 참여 IDX")
-    lateinit var id: String
-        protected set
-
     @Column(nullable = false, options = "DEFAULT false", comment = "모임장이 내보내 같은 모임에 다시 참여할 수 없는지 여부")
     val expelled: Boolean = false
 

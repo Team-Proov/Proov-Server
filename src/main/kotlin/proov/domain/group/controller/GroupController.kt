@@ -19,7 +19,6 @@ import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupInvitationResponse
 import proov.domain.group.dto.response.GroupJoinedResponse
 import proov.domain.group.dto.response.GroupPreviewResponse
-import proov.domain.group.facade.GroupFacade
 import proov.domain.group.service.GroupMembershipService
 import proov.domain.group.service.GroupService
 import proov.global.auth.jwt.components.requireUserId
@@ -33,7 +32,6 @@ import proov.global.common.validation.TsidFormat
 @RestController
 @RequestMapping("/api/v1/groups")
 class GroupController(
-    private val groupFacade: GroupFacade,
     private val groupService: GroupService,
     private val membershipService: GroupMembershipService,
 ) {
@@ -44,7 +42,7 @@ class GroupController(
         @Valid @RequestBody request: CreateGroupRequest,
     ): ResponseEntity<ApiResponse<GroupCreatedResponse>> {
         return ApiResponse.created(
-            groupFacade.create(
+            groupService.create(
                 jwt.requireUserId(),
                 request.toCommand(),
             ),
