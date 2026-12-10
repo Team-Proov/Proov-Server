@@ -15,11 +15,14 @@ import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
 import proov.config.VerificationClockConfig
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import proov.domain.cheer.entity.Cheer
+import proov.domain.cheer.enums.CheerType
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.entity.Promise
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
+import proov.domain.verification.entity.Verification
 import proov.domain.verification.service.VerificationService
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -45,6 +48,52 @@ class VerificationControllerTest(
     private val seoul = ZoneId.of("Asia/Seoul")
 
     init {
+        test("공약별 기록은 최신 인증순으로 묶고 묶음과 내부 기록을 각각 이어 읽는다") {
+            val owner = account("history-owner")
+            val friend = account("history-friend")
+            val group = group("ABC12345", owner, friend)
+            val first = promise(group, owner, "첫 공약")
+            val second = promise(group, owner, "둘째 공약")
+            promise(group, owner, "빈 공약")
+            val foreign = promise(group, friend, "친구 공약")
+            val now = clock.instant()
+            val firstIds = tx.execute {
+                (1L..5L).map { offset ->
+                    val row = Verification.create(first, text, now.minusSeconds(offset))
+                    em.persist(row)
+                    if (offset == 1L) {
+                        em.persist(Cheer.createForVerification(friend, row, CheerType.CONGRATULATIONS))
+                        em.persist(Cheer.createForVerification(friend, row, CheerType.CONGRATULATIONS))
+                        em.persist(Cheer.createForPromise(friend, first, CheerType.KEEP_GOING))
+                    }
+                    row.id
+                }
+            }
+            tx.executeWithoutResult {
+                em.persist(Verification.create(second, text, now.minusSeconds(3)))
+                em.persist(Verification.create(foreign, text, now))
+            }
+
+            val path = "$myHistory/by-promise"
+            val firstPage = data(call(HttpMethod.GET, "$path?size=1", owner))
+            val firstGroup = firstPage.path("groups").single()
+            firstGroup.path("promiseId").asString() shouldBe first
+            firstGroup.path("verificationCount").asInt() shouldBe 5
+            firstGroup.path("records").values().map { it.path("verificationId").asString() } shouldBe firstIds.take(3)
+            val cheers = firstGroup.path("records")[0].path("cheers").single()
+            cheers.path("type").asString() shouldBe "CONGRATULATIONS"
+            cheers.path("count").asInt() shouldBe 2
+            val cursor = firstGroup.path("nextRecordsCursor").asString()
+            ids(data(call(HttpMethod.GET, "${url(first)}?cursor=$cursor", owner))) shouldBe firstIds.drop(3)
+
+            val nextGroup = firstPage.path("nextCursor").asString()
+            val lastPage = data(call(HttpMethod.GET, "$path?size=1&cursor=$nextGroup", owner))
+            lastPage.path("groups").single().path("promiseId").asString() shouldBe second
+            lastPage.hasNonNull("nextCursor") shouldBe false
+            lastPage.path("groups").single().hasNonNull("nextRecordsCursor") shouldBe false
+            call(HttpMethod.GET, "$path?cursor=invalid", owner).status shouldBe 400
+            call(HttpMethod.GET, path, null).status shouldBe 401
+        }
         test("회원 현지 날짜가 공약의 마지막 날이면 인증하고 첫 온보딩을 완료한다") {
             val now = clock.instant()
             val utcDay = now.atZone(ZoneOffset.UTC).toLocalDate()

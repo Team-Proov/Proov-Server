@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.verification.dto.request.CreateVerificationRequest
+import proov.domain.verification.dto.response.GroupedVerificationPageResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.service.VerificationService
@@ -66,6 +67,26 @@ class VerificationController(private val verificationService: VerificationServic
             verificationService.getPromiseRecords(
                 jwt.requireUserId(),
                 promiseId,
+                cursor,
+                size,
+            ),
+        )
+    }
+
+    @Operation(
+        summary = "공약별로 묶은 내 인증 기록 조회 API",
+        description = "인증이 있는 내 공약을 최근 인증순으로 조회합니다. 공약마다 최신 인증 세 건과 응원을 반환합니다. " +
+            "다음 공약은 nextCursor, 공약 안의 다음 인증은 공약별 인증 기록 API에 nextRecordsCursor를 보내 조회합니다.",
+    )
+    @GetMapping("/users/me/verifications/by-promise")
+    fun getMyGroupedVerifications(
+        @AuthenticationPrincipal jwt: Jwt,
+        @RequestParam(required = false) @Size(max = 64) cursor: String?,
+        @RequestParam(defaultValue = "20") @Min(1) @Max(100) size: Int,
+    ): ResponseEntity<ApiResponse<GroupedVerificationPageResponse>> {
+        return ApiResponse.ok(
+            verificationService.getMyGroupedRecords(
+                jwt.requireUserId(),
                 cursor,
                 size,
             ),

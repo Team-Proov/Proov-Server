@@ -6,10 +6,10 @@ import proov.global.exception.ErrorCode
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
-// 최신순 조회의 마지막 등록 시각과 ID를 함께 전달해 같은 시각에 작성한 인증도 빠짐없이 이어 읽는다.
+// 마지막 시각과 ID를 함께 전달한다. 기록은 인증 ID, 공약별 묶음은 공약 ID로 같은 시각의 순서를 정한다.
 data class VerificationCursor(
     val verifiedAt: Instant,
-    val verificationId: String,
+    val id: String,
 ) {
     companion object {
         private val idPattern = Regex(TsidFormat.PATTERN)
@@ -45,6 +45,6 @@ data class VerificationCursor(
     }
 
     fun encode(): String {
-        return "${verifiedAt}_$verificationId"
+        return "${verifiedAt}_$id"
     }
 }

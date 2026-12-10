@@ -3,8 +3,12 @@ package proov.domain.verification.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.enums.VerificationMode
 import proov.domain.promise.repository.PromiseRepository
 import proov.domain.user.repository.UserRepository
+import proov.domain.verification.dto.response.GroupedVerificationPageResponse
+import proov.domain.verification.dto.response.PromiseVerificationGroupResponse
+import proov.domain.verification.dto.response.VerificationCheerCount
 import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.dto.response.VerificationRecordResponse
@@ -36,6 +40,10 @@ class VerificationService(
         val promise = promiseRepository.findForUpdate(promiseId) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         if (promiseRepository.lockOwnerMembership(promise.groupMemberId, userId) == null) {
             throw CustomException(ErrorCode.FORBIDDEN)
+        }
+
+        if (promise.verificationMode != VerificationMode.TEXT) {
+            throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
         val verifiedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
@@ -87,22 +95,54 @@ class VerificationService(
         return page(records, size)
     }
 
+    // 묶음과 미리보기, 응원 집계를 한 스냅샷에서 읽어 중간 가입 해제나 삭제가 섞이지 않게 한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun getMyGroupedRecords(
+        userId: String,
+        cursor: String?,
+        size: Int,
+    ): GroupedVerificationPageResponse {
+        val groups = verificationRepository.findUserGroups(userId, VerificationCursor.parse(cursor), size + 1)
+        val visible = groups.take(size)
+        if (visible.isEmpty()) {
+            return GroupedVerificationPageResponse(emptyList(), null)
+        }
+        val records = verificationRepository.findGroupPreviews(visible.map { it.promiseId }, PREVIEW_SIZE)
+        val previews = toResponses(records).groupBy { it.promiseId }
+        val result = visible.map { group ->
+            val preview = previews.getValue(group.promiseId)
+            val nextRecordsCursor = if (group.recordCount > preview.size) {
+                val last = preview.last()
+                VerificationCursor(last.verifiedAt, last.verificationId).encode()
+            } else {
+                null
+            }
+            PromiseVerificationGroupResponse(
+                promiseId = group.promiseId,
+                promiseTitle = group.promiseTitle,
+                groupId = group.groupId,
+                groupName = group.groupName,
+                verificationCount = group.recordCount,
+                latestVerifiedAt = group.latestVerifiedAt,
+                records = preview,
+                nextRecordsCursor = nextRecordsCursor,
+            )
+        }
+        val nextCursor = if (groups.size > size) {
+            val last = visible.last()
+            VerificationCursor(last.latestVerifiedAt, last.promiseId).encode()
+        } else {
+            null
+        }
+
+        return GroupedVerificationPageResponse(result, nextCursor)
+    }
+
     private fun page(
         records: List<VerificationRecord>,
         size: Int,
     ): VerificationPageResponse {
-        val visible = records.take(size).map { record ->
-            VerificationRecordResponse(
-                verificationId = record.verificationId,
-                promiseId = record.promiseId,
-                promiseTitle = record.promiseTitle,
-                groupId = record.groupId,
-                groupName = record.groupName,
-                content = record.content,
-                verifiedAt = record.verifiedAt,
-                verifiedOn = record.verifiedAt.atZone(record.ownerTimeZone ?: DEFAULT_TIME_ZONE).toLocalDate(),
-            )
-        }
+        val visible = toResponses(records.take(size))
         val nextCursor = if (records.size > size) {
             val last = visible.last()
             VerificationCursor(last.verifiedAt, last.verificationId).encode()
@@ -113,7 +153,32 @@ class VerificationService(
         return VerificationPageResponse(visible, nextCursor)
     }
 
+    private fun toResponses(
+        records: List<VerificationRecord>,
+    ): List<VerificationRecordResponse> {
+        if (records.isEmpty()) {
+            return emptyList()
+        }
+        val cheers = verificationRepository.countRecordCheers(records.map { it.verificationId })
+            .groupBy({ it.verificationId }, { VerificationCheerCount(it.type, it.count) })
+
+        return records.map { record ->
+            VerificationRecordResponse(
+                verificationId = record.verificationId,
+                promiseId = record.promiseId,
+                promiseTitle = record.promiseTitle,
+                groupId = record.groupId,
+                groupName = record.groupName,
+                content = record.content,
+                cheers = cheers[record.verificationId].orEmpty(),
+                verifiedAt = record.verifiedAt,
+                verifiedOn = record.verifiedAt.atZone(record.ownerTimeZone ?: DEFAULT_TIME_ZONE).toLocalDate(),
+            )
+        }
+    }
+
     companion object {
+        private const val PREVIEW_SIZE = 3
         private val DEFAULT_TIME_ZONE = ZoneId.of("Asia/Seoul")
     }
 }
