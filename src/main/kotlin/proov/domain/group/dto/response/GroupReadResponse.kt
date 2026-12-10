@@ -48,6 +48,8 @@ data class GroupPromiseResponse(
     val title: String,
     val startsOn: LocalDate,
     val endsOn: LocalDate,
+    val weeklyTargetDays: Int,
+    val dailyTargetCount: Int,
     val progressPercent: Int,
 )
 
