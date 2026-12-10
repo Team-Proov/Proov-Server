@@ -31,6 +31,10 @@ spring:
     locale-resolver: fixed
 
 proov:
+  auth:
+    refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
+    refresh-reuse-grace: ${REFRESH_REUSE_GRACE:10s}
+    refresh-cleanup-delay: ${REFRESH_CLEANUP_DELAY:1m}
   jwt:
     issuer: proov
     secret: ${JWT_SECRET}
@@ -45,6 +49,9 @@ proov:
   s3:
     bucket: ${S3_BUCKET:${PHOTO_S3_BUCKET:}}
     region: ${S3_REGION:${PHOTO_S3_REGION:ap-northeast-2}}
+
+springdoc:
+  paths-to-exclude: /api/v1/auth/signup
 
 management:
   endpoints:

@@ -11,5 +11,8 @@ spring:
       ddl-auto: create-drop
 
 proov:
+  auth:
+    # 테스트는 정리 작업을 직접 호출한다. 테스트 시계를 움직이는 동안 자동 실행이 끼어들지 않게 한다.
+    refresh-cleanup-delay: 1h
   jwt:
     secret: "${TEST_JWT_SECRET:${TEST_JWT_SECRET_FALLBACK}}"
