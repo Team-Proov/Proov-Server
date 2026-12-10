@@ -78,7 +78,7 @@ class GroupManagementController(private val groupManagementService: GroupManagem
 
     @Operation(
         summary = "모임 나가기 미리보기 API",
-        description = "나가기를 확인하기 전에 이 모임에서 사라질 내 공약, 인증, 보낸 응원 수를 보여줍니다.",
+        description = "나가기를 확인하기 전에 이 모임에서 사라질 내 공약과 인증, 그 공약과 인증에 받은 응원 수, 내가 보낸 응원 수를 보여줍니다.",
     )
     @GetMapping("/members/me/leave-preview")
     fun previewLeave(

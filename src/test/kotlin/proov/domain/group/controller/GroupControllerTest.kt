@@ -263,18 +263,23 @@ class GroupControllerTest(
                 assertError(removeMember(other, group.id(), "me"), ErrorCode.GROUP_ACCESS_DENIED)
             }
 
-            test("나가기 전 집계와 삭제 대상이 같고 다른 모임에 보낸 응원은 남는다") {
+            test("나가기 전 공약과 인증에 받은 응원을 각각 한 번 세고 이 모임의 내 기록만 지운다") {
                 val owner = createUser()
                 val friend = createUser()
                 val group = data(create(owner))
                 val otherGroup = data(create(owner))
                 val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
-                join(friend, otherGroup.code()).status shouldBe 200
+                val otherFriendId = data(join(friend, otherGroup.code())).path("groupMemberId").asString()
                 val ownRecords = createRecords(friendId)
                 val ownerRecords = createRecords(group.path("groupMemberId").asString())
                 val otherRecords = createRecords(otherGroup.path("groupMemberId").asString())
                 val sentHere = sendCheer(friend, ownerRecords.first)
                 val sentElsewhere = sendCheer(friend, otherRecords.first)
+                val receivedForPromise = sendCheer(owner, ownRecords.first)
+                val receivedForVerification = sendVerificationCheer(owner, ownRecords.second)
+                val receivedElsewhere = sendCheer(owner, createRecords(otherFriendId).first)
+                val removedCheer = sendCheer(owner, ownRecords.first)
+                database.update("update cheers set deleted_at = current_timestamp where id = ?", removedCheer)
 
                 val preview = data(mockMvc.get("/api/v1/groups/{id}/members/me/leave-preview", group.id()) {
                     with(jwt().jwt { it.subject(friend) })
@@ -282,12 +287,16 @@ class GroupControllerTest(
                 preview.path("promiseCount").asLong() shouldBe 1L
                 preview.path("verificationCount").asLong() shouldBe 1L
                 preview.path("sentCheerCount").asLong() shouldBe 1L
+                preview.path("receivedCheerCount").asLong() shouldBe 2L
 
                 removeMember(friend, group.id(), "me").status shouldBe 200
                 recordsAreActive(ownRecords) shouldBe false
                 recordsAreActive(ownerRecords) shouldBe true
                 isActiveCheer(sentHere) shouldBe false
                 isActiveCheer(sentElsewhere) shouldBe true
+                isActiveCheer(receivedForPromise) shouldBe false
+                isActiveCheer(receivedForVerification) shouldBe false
+                isActiveCheer(receivedElsewhere) shouldBe true
                 join(friend, group.code()).status shouldBe 200
                 recordsAreActive(ownRecords) shouldBe false
             }
@@ -878,6 +887,18 @@ class GroupControllerTest(
     ): String {
         return requireNotNull(transactions.execute {
             val cheer = Cheer.createForPromise(senderId, promiseId, CheerType.CHEER_UP)
+            entityManager.persist(cheer)
+            cheer.id
+        })
+    }
+
+    private fun sendVerificationCheer(
+        senderId: String,
+        verificationId: String,
+    ): String {
+        return requireNotNull(transactions.execute {
+            val verification = entityManager.find(Verification::class.java, verificationId)
+            val cheer = Cheer.createForVerification(senderId, verification, CheerType.CHEER_UP)
             entityManager.persist(cheer)
             cheer.id
         })
