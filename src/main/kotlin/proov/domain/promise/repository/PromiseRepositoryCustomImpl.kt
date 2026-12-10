@@ -54,6 +54,21 @@ class PromiseRepositoryCustomImpl(
             .orElse(null)
     }
 
+    // 공약 상세는 홈과 같은 집계를 ID 한 건으로 호출해 달성 기록을 동일하게 읽는다.
+    override fun summarizeActivity(
+        promiseId: String,
+        zoneId: ZoneId,
+        today: LocalDate,
+    ): PromiseActivity {
+        val activityByPromise = summarizeActivities(
+            listOf(promiseId),
+            zoneId,
+            today,
+        )
+
+        return activityByPromise[promiseId] ?: PromiseActivity()
+    }
+
     override fun summarizeActivities(
         promiseIds: Collection<String>,
         zoneId: ZoneId,
@@ -106,7 +121,10 @@ class PromiseRepositoryCustomImpl(
                 zoneId.toPostgresTimeZone(),
             )
             .param("today", today)
-            .param("monday", today.with(DayOfWeek.MONDAY))
+            .param(
+                "monday",
+                today.with(DayOfWeek.MONDAY),
+            )
             .query { row, _ ->
                 row.getString("promise_id") to PromiseActivity(
                     verificationCount = row.getLong("total"),

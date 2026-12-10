@@ -8,15 +8,15 @@ import proov.domain.promise.dto.response.PromiseDetailResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMode
-import proov.domain.promise.repository.PromiseActivity
 import proov.domain.promise.repository.PromiseRepository
-import proov.domain.user.entity.User
 import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
 import java.time.DateTimeException
 import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.roundToInt
 
 @Service
 class PromiseService(
@@ -100,14 +100,11 @@ class PromiseService(
             userId,
         ) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
         val promise = promiseDetail.promise
-        val zone = promiseDetail.ownerTimeZone ?: User.DEFAULT_TIME_ZONE
+        val zone = promiseDetail.ownerTimeZone ?: DEFAULT_TIME_ZONE
         val today = LocalDate.now(clock.withZone(zone))
-        val activity = promiseRepository.summarizeActivities(
-            listOf(promiseId),
-            zone,
-            today,
-        )[promiseId] ?: PromiseActivity()
+        val activity = promiseRepository.summarizeActivity(promiseId, zone, today)
         val target = promise.targetVerificationCount()
+        val percent = (activity.verificationCount * 100.0 / target).coerceAtMost(100.0).roundToInt()
 
         return PromiseDetailResponse(
             promiseId = promise.id,
@@ -124,7 +121,7 @@ class PromiseService(
             revisionCount = promise.revisionCount,
             verificationCount = activity.verificationCount,
             targetVerificationCount = target,
-            achievementRate = activity.achievementRate(target),
+            achievementRate = percent,
             currentStreakDays = activity.currentStreakDays,
         )
     }
@@ -160,7 +157,7 @@ class PromiseService(
     ): LocalDate {
         val owner = userRepository.findById(userId).orElseThrow { CustomException(ErrorCode.RESOURCE_NOT_FOUND) }
 
-        return LocalDate.now(clock.withZone(owner.timeZone ?: User.DEFAULT_TIME_ZONE))
+        return LocalDate.now(clock.withZone(owner.timeZone ?: DEFAULT_TIME_ZONE))
     }
 
     private inline fun <T> withValidSchedule(
@@ -184,5 +181,9 @@ class PromiseService(
                 cause = exception,
             )
         }
+    }
+
+    companion object {
+        private val DEFAULT_TIME_ZONE = ZoneId.of("Asia/Seoul")
     }
 }

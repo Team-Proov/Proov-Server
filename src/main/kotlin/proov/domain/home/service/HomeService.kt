@@ -71,10 +71,20 @@ class HomeService(
             val date = monday.plusDays(offset.toLong())
             val ongoing = weekCards.filter { date in it.startsOn..it.endsOn }
             val counts = ongoing.map { activityByPromise[it.promiseId]?.verificationCountsThisWeek?.get(offset) ?: 0L }
-            HomeCalendarDay(date, counts.sum(), counts.count { it > 0 }, ongoing.size)
+            HomeCalendarDay(
+                date = date,
+                verificationCount = counts.sum(),
+                verifiedPromiseCount = counts.count { it > 0 },
+                ongoingPromiseCount = ongoing.size,
+            )
         }
         val todayCards = weekCards.filter { today in it.startsOn..it.endsOn }
         val verifiedCount = todayCards.count { it.todayVerificationCount > 0 }
+        val weeklyAverage = if (weekCards.isEmpty()) {
+            0
+        } else {
+            weekCards.map { it.achievementRate }.average().roundToInt()
+        }
         val nextStep = when {
             member.onboardingCompleted -> null
             cards.isNotEmpty() -> HomeOnboardingStep.VERIFY_PROMISE
@@ -86,10 +96,14 @@ class HomeService(
             today = today,
             onboardingCompleted = member.onboardingCompleted,
             nextOnboardingStep = nextStep,
-            weeklyAverageAchievementRate = if (weekCards.isEmpty()) 0 else weekCards.map { it.achievementRate }.average().roundToInt(),
+            weeklyAverageAchievementRate = weeklyAverage,
             todayVerificationCount = calendar[today.dayOfWeek.value - 1].verificationCount,
             calendar = calendar,
-            tabCounts = HomePromiseTabCounts(todayCards.size, todayCards.size - verifiedCount, verifiedCount),
+            tabCounts = HomePromiseTabCounts(
+                all = todayCards.size,
+                pending = todayCards.size - verifiedCount,
+                verified = verifiedCount,
+            ),
             promises = todayCards,
         )
     }

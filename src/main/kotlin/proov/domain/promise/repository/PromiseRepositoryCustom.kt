@@ -11,6 +11,12 @@ interface PromiseRepositoryCustom {
         destinationGroupId: String,
     ): String?
 
+    fun summarizeActivity(
+        promiseId: String,
+        zoneId: ZoneId,
+        today: LocalDate,
+    ): PromiseActivity
+
     fun summarizeActivities(
         promiseIds: Collection<String>,
         zoneId: ZoneId,
