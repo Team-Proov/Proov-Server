@@ -18,7 +18,9 @@ class MyPageRepository(
         zone: ZoneId,
         now: Instant,
     ): VerificationStreak {
-        val today = now.atZone(zone).toLocalDate()
+        val yesterday = now.atZone(zone).toLocalDate().minusDays(1)
+        val databaseZone = zone.toPostgresTimeZone()
+        val asOf = Timestamp.from(now)
 
         return jdbc.sql(
             """
@@ -40,11 +42,15 @@ class MyPageRepository(
                 from streaks
             """,
         )
-            .param("zone", zone.toPostgresTimeZone())
+            .param("zone", databaseZone)
             .param("userId", userId)
-            .param("now", Timestamp.from(now))
-            .param("yesterday", today.minusDays(1))
-            .query { row, _ -> VerificationStreak(row.getInt("current"), row.getInt("longest")) }
+            .param("now", asOf)
+            .param("yesterday", yesterday)
+            .query { row, _ ->
+                val current = row.getInt("current")
+                val longest = row.getInt("longest")
+                VerificationStreak(current, longest)
+            }
             .single()
     }
 }

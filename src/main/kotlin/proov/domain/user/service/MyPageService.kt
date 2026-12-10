@@ -19,7 +19,8 @@ class MyPageService(
     ): MyPageResponse {
         val member = userService.getById(userId)
         val zone = member.timeZone ?: DEFAULT_TIME_ZONE
-        val streak = myPageRepository.findVerificationStreak(member.id, zone, clock.instant())
+        val now = clock.instant()
+        val streak = myPageRepository.findVerificationStreak(member.id, zone, now)
 
         return MyPageResponse(member.id, member.nickname, streak.current, streak.longest)
     }

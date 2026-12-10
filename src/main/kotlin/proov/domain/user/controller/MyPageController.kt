@@ -10,7 +10,10 @@ import proov.domain.user.dto.response.MyPageResponse
 import proov.domain.user.service.MyPageService
 import proov.global.common.response.ApiResponse
 
-@Tag(name = "User", description = "내 정보와 닉네임")
+@Tag(
+    name = "User",
+    description = "내 정보와 닉네임",
+)
 @RestController
 class MyPageController(
     private val myPageService: MyPageService,
