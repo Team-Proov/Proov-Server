@@ -148,6 +148,28 @@ class GroupControllerTest(
                 recordsAreActive(ownRecords) shouldBe false
             }
 
+            test("처리 중인 공약이 있으면 나가기는 기록을 보존하고 나중에 다시 요청할 수 있다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner))
+                val memberId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val records = createRecords(memberId)
+
+                Executors.newSingleThreadExecutor().use { executor ->
+                    transactions.executeWithoutResult {
+                        entityManager.createNativeQuery("select id from promises where id = :id for update")
+                            .setParameter("id", records.first)
+                            .singleResult
+                        val response = executor.submit(Callable { removeMember(friend, group.id(), "me") })
+                        assertError(response.get(10, TimeUnit.SECONDS), ErrorCode.GROUP_MEMBER_RECORDS_BUSY)
+                    }
+                }
+                recordsAreActive(records) shouldBe true
+                memberRepository.findByGroupIdAndUserId(group.id(), friend)?.id shouldBe memberId
+                removeMember(friend, group.id(), "me").status shouldBe 200
+                recordsAreActive(records) shouldBe false
+            }
+
             test("초대받은 일반 회원은 자신의 참여만 종료한다") {
                 val owner = createUser()
                 val friend = createUser()

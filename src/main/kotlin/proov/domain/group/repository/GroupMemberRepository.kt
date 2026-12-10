@@ -45,6 +45,24 @@ interface GroupMemberRepository : JpaRepository<GroupMember, String> {
         memberId: String,
     ): Int
 
+    // 공약 수정과 인증은 공약을 먼저 잠글 수 있다. 모임을 잠근 채 그 공약을 기다리지 않고,
+    // 모든 대상 행의 잠금을 얻었을 때만 삭제한다. 잠긴 행을 건너뛴 채 일부만 삭제하지 않는다.
+    @Query(
+        value = """
+            with candidates as materialized (
+                select id from promises where group_member_id = :memberId and deleted_at is null
+            ), locked as materialized (
+                select p.id from promises p join candidates c on c.id = p.id
+                order by p.id for update of p skip locked
+            )
+            select (select count(*) from candidates) = (select count(*) from locked)
+        """,
+        nativeQuery = true,
+    )
+    fun lockAllMemberPromises(
+        memberId: String,
+    ): Boolean
+
     // 참여가 끝난 회원의 공약과 인증을 같은 트랜잭션에서 숨긴다. 공약 버전도 올려 동시 수정을 막는다.
     @Modifying
     @Query(

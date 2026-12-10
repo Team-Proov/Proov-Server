@@ -40,6 +40,7 @@ enum class ErrorCode(
     // 409 Conflict
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
+    GROUP_MEMBER_RECORDS_BUSY(HttpStatus.CONFLICT, "참여자의 공약을 처리 중입니다. 잠시 후 다시 시도해 주세요."),
     GROUP_OWNER_CANNOT_LEAVE(HttpStatus.CONFLICT, "모임장은 나가기 대신 모임을 종료해야 합니다."),
     GROUP_CLOSED(HttpStatus.CONFLICT, "종료된 모임입니다."),
     GROUP_CAPACITY_BELOW_MEMBER_COUNT(HttpStatus.CONFLICT, "현재 참여 인원보다 정원을 줄일 수 없습니다."),

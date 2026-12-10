@@ -95,6 +95,10 @@ class GroupManagementService(
     private fun removeMemberRecords(
         member: GroupMember,
     ) {
+        if (!memberRepository.lockAllMemberPromises(member.id)) {
+            throw CustomException(ErrorCode.GROUP_MEMBER_RECORDS_BUSY)
+        }
+
         memberRepository.deleteSentCheers(member.groupId, member.userId)
         memberRepository.deleteMemberRecords(member.id)
         events.publishEvent(GroupMemberRecordsRemoved(member.id))
