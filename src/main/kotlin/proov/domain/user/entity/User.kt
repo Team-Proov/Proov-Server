@@ -8,7 +8,7 @@ import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.model.UserNickname
-import proov.global.common.entity.BaseEntity
+import proov.global.common.entity.TsidEntity
 import java.time.ZoneId
 
 @Entity
@@ -23,7 +23,7 @@ class User(
     socialProvider: SocialProvider,
     socialId: String,
     userNickname: UserNickname,
-) : BaseEntity() {
+) : TsidEntity() {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, comment = "소셜 로그인 제공자")
@@ -68,6 +68,7 @@ class User(
         ): User {
             val validatedNickname = UserNickname(nickname)
             require(nicknameKey == null || nicknameKey == validatedNickname.comparisonKey) { "닉네임과 비교 키가 일치해야 합니다." }
+
             return User(socialProvider, socialId, validatedNickname)
         }
     }
