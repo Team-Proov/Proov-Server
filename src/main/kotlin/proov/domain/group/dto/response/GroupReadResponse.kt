@@ -52,6 +52,6 @@ data class GroupVerificationResponse(
     val promiseId: String,
     val promiseTitle: String,
     val authorNickname: String,
-    val content: String,
+    val content: String?,
     val verifiedAt: Instant,
 )
