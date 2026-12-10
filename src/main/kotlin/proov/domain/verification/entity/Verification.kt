@@ -1,9 +1,7 @@
 package proov.domain.verification.entity
 
-import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
-import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import jakarta.validation.constraints.NotBlank
@@ -26,10 +24,7 @@ class Verification(
     val promiseId: String,
 
     @field:NotBlank
-    @field:CodePointLength(
-        min = MIN_CONTENT_LENGTH,
-        max = MAX_CONTENT_LENGTH,
-    )
+    @field:CodePointLength(min = MIN_CONTENT_LENGTH, max = MAX_CONTENT_LENGTH)
     @Column(nullable = false, length = MAX_CONTENT_LENGTH, updatable = false, comment = "텍스트 인증 내용")
     val content: String,
 
@@ -37,12 +32,6 @@ class Verification(
     @Column(nullable = false, updatable = false, comment = "인증 등록 일시")
     val verifiedAt: Instant,
 ) : BaseEntity() {
-    @Id
-    @Tsid
-    @Column(length = 13, comment = "인증 IDX")
-    lateinit var id: String
-        protected set
-
     companion object {
         const val MIN_CONTENT_LENGTH = 15
         const val MAX_CONTENT_LENGTH = 300

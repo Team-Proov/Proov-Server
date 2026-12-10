@@ -216,7 +216,7 @@ class GroupControllerTest(
                 )
             }
 
-            test("초대 코드 충돌 시 롤백한 뒤 새 코드로 다시 생성한다") {
+            test("이미 발급한 코드는 건너뛰고 다음 후보로 모임을 생성한다") {
                 val userId = createUser()
                 val existingGroup = data(create(userId))
                 clearMocks(codeGenerator)
@@ -232,6 +232,20 @@ class GroupControllerTest(
                 groupRepository.count() shouldBe 2L
                 memberRepository.count() shouldBe 2L
                 verify(exactly = 2) { codeGenerator.generate() }
+            }
+
+            test("기존 모임의 코드와 폐기 이력은 건너뛰고 I, L, O, U가 있는 코드를 발급한다") {
+                val owner = createUser()
+                val legacyGroup = data(create(owner))
+                database.update("delete from issued_group_invite_codes where code = ?", legacyGroup.code())
+                database.update("insert into issued_group_invite_codes (code) values (?)", "RETIRED1")
+                every { codeGenerator.generate() } returnsMany listOf(legacyGroup.code(), "RETIRED1", "ILOU1234")
+
+                val created = data(create(owner))
+                created.code() shouldBe "ILOU1234"
+                val member = createUser()
+                data(lookup(member, "ilou1234")).id() shouldBe created.id()
+                join(member, "ILOU1234").status shouldBe 200
             }
 
             test("코드 충돌이 반복되면 제한된 횟수 후 503이며 반쪽 모임을 남기지 않는다") {
@@ -347,7 +361,7 @@ class GroupControllerTest(
                     ErrorCode.INVALID_INPUT,
                 )
                 assertError(
-                    lookup(userId, "ABCD123O"),
+                    lookup(userId, "ABCD123"),
                     ErrorCode.INVALID_INPUT,
                 )
             }
