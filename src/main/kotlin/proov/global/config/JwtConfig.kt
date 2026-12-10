@@ -13,6 +13,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import proov.domain.auth.component.AccessTokenSessionValidator
 import proov.global.auth.jwt.components.AccessTokenExpiryValidator
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -34,20 +35,27 @@ class JwtConfig(
     }
 
     @Bean
-    fun jwtDecoder(): JwtDecoder {
+    fun jwtDecoder(
+        sessionValidator: AccessTokenSessionValidator,
+    ): JwtDecoder {
         return NimbusJwtDecoder.withSecretKey(secretKey)
             .macAlgorithm(MacAlgorithm.HS256)
             .build()
             .apply {
-                // 서명 검증 후 시간과 iss를 확인한다. 시간 검증만 별도로 조합해 만료 오류 코드를 구분한다.
-                setJwtValidator(
-                    DelegatingOAuth2TokenValidator(
-                        AccessTokenExpiryValidator(),
-                        JwtIssuerValidator(properties.issuer),
-                        // 컨트롤러에 도달하기 전에 회원 IDX가 없는 토큰을 401로 거절한다.
-                        JwtClaimValidator<String>(JwtClaimNames.SUB) { it.isNotBlank() },
-                    ),
+                val claimsValidator = DelegatingOAuth2TokenValidator(
+                    AccessTokenExpiryValidator(),
+                    JwtIssuerValidator(properties.issuer),
+                    JwtClaimValidator<String>(JwtClaimNames.SUB) { !it.isNullOrBlank() },
                 )
+                // 잘못된 토큰은 DB 조회 전에 거절해 저장소 상태와 관계없이 401을 유지한다.
+                setJwtValidator { token ->
+                    val claimsValidationResult = claimsValidator.validate(token)
+                    if (claimsValidationResult.hasErrors()) {
+                        claimsValidationResult
+                    } else {
+                        sessionValidator.validate(token)
+                    }
+                }
             }
     }
 }

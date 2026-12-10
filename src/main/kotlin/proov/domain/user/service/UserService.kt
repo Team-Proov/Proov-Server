@@ -39,6 +39,16 @@ class UserService(
         )
     }
 
+    // 기본 REQUIRED 전파로 AuthService가 연 트랜잭션에 참여한다. 별도 트랜잭션을 하나 더 열지 않는다.
+    // 회원 행 잠금도 이 메서드 반환 시점이 아닌 바깥 AuthService의 커밋·롤백 시점에 해제된다.
+    @Transactional
+    fun findBySocialAccountForUpdate(
+        socialProvider: SocialProvider,
+        socialId: String,
+    ): User? {
+        return userRepository.findBySocialAccountForUpdate(socialProvider, socialId)
+    }
+
     @Transactional(readOnly = true)
     fun findBySocialAccount(
         socialProvider: SocialProvider,

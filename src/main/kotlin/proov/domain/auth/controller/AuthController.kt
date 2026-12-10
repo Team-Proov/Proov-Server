@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.auth.dto.request.LoginRequest
+import proov.domain.auth.dto.request.RefreshTokenRequest
 import proov.domain.auth.dto.request.SignUpRequest
 import proov.domain.auth.dto.response.LoginResponse
 import proov.domain.auth.dto.response.TokenResponse
@@ -47,5 +48,34 @@ class AuthController(
         @Valid @RequestBody request: SignUpRequest,
     ): ResponseEntity<ApiResponse<TokenResponse>> {
         return ApiResponse.created(authFacade.signUp(request.toCommand()))
+    }
+
+    @Operation(
+        summary = "토큰 재발급 API",
+        description = "Proov는 로그인할 때마다 세션 ID(sid)를 발급합니다. 요청 본문에 Refresh Token을 보내면 " +
+            "해당 토큰을 사용 처리하고 같은 sid의 새 Access Token과 Refresh Token을 발급합니다. " +
+            "세션 만료 시각은 최초 로그인 때 정한 값으로 유지됩니다. 기존 Access Token은 세션이 유효한 동안 " +
+            "각 토큰의 만료 시각까지 사용할 수 있습니다.",
+    )
+    @PostMapping("/refresh")
+    fun refresh(
+        @Valid @RequestBody request: RefreshTokenRequest,
+    ): ResponseEntity<ApiResponse<TokenResponse>> {
+        return ApiResponse.ok(authFacade.refresh(request.refreshToken))
+    }
+
+    @Operation(
+        summary = "로그아웃 API",
+        description = "요청 본문에 Refresh Token을 보내면 그 토큰의 세션 ID(sid)에 속한 모든 Refresh Token을 폐기합니다. " +
+            "같은 sid를 담은 모든 Access Token은 다음 보호 API 요청부터 거절됩니다. " +
+            "다른 로그인 세션의 토큰은 계속 사용할 수 있습니다.",
+    )
+    @PostMapping("/logout")
+    fun logout(
+        @Valid @RequestBody request: RefreshTokenRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        authFacade.logout(request.refreshToken)
+
+        return ApiResponse.ok()
     }
 }

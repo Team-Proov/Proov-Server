@@ -5,6 +5,8 @@ import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.security.authentication.InsufficientAuthenticationException
 import org.springframework.security.core.AuthenticationException
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes
 import org.springframework.security.oauth2.jwt.JwtValidationException
 import org.springframework.security.web.AuthenticationEntryPoint
 import org.springframework.stereotype.Component
@@ -13,8 +15,7 @@ import proov.global.auth.jwt.components.AccessTokenExpiryValidator
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 
-// Security 필터의 인증 실패를 401 공통 응답으로 연결한다. Controller에서 제출받은 소셜 ID 토큰 오류는 이 경로가 아니다.
-// BearerTokenAuthenticationFilter 또는 ExceptionTranslationFilter → 이 진입점 → GlobalExceptionHandler 순서로 처리한다.
+// 필터에서 발생한 인증 실패와 세션 조회 오류를 MVC의 공통 예외 처리기로 전달한다.
 @Component
 class JwtAuthenticationEntryPoint(
     @Qualifier("handlerExceptionResolver")
@@ -26,27 +27,25 @@ class JwtAuthenticationEntryPoint(
         response: HttpServletResponse,
         authException: AuthenticationException,
     ) {
-        // 토큰 부재, 만료와 그 외 오류를 구분해야 앱이 로그인이나 재발급을 선택할 수 있다.
-        val errorCode = when {
-            authException is InsufficientAuthenticationException -> ErrorCode.UNAUTHORIZED
-            authException.hasExpiredTokenError() -> ErrorCode.EXPIRED_TOKEN
-            else -> ErrorCode.INVALID_TOKEN
+        val exceptionToResolve = when {
+            // DB 장애 같은 서버 오류는 원인을 보존해야 공통 핸들러가 503/500으로 구분한다.
+            // 이를 401로 바꾸면 앱이 정상 토큰을 버리고 불필요한 재로그인을 요구하게 된다.
+            authException is OAuth2AuthenticationException && authException.error.errorCode == OAuth2ErrorCodes.SERVER_ERROR -> authException
+
+            authException is InsufficientAuthenticationException -> CustomException(ErrorCode.UNAUTHORIZED)
+
+            authException.hasExpiredTokenError() -> CustomException(ErrorCode.EXPIRED_TOKEN)
+
+            else -> CustomException(ErrorCode.INVALID_TOKEN)
         }
 
-        // 필터는 DispatcherServlet보다 앞에서 실행되므로 MVC 예외 처리기로 명시적으로 전달한다.
-        resolver.resolveException(
-            request,
-            response,
-            null,
-            CustomException(errorCode),
-        )
+        // 인증 필터에서 실패해 아직 MVC 핸들러가 정해지지 않았으므로 handler 자리에 null을 전달한다.
+        resolver.resolveException(request, response, null, exceptionToResolve)
     }
 
     private fun Throwable.hasExpiredTokenError(): Boolean {
         return generateSequence(this) { it.cause }
             .filterIsInstance<JwtValidationException>()
-            .any { validationException ->
-                validationException.errors.any { it.errorCode == AccessTokenExpiryValidator.EXPIRED_TOKEN }
-            }
+            .any { exception -> exception.errors.any { it.errorCode == AccessTokenExpiryValidator.EXPIRED_TOKEN } }
     }
 }

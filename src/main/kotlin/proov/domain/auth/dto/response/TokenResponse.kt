@@ -6,12 +6,20 @@ import java.time.Instant
 class TokenResponse private constructor(
     val accessToken: String,
     val accessTokenExpiresAt: Instant,
+    val refreshToken: String,
+    val refreshTokenExpiresAt: Instant,
 ) {
     companion object {
         fun from(
             accessToken: TokenDto,
+            refreshToken: TokenDto,
         ): TokenResponse {
-            return TokenResponse(accessToken.value, accessToken.expiresAt)
+            return TokenResponse(
+                accessToken = accessToken.value,
+                accessTokenExpiresAt = accessToken.expiresAt,
+                refreshToken = refreshToken.value,
+                refreshTokenExpiresAt = refreshToken.expiresAt,
+            )
         }
     }
 }
