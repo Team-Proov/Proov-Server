@@ -23,7 +23,9 @@ enum class ErrorCode(
 
     // 403 Forbidden
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
-    GROUP_ACCESS_DENIED(HttpStatus.FORBIDDEN, "참여 중인 모임만 조회할 수 있습니다."),
+    GROUP_ACCESS_DENIED(HttpStatus.FORBIDDEN, "모임 참여 권한이 필요합니다."),
+    GROUP_OWNER_REQUIRED(HttpStatus.FORBIDDEN, "모임장만 할 수 있는 작업입니다."),
+    GROUP_REJOIN_DENIED(HttpStatus.FORBIDDEN, "내보내진 모임의 초대 코드로 다시 가입할 수 없습니다."),
 
     // 404 Not Found
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
@@ -38,7 +40,9 @@ enum class ErrorCode(
     // 409 Conflict
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
+    GROUP_OWNER_CANNOT_LEAVE(HttpStatus.CONFLICT, "모임장은 나가기 대신 모임을 종료해야 합니다."),
     GROUP_CLOSED(HttpStatus.CONFLICT, "종료된 모임입니다."),
+    GROUP_CAPACITY_BELOW_MEMBER_COUNT(HttpStatus.CONFLICT, "현재 참여 인원보다 정원을 줄일 수 없습니다."),
     GROUP_FULL(HttpStatus.CONFLICT, "모임 정원이 찼습니다."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),

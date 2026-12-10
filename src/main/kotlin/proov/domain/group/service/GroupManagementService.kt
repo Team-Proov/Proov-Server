@@ -1,0 +1,139 @@
+package proov.domain.group.service
+
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.dto.response.GroupLeavePreviewResponse
+import proov.domain.group.entity.Group
+import proov.domain.group.entity.GroupMember
+import proov.domain.group.enums.GroupMemberRole
+import proov.domain.group.repository.GroupMemberRepository
+import proov.domain.group.repository.GroupRepository
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
+import java.time.Clock
+
+// 가입과 같은 모임 행을 먼저 잠가 참여자 수, 권한, 종료 여부를 한 트랜잭션에서 결정한다.
+@Service
+class GroupManagementService(
+    private val groupRepository: GroupRepository,
+    private val memberRepository: GroupMemberRepository,
+    private val clock: Clock,
+) {
+    @Transactional
+    fun updateGroup(
+        groupId: String,
+        userId: String,
+        name: String,
+        capacity: Int,
+    ) {
+        val group = lockOwnedGroup(groupId, userId)
+        requireOpen(group)
+
+        if (capacity < memberRepository.countByGroupId(groupId)) {
+            throw CustomException(ErrorCode.GROUP_CAPACITY_BELOW_MEMBER_COUNT)
+        }
+
+        group.updateInformation(name, capacity)
+    }
+
+    @Transactional
+    fun endGroup(
+        groupId: String,
+        userId: String,
+    ) {
+        val group = lockOwnedGroup(groupId, userId)
+        group.markAsEnded(clock.instant())
+    }
+
+    @Transactional
+    fun expelMember(
+        groupId: String,
+        userId: String,
+        memberId: String,
+    ) {
+        val group = lockOwnedGroup(groupId, userId)
+        requireOpen(group)
+
+        // 상세 화면에서 선택한 참여가 아직 같은 모임에 있는지 확인한다. 모임장은 내보낼 수 없다.
+        val target = memberRepository.findByGroupIdAndId(groupId, memberId)
+            ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
+        if (target.role == GroupMemberRole.OWNER) {
+            throw CustomException(ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+        }
+
+        memberRepository.deleteSentCheers(groupId, target.userId)
+        memberRepository.deleteMemberRecords(target.id)
+        memberRepository.expelMember(target.id)
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun previewLeave(
+        groupId: String,
+        userId: String,
+    ): GroupLeavePreviewResponse {
+        val group = groupRepository.findById(groupId).orElseThrow { CustomException(ErrorCode.GROUP_NOT_FOUND) }
+        val member = requireLeavingMember(group, userId)
+
+        return memberRepository.countLeaveRecords(groupId, member.id, userId)
+    }
+
+    @Transactional
+    fun leaveGroup(
+        groupId: String,
+        userId: String,
+    ) {
+        val group = lockGroup(groupId)
+        val member = requireLeavingMember(group, userId)
+        memberRepository.deleteSentCheers(groupId, userId)
+        memberRepository.deleteMemberRecords(member.id)
+        memberRepository.delete(member)
+    }
+
+    private fun requireLeavingMember(
+        group: Group,
+        userId: String,
+    ): GroupMember {
+        val member = requireMembership(group.id, userId)
+        requireOpen(group)
+        if (member.role == GroupMemberRole.OWNER) {
+            throw CustomException(ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+        }
+
+        return member
+    }
+
+    private fun lockOwnedGroup(
+        groupId: String,
+        userId: String,
+    ): Group {
+        val group = lockGroup(groupId)
+        if (requireMembership(groupId, userId).role != GroupMemberRole.OWNER) {
+            throw CustomException(ErrorCode.GROUP_OWNER_REQUIRED)
+        }
+
+        return group
+    }
+
+    private fun lockGroup(
+        groupId: String,
+    ): Group {
+        return groupRepository.findByIdForUpdate(groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+    }
+
+    private fun requireMembership(
+        groupId: String,
+        userId: String,
+    ): GroupMember {
+        return memberRepository.findByGroupIdAndUserId(groupId, userId)
+            ?: throw CustomException(ErrorCode.GROUP_ACCESS_DENIED)
+    }
+
+    private fun requireOpen(
+        group: Group,
+    ) {
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_CLOSED)
+        }
+    }
+}

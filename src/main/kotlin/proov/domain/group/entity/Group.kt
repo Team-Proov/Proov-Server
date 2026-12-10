@@ -31,8 +31,7 @@ class Group(
     @Column(nullable = false, updatable = false, comment = "초대 코드")
     val inviteCode: String,
 
-    @Column(nullable = false, comment = "모임 정원")
-    val capacity: Int = DEFAULT_CAPACITY,
+    capacity: Int = DEFAULT_CAPACITY,
 ) : BaseEntity() {
     @Id
     @Tsid
@@ -42,7 +41,12 @@ class Group(
 
     @field:ValidGroupName
     @Column(nullable = false, length = MAX_NAME_STORAGE_LENGTH, comment = "모임 이름")
-    val name: String = normalizeName(name)
+    var name: String = normalizeName(name)
+        protected set
+
+    @Column(nullable = false, comment = "모임 정원")
+    var capacity: Int = capacity
+        protected set
 
     @Column(comment = "모임 종료 일시")
     var endedAt: Instant? = null
@@ -83,6 +87,15 @@ class Group(
         }
 
         private val CONSECUTIVE_SPACES = Regex("[\\p{Zs}]+")
+    }
+
+    fun updateInformation(
+        name: String,
+        capacity: Int,
+    ) {
+        require(capacity in MIN_CAPACITY..MAX_CAPACITY)
+        this.name = normalizeName(name)
+        this.capacity = capacity
     }
 
     // 종료 요청을 다시 받아도 최초 종료 시각은 바꾸지 않는다.

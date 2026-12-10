@@ -9,6 +9,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.verify
+import jakarta.persistence.EntityManager
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.MediaType
@@ -16,13 +17,19 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.put
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
+import proov.domain.cheer.entity.Cheer
+import proov.domain.cheer.enums.CheerType
 import proov.domain.group.component.InviteCodeGenerator
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.model.GroupInviteCode
+import proov.domain.promise.entity.Promise
+import proov.domain.verification.entity.Verification
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
 import proov.domain.user.entity.User
@@ -33,6 +40,8 @@ import proov.fixtures.createGroupRequestFixture
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.Instant
+import java.time.LocalDate
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -45,6 +54,7 @@ class GroupControllerTest(
     @Autowired private val groupRepository: GroupRepository,
     @Autowired private val memberRepository: GroupMemberRepository,
     @Autowired private val database: JdbcTemplate,
+    @Autowired private val entityManager: EntityManager,
     @Autowired private val userRepository: UserRepository,
     @Autowired private val events: ApplicationEventPublisher,
     @Autowired private val transactions: TransactionTemplate,
@@ -58,6 +68,96 @@ class GroupControllerTest(
         beforeTest {
             userSequence = 0
             clearMocks(codeGenerator)
+        }
+
+        context("모임 관리 권한과 기록") {
+            test("생성자만 수정하고 종료할 수 있으며 최초 종료 시각을 유지한다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner, mapOf("name" to "스터디", "capacity" to 3)))
+                join(friend, group.code()).status shouldBe 200
+
+                assertError(updateGroup(friend, group.id(), 3), ErrorCode.GROUP_OWNER_REQUIRED)
+                assertError(updateGroup(owner, group.id(), 1), ErrorCode.GROUP_CAPACITY_BELOW_MEMBER_COUNT)
+                updateGroup(owner, group.id(), 2).status shouldBe 200
+                groupRepository.findById(group.id()).get().name shouldBe "새 모임"
+                assertError(endGroup(friend, group.id()), ErrorCode.GROUP_OWNER_REQUIRED)
+                endGroup(owner, group.id()).status shouldBe 200
+                val firstEnd = requireNotNull(groupRepository.findById(group.id()).get().endedAt)
+                endGroup(owner, group.id()).status shouldBe 200
+                groupRepository.findById(group.id()).get().endedAt shouldBe firstEnd
+                memberRepository.countByGroupId(group.id()) shouldBe 2L
+                assertError(updateGroup(owner, group.id(), 3), ErrorCode.GROUP_CLOSED)
+            }
+
+            test("참여자를 내보내면 그 참여의 공약과 인증만 삭제하고 동일 코드 재가입을 막는다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner, mapOf("name" to "운동", "capacity" to 3)))
+                val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val ownerId = group.path("groupMemberId").asString()
+                val friendRecords = createRecords(friendId)
+                val ownerRecords = createRecords(ownerId)
+
+                assertError(removeMember(friend, group.id(), ownerId), ErrorCode.GROUP_OWNER_REQUIRED)
+                assertError(removeMember(owner, group.id(), ownerId), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                removeMember(owner, group.id(), friendId).status shouldBe 200
+                recordsAreActive(friendRecords) shouldBe false
+                recordsAreActive(ownerRecords) shouldBe true
+                memberRepository.countByGroupId(group.id()) shouldBe 1L
+                assertError(join(friend, group.code()), ErrorCode.GROUP_REJOIN_DENIED)
+            }
+
+            test("다른 모임의 참여 ID로 내보낼 수 없고 모임장은 나갈 수 없다") {
+                val owner = createUser()
+                val other = createUser()
+                val group = data(create(owner))
+                val otherGroup = data(create(other))
+
+                assertError(removeMember(owner, group.id(), otherGroup.path("groupMemberId").asString()), ErrorCode.RESOURCE_NOT_FOUND)
+                assertError(removeMember(owner, group.id(), "me"), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                assertError(removeMember(other, group.id(), "me"), ErrorCode.GROUP_ACCESS_DENIED)
+            }
+
+            test("나가기 전 집계와 삭제 대상이 같고 다른 모임에 보낸 응원은 남는다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner))
+                val otherGroup = data(create(owner))
+                val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
+                join(friend, otherGroup.code()).status shouldBe 200
+                val ownRecords = createRecords(friendId)
+                val ownerRecords = createRecords(group.path("groupMemberId").asString())
+                val otherRecords = createRecords(otherGroup.path("groupMemberId").asString())
+                val sentHere = sendCheer(friend, ownerRecords.first)
+                val sentElsewhere = sendCheer(friend, otherRecords.first)
+
+                val preview = data(mockMvc.get("/api/v1/groups/{id}/members/me/leave-preview", group.id()) {
+                    with(jwt().jwt { it.subject(friend) })
+                }.andReturn().response)
+                preview.path("promiseCount").asLong() shouldBe 1L
+                preview.path("verificationCount").asLong() shouldBe 1L
+                preview.path("sentCheerCount").asLong() shouldBe 1L
+
+                removeMember(friend, group.id(), "me").status shouldBe 200
+                recordsAreActive(ownRecords) shouldBe false
+                recordsAreActive(ownerRecords) shouldBe true
+                isActiveCheer(sentHere) shouldBe false
+                isActiveCheer(sentElsewhere) shouldBe true
+                join(friend, group.code()).status shouldBe 200
+                recordsAreActive(ownRecords) shouldBe false
+            }
+
+            test("초대받은 일반 회원은 자신의 참여만 종료한다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner, mapOf("name" to "운동", "capacity" to 2)))
+                join(friend, group.code()).status shouldBe 200
+
+                removeMember(friend, group.id(), "me").status shouldBe 200
+                memberRepository.countByGroupId(group.id()) shouldBe 1L
+                memberRepository.findByGroupIdAndUserId(group.id(), friend) shouldBe null
+            }
         }
 
         context("POST /api/v1/groups") {
@@ -584,6 +684,77 @@ class GroupControllerTest(
                 )
             }
         }
+    }
+
+    private fun isActiveCheer(
+        id: String,
+    ): Boolean {
+        return database.queryForObject("select deleted_at is null from cheers where id = ?", Boolean::class.java, id) == true
+    }
+
+    private fun sendCheer(
+        senderId: String,
+        promiseId: String,
+    ): String {
+        return requireNotNull(transactions.execute {
+            val cheer = Cheer.createForPromise(senderId, promiseId, CheerType.CHEER_UP)
+            entityManager.persist(cheer)
+            cheer.id
+        })
+    }
+
+    private fun createRecords(
+        memberId: String,
+    ): Pair<String, String> {
+        return requireNotNull(transactions.execute {
+            val today = LocalDate.of(2026, 12, 10)
+            val promise = Promise.create(memberId, "걷기", 3, 1, today, today.plusWeeks(4), today)
+            entityManager.persist(promise)
+            val verification = Verification.create(promise.id, "오늘의 운동 목표를 모두 완료했습니다.", Instant.parse("2026-12-10T00:00:00Z"))
+            entityManager.persist(verification)
+            promise.id to verification.id
+        })
+    }
+
+    private fun recordsAreActive(
+        records: Pair<String, String>,
+    ): Boolean {
+        val promiseActive = database.queryForObject("select deleted_at is null from promises where id = ?", Boolean::class.java, records.first)
+        val verificationActive = database.queryForObject("select deleted_at is null from verifications where id = ?", Boolean::class.java, records.second)
+        promiseActive shouldBe verificationActive
+
+        return promiseActive == true
+    }
+
+    private fun updateGroup(
+        userId: String,
+        groupId: String,
+        capacity: Int,
+    ): MockHttpServletResponse {
+        return mockMvc.put("/api/v1/groups/$groupId") {
+            with(jwt().jwt { it.subject(userId) })
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(mapOf("name" to "새  모임", "capacity" to capacity))
+        }.andReturn().response
+    }
+
+    private fun endGroup(
+        userId: String,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/groups/$groupId/end") {
+            with(jwt().jwt { it.subject(userId) })
+        }.andReturn().response
+    }
+
+    private fun removeMember(
+        userId: String,
+        groupId: String,
+        memberId: String,
+    ): MockHttpServletResponse {
+        return mockMvc.delete("/api/v1/groups/$groupId/members/$memberId") {
+            with(jwt().jwt { it.subject(userId) })
+        }.andReturn().response
     }
 
     private fun createUser(): String {
