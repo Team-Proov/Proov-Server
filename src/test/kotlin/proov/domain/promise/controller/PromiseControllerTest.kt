@@ -548,7 +548,7 @@ class PromiseControllerTest(
         zone: ZoneId? = null,
     ): User {
         return tx.execute {
-            val user = User.create(SocialProvider.GOOGLE, name, name, name)
+            val user = User.create(SocialProvider.GOOGLE, name, name)
             if (zone != null) {
                 user.updateTimeZone(zone)
             }
