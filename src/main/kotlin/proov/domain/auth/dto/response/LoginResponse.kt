@@ -11,13 +11,13 @@ class LoginResponse private constructor(
         get() = tokens != null
 
     companion object {
-        fun signedIn(
+        fun from(
             tokens: TokenResponse,
         ): LoginResponse {
             return LoginResponse(tokens)
         }
 
-        fun signupRequired(): LoginResponse {
+        fun signUpRequired(): LoginResponse {
             return LoginResponse(null)
         }
     }

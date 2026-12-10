@@ -38,8 +38,12 @@ class SecurityConfig(
 
             // 로그인과 공개 운영 경로만 익명으로 허용한다. 현재 나머지 경로는 인증 여부만 확인한다.
             authorizeHttpRequests {
-                PERMIT_ALL.forEach { authorize(it, permitAll) }
-                PUBLIC_API.forEach { authorize(it, permitAll) }
+                PERMIT_ALL.forEach {
+                    authorize(it, permitAll)
+                }
+                PUBLIC_API.forEach {
+                    authorize(it, permitAll)
+                }
                 authorize(anyRequest, authenticated)
             }
 
@@ -47,7 +51,7 @@ class SecurityConfig(
                 // 직접 JWT 필터를 만들지 않고 Spring의 Bearer 필터와 JwtDecoder로 우리 Access Token을 검증한다.
                 jwt { }
 
-                // 로그인은 본문의 ID 토큰으로 인증한다. 앱에 남은 오래된 Bearer 헤더가 새 로그인을 막지 않게 한다.
+                // 공개 경로에서는 Bearer 헤더를 건너뛴다. 재발급과 로그아웃은 본문의 Refresh Token으로 세션을 찾는다.
                 bearerTokenResolver = BearerTokenResolver { request ->
                     if (PUBLIC_API.any { it.matches(request) }) {
                         null
@@ -77,7 +81,10 @@ class SecurityConfig(
         private val PUBLIC_API: List<RequestMatcher> = PathPatternRequestMatcher.withDefaults().run {
             listOf(
                 matcher(HttpMethod.POST, "/api/v1/auth/login"),
+                matcher(HttpMethod.POST, "/api/v1/auth/sign-up"),
                 matcher(HttpMethod.POST, "/api/v1/auth/signup"),
+                matcher(HttpMethod.POST, "/api/v1/auth/refresh"),
+                matcher(HttpMethod.POST, "/api/v1/auth/logout"),
                 matcher(HttpMethod.GET, "/api/v1/nicknames/availability"),
             )
         }
@@ -87,10 +94,8 @@ class SecurityConfig(
             "/swagger-ui.html",
             "/swagger-ui/**",
             "/v3/api-docs/**",
-
             // 로드밸런서와 배포 환경의 상태 점검에 필요한 경로만 공개한다.
             "/actuator/health",
-
             // 오류 디스패치가 다시 인증에 막혀 원래 오류를 덮어쓰지 않게 한다.
             "/error",
         )

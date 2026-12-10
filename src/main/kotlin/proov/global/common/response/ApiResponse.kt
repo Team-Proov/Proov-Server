@@ -10,11 +10,35 @@ class ApiResponse<T> private constructor(
     val data: T?,
 ) {
     companion object {
-        fun <T> ok(data: T): ResponseEntity<ApiResponse<T>> = of(HttpStatus.OK, "요청에 성공했습니다.", data)
+        fun <T> ok(
+            data: T,
+        ): ResponseEntity<ApiResponse<T>> {
+            return of(HttpStatus.OK, "요청에 성공했습니다.", data)
+        }
 
-        fun <T> created(data: T): ResponseEntity<ApiResponse<T>> = of(HttpStatus.CREATED, "생성되었습니다.", data)
+        fun ok(): ResponseEntity<ApiResponse<Unit>> {
+            return of(HttpStatus.OK, "요청에 성공했습니다.", null)
+        }
 
-        private fun <T> of(status: HttpStatus, message: String, data: T): ResponseEntity<ApiResponse<T>> =
-            ResponseEntity.status(status).body(ApiResponse(status.value(), status.name, message, data))
+        fun <T> created(
+            data: T,
+        ): ResponseEntity<ApiResponse<T>> {
+            return of(HttpStatus.CREATED, "생성되었습니다.", data)
+        }
+
+        private fun <T> of(
+            status: HttpStatus,
+            message: String,
+            data: T?,
+        ): ResponseEntity<ApiResponse<T>> {
+            return ResponseEntity.status(status).body(
+                ApiResponse(
+                    status.value(),
+                    status.name,
+                    message,
+                    data,
+                ),
+            )
+        }
     }
 }
