@@ -91,6 +91,34 @@ class GroupControllerTest(
                 assertError(updateGroup(owner, group.id(), 3), ErrorCode.GROUP_CLOSED)
             }
 
+            test("미리보기 후 모임 이름과 정원이 바뀌면 가입 거절 뒤 같은 코드로 최신 상태를 조회한다") {
+                val owner = createUser()
+                val viewer = createUser()
+                val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 2)))
+                val code = group.code()
+
+                val firstResponse = getInvitationPreview(viewer, code)
+                firstResponse.status shouldBe 200
+                val firstPreview = data(firstResponse)
+                firstPreview.path("name").asString() shouldBe "운동 모임"
+                firstPreview.path("capacity").asInt() shouldBe 2
+                firstPreview.path("memberCount").asLong() shouldBe 1L
+                firstPreview.path("isFull").asBoolean() shouldBe false
+
+                updateGroup(owner, group.id(), 1).status shouldBe 200
+                assertError(join(viewer, code), ErrorCode.GROUP_FULL)
+
+                val refreshedResponse = getInvitationPreview(viewer, code)
+                refreshedResponse.status shouldBe 200
+                val refreshed = data(refreshedResponse)
+                refreshed.path("name").asString() shouldBe "새 모임"
+                refreshed.path("capacity").asInt() shouldBe 1
+                refreshed.path("memberCount").asLong() shouldBe 1L
+                refreshed.path("isFull").asBoolean() shouldBe true
+                refreshed.path("isJoined").asBoolean() shouldBe false
+                memberRepository.findByGroupIdAndUserId(group.id(), viewer) shouldBe null
+            }
+
             test("내보내면 이전 코드는 누구도 사용할 수 없고 기존 참여와 다른 회원의 새 초대는 유지된다") {
                 val owner = createUser()
                 val friend = createUser()
