@@ -77,8 +77,7 @@ class GroupControllerTest(
                 )
 
                 response.status shouldBe 201
-                data(response).path("name").asString() shouldBe "루 부"
-                groupRepository.findAll().single().name shouldBe "루 부"
+                groupRepository.findById(data(response).id()).orElseThrow().name shouldBe "루 부"
             }
 
             test("공백을 정리한 이름을 기준으로 15자 제한을 검사한다") {
@@ -90,7 +89,19 @@ class GroupControllerTest(
                 )
 
                 response.status shouldBe 201
-                data(response).path("name").asString() shouldBe firstWord + " " + lastWord
+                groupRepository.findById(data(response).id()).orElseThrow().name shouldBe firstWord + " " + lastWord
+            }
+
+            test("원문 100자 제한은 입력에만 적용하고 정규화로 길어진 이름은 저장한다") {
+                val owner = createUser()
+                assertError(create(owner, mapOf("name" to " ".repeat(100) + "가")), ErrorCode.INVALID_INPUT)
+
+                // U+0344는 NFC에서 결합 문자 두 개로 풀린다. 원문 56자가 DB에서는 111자로 늘어난다.
+                val response = create(owner, mapOf("name" to "가" + "\u0344".repeat(55)))
+
+                response.status shouldBe 201
+                val stored = groupRepository.findById(data(response).id()).orElseThrow()
+                stored.name shouldBe "가" + "\u0308\u0301".repeat(55)
             }
 
             test("모임 이름에 한글과 영문, 숫자, 특수문자는 허용한다") {
@@ -110,28 +121,28 @@ class GroupControllerTest(
                 )
             }
 
-            test("모임과 방장 참여를 저장하고 13자리 IDX와 초대 코드를 반환한다") {
-                val response = create(
-                    createUser(),
-                    createGroupRequestFixture(),
-                )
-                val createdGroup = data(response)
-
+            test("모임과 방장 참여를 저장하고 모임 IDX와 초대 코드만 반환한다") {
+                val owner = createUser()
+                val response = create(owner)
                 response.status shouldBe 201
-                TSID.isValid(createdGroup.path("groupId").asString()) shouldBe true
-                TSID.isValid(createdGroup.path("groupMemberId").asString()) shouldBe true
-                createdGroup.path("role").asString() shouldBe GroupMemberRole.OWNER.name
-                createdGroup.path("inviteCode").asString().length shouldBe 8
-                memberRepository.countByGroupId(createdGroup.path("groupId").asString()) shouldBe 1L
+
+                val createdGroup = data(response)
+                createdGroup.properties().map { it.key }.toSet() shouldBe setOf("groupId", "inviteCode")
+                TSID.isValid(createdGroup.id()) shouldBe true
+                createdGroup.code().length shouldBe GroupInviteCodePolicy.LENGTH
+                groupRepository.findById(createdGroup.id()).orElseThrow().inviteCode shouldBe createdGroup.code()
+
+                val membership = requireNotNull(memberRepository.findByGroupIdAndUserId(createdGroup.id(), owner))
+                TSID.isValid(membership.id) shouldBe true
+                membership.role shouldBe GroupMemberRole.OWNER
+                memberRepository.countByGroupId(createdGroup.id()) shouldBe 1L
             }
 
             test("정원을 생략하면 방장을 포함해 한 명으로 생성한다") {
-                data(
-                    create(
-                        createUser(),
-                        mapOf("name" to "한 명 모임"),
-                    ),
-                ).path("capacity").asInt() shouldBe 1
+                val response = create(createUser(), mapOf("name" to "한 명 모임"))
+
+                response.status shouldBe 201
+                groupRepository.findById(data(response).id()).orElseThrow().capacity shouldBe 1
             }
 
             test("다른 모임과 같은 이름을 사용할 수 있다") {
@@ -412,18 +423,20 @@ class GroupControllerTest(
         }
 
         context("POST /api/v1/groups/join") {
-            test("초대 코드로 참여하며 MEMBER 역할을 받는다") {
+            test("가입한 모임과 참여 IDX, 역할만 반환한다") {
                 val owner = createUser()
                 val member = createUser()
                 val group = data(create(owner))
 
-                val response = join(
-                    member,
-                    group.code(),
-                )
+                val response = join(member, group.code())
 
                 response.status shouldBe 200
-                data(response).path("role").asString() shouldBe "MEMBER"
+                val joined = data(response)
+                joined.properties().map { it.key }.toSet() shouldBe setOf("groupId", "groupMemberId", "role")
+                joined.id() shouldBe group.id()
+                val membership = requireNotNull(memberRepository.findByGroupIdAndUserId(group.id(), member))
+                joined.path("groupMemberId").asString() shouldBe membership.id
+                joined.path("role").asString() shouldBe GroupMemberRole.MEMBER.name
                 memberRepository.countByGroupId(group.id()) shouldBe 2L
             }
 
@@ -559,7 +572,7 @@ class GroupControllerTest(
 
                 getInvitationPreview(viewer, previousCode).status shouldBe 200
                 transactions.executeWithoutResult {
-                    val lockedGroup = requireNotNull(groupRepository.findByIdForUpdate(group.id()))
+                    val lockedGroup = requireNotNull(groupRepository.findLockedById(group.id()))
                     lockedGroup.replaceInviteCode(currentCode)
                 }
 
@@ -696,7 +709,7 @@ class GroupControllerTest(
         userId: String,
         inviteCode: String,
     ): MockHttpServletResponse {
-        return postCode("/api/v1/groups/invitations/check", userId, inviteCode)
+        return postCode("/api/v1/groups/invitations/preview", userId, inviteCode)
     }
 
     private fun join(

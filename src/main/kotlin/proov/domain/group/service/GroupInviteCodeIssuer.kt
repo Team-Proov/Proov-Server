@@ -6,7 +6,7 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.component.InviteCodeGenerator
 import proov.domain.group.repository.IssuedGroupInviteCodeRepository
 
-// 발급 이력의 기본 키로 중복을 막고, 모임과 발급 이력을 같은 트랜잭션에서 저장한다.
+// 후보 코드를 발급 이력에 예약한다. 모임 저장이 롤백되면 예약도 취소되도록 호출자의 트랜잭션에 참여한다.
 @Service
 @Transactional(propagation = Propagation.MANDATORY)
 class GroupInviteCodeIssuer(

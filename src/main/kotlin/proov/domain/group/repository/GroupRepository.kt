@@ -11,11 +11,13 @@ interface GroupRepository : JpaRepository<Group, String> {
     // 초대 확인의 인원과 내 참여 여부를 같은 스냅샷에서 집계한다.
     @Query(
         """
-            select g as targetGroup, max(u.nickname) filter (where m.role = :ownerRole) as ownerNickname,
-                   count(m.id) as memberCount, count(m.id) filter (where m.userId = :userId) > 0 as joined
+            select g as targetGroup,
+                   max(owner.nickname) as ownerNickname,
+                   count(membership.id) as memberCount,
+                   count(membership.id) filter (where membership.userId = :userId) > 0 as joined
             from Group g
-            left join GroupMember m on m.groupId = g.id
-            left join User u on u.id = m.userId
+            left join GroupMember membership on membership.groupId = g.id
+            left join User owner on membership.role = :ownerRole and owner.id = membership.userId
             where g.inviteCode = :inviteCode
             group by g.id
         """,
@@ -27,14 +29,12 @@ interface GroupRepository : JpaRepository<Group, String> {
     ): InvitationPreview?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select groupEntity from Group groupEntity where groupEntity.inviteCode = :inviteCode")
-    fun findByInviteCodeForUpdate(
+    fun findLockedByInviteCode(
         inviteCode: String,
     ): Group?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select groupEntity from Group groupEntity where groupEntity.id = :groupId")
-    fun findByIdForUpdate(
+    fun findLockedById(
         groupId: String,
     ): Group?
 }

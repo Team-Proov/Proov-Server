@@ -19,13 +19,13 @@ class GroupPreviewResponse private constructor(
             isJoined: Boolean,
         ): GroupPreviewResponse {
             return GroupPreviewResponse(
-                group.id,
-                group.name,
-                ownerNickname,
-                group.capacity,
-                memberCount,
-                isJoined,
-                memberCount >= group.capacity,
+                groupId = group.id,
+                name = group.name,
+                ownerNickname = ownerNickname,
+                capacity = group.capacity,
+                memberCount = memberCount,
+                isJoined = isJoined,
+                isFull = memberCount >= group.capacity,
             )
         }
     }

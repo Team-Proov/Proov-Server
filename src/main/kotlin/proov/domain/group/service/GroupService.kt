@@ -3,8 +3,10 @@ package proov.domain.group.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
+import proov.domain.group.dto.command.InviteCodeCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupInvitationResponse
+import proov.domain.group.dto.response.GroupJoinedResponse
 import proov.domain.group.dto.response.GroupPreviewResponse
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
@@ -31,14 +33,14 @@ class GroupService(
         userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
 
         val inviteCode = codeIssuer.issueUnusedCode() ?: throw CustomException(ErrorCode.GROUP_CREATION_UNAVAILABLE)
-        val group = groupRepository.saveAndFlush(
+        val group = groupRepository.save(
             Group.create(command.name, inviteCode, command.capacity),
         )
-        val owner = memberRepository.saveAndFlush(
+        memberRepository.save(
             GroupMember.create(group.id, userId, GroupMemberRole.OWNER),
         )
 
-        return GroupCreatedResponse.from(group, owner)
+        return GroupCreatedResponse.from(group)
     }
 
     // 현재 참여자가 다른 회원에게 공유할 초대 코드 한 개를 조회한다. 초대나 참여 이력을 만들지 않는다.
@@ -51,6 +53,7 @@ class GroupService(
         if (group.endedAt != null) {
             throw CustomException(ErrorCode.GROUP_CLOSED)
         }
+        // 공유 화면에서는 모임장을 포함해 현재 참여 중인 회원에게만 코드를 보여 준다.
         if (memberRepository.findByGroupIdAndUserId(groupId, userId) == null) {
             throw CustomException(ErrorCode.GROUP_ACCESS_DENIED)
         }
@@ -63,19 +66,56 @@ class GroupService(
     @Transactional(readOnly = true)
     fun getInvitationPreview(
         userId: String,
-        inviteCode: String,
+        command: InviteCodeCommand,
     ): GroupPreviewResponse {
-        val preview = groupRepository.findInvitationPreview(inviteCode, userId, GroupMemberRole.OWNER)
+        val preview = groupRepository.findInvitationPreview(command.inviteCode, userId, GroupMemberRole.OWNER)
             ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
-        if (preview.targetGroup.endedAt != null) {
+        val group = preview.targetGroup
+        if (group.endedAt != null) {
             throw CustomException(ErrorCode.GROUP_CLOSED)
         }
 
+        // 모임장 참여가 사라진 모임에서는 앱이 가입을 안내하지 않도록 종료 응답을 준다.
+        val ownerNickname = preview.ownerNickname ?: throw CustomException(ErrorCode.GROUP_CLOSED)
+
         return GroupPreviewResponse.from(
-            preview.targetGroup,
-            preview.ownerNickname ?: throw CustomException(ErrorCode.GROUP_CLOSED),
+            group,
+            ownerNickname,
             preview.memberCount,
             preview.joined,
         )
+    }
+
+    // 미리보기 뒤 가입 버튼을 눌렀을 때만 참여를 저장한다. 그 사이 정원이나 코드가 바뀔 수 있어 다시 확인한다.
+    @Transactional
+    fun join(
+        userId: String,
+        command: InviteCodeCommand,
+    ): GroupJoinedResponse {
+        userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
+
+        // 같은 모임의 가입과 탈퇴 정리를 직렬화해 마지막 자리에 여러 회원이 들어가지 못하게 한다.
+        val group = groupRepository.findLockedByInviteCode(command.inviteCode)
+            ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_CLOSED)
+        }
+
+        // 이미 참여한 요청은 새 참여를 만들지 않고 기존 결과를 반환한다. 정원이 찼어도 재시도할 수 있다.
+        val existingMember = memberRepository.findByGroupIdAndUserId(group.id, userId)
+        if (existingMember != null) {
+            return GroupJoinedResponse.from(existingMember)
+        }
+
+        // 미리보기 이후 마지막 자리가 찼다면 참여를 저장하기 전에 거절한다.
+        if (memberRepository.countByGroupId(group.id) >= group.capacity) {
+            throw CustomException(ErrorCode.GROUP_FULL)
+        }
+
+        val joinedMember = memberRepository.save(
+            GroupMember.create(group.id, userId),
+        )
+
+        return GroupJoinedResponse.from(joinedMember)
     }
 }
