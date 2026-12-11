@@ -38,7 +38,7 @@ class Group(
     var inviteCode: String = GroupInviteCodePolicy.requireValid(inviteCode)
         protected set
 
-    @field:ValidDisplayName
+    @field:ValidDisplayName(normalized = true)
     @Column(nullable = false, length = MAX_NAME_STORAGE_LENGTH, comment = "모임 이름")
     var name: String = normalizeName(name)
         protected set
