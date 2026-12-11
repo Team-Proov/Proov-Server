@@ -1,14 +1,16 @@
 package proov.domain.group.entity
 
+import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import org.hibernate.annotations.SQLDelete
 import proov.domain.group.enums.GroupMemberRole
-import proov.global.common.entity.TsidEntity
+import proov.global.common.entity.BaseEntity
 
 @Entity
 @Table(
@@ -33,7 +35,14 @@ class GroupMember(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, updatable = false, comment = "모임 역할")
     val role: GroupMemberRole,
-) : TsidEntity() {
+) : BaseEntity() {
+    // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
+    @Id
+    @Tsid
+    @Column(length = 13, comment = "모임 참여 IDX")
+    lateinit var id: String
+        protected set
+
     companion object {
         fun create(
             groupId: String,

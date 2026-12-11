@@ -1,13 +1,16 @@
 package proov.domain.user.entity
 
+import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
-import proov.global.common.entity.TsidEntity
+import proov.global.common.entity.BaseEntity
+import proov.global.common.validation.DisplayNamePolicy
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.text.Normalizer
@@ -26,7 +29,13 @@ class User(
     socialProvider: SocialProvider,
     socialId: String,
     nickname: String,
-) : TsidEntity() {
+) : BaseEntity() {
+    // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
+    @Id
+    @Tsid
+    @Column(length = 13, comment = "회원 IDX")
+    lateinit var id: String
+        protected set
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, comment = "소셜 로그인 제공자")
@@ -37,7 +46,7 @@ class User(
     var socialId: String = socialId
         protected set
 
-    @Column(nullable = false, length = MAX_NICKNAME_LENGTH, comment = "닉네임")
+    @Column(nullable = false, length = DisplayNamePolicy.MAX_STORAGE_LENGTH, comment = "닉네임")
     var nickname: String = normalizeAndValidateNickname(nickname)
         protected set
 
@@ -56,9 +65,9 @@ class User(
         protected set
 
     companion object {
-        const val MIN_NICKNAME_LENGTH = 1
-        const val MAX_NICKNAME_LENGTH = 15
-        const val MAX_RAW_NICKNAME_LENGTH = 100
+        const val MIN_NICKNAME_LENGTH = DisplayNamePolicy.MIN_LENGTH
+        const val MAX_NICKNAME_LENGTH = DisplayNamePolicy.MAX_LENGTH
+        const val MAX_RAW_NICKNAME_LENGTH = DisplayNamePolicy.MAX_RAW_LENGTH
         const val SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT = "uk_users_social_account"
         const val NICKNAME_UNIQUE_CONSTRAINT = "uk_users_nickname"
 
@@ -85,20 +94,16 @@ class User(
             }
 
             // 앞뒤 공백과 중간 연속 공백을 먼저 정리해야 길이와 중복 검사가 같은 값을 기준으로 한다.
-            val normalizedNickname = Normalizer.normalize(
-                nickname.trim().replace(WHITESPACE, " "),
-                Normalizer.Form.NFC,
-            )
-            val nicknameLength = normalizedNickname.codePointCount(0, normalizedNickname.length)
-            if (nicknameLength !in MIN_NICKNAME_LENGTH..MAX_NICKNAME_LENGTH) {
+            val normalizedNickname = DisplayNamePolicy.normalize(nickname)
+            if (!DisplayNamePolicy.hasValidLength(normalizedNickname)) {
                 throw CustomException(ErrorCode.NICKNAME_LENGTH)
             }
 
-            // 기본 이모지와 키캡은 거절하되 ♥, © 같은 텍스트 기호까지 이모지로 취급하지 않는다.
-            if (normalizedNickname.codePoints().anyMatch { Character.isEmojiPresentation(it) || it == 0x20E3 }) {
+            // 공통 표시 이름 규칙을 쓰되 닉네임 API의 오류 코드는 그대로 구분한다.
+            if (DisplayNamePolicy.containsEmoji(normalizedNickname)) {
                 throw CustomException(ErrorCode.NICKNAME_EMOJI_NOT_ALLOWED)
             }
-            if (UNSAFE_CHARACTERS.containsMatchIn(normalizedNickname) || !VISIBLE_CHARACTER.containsMatchIn(normalizedNickname)) {
+            if (DisplayNamePolicy.containsInvalidCharacters(nickname)) {
                 throw CustomException(ErrorCode.NICKNAME_INVALID_CHAR)
             }
 
@@ -110,13 +115,18 @@ class User(
         ): String {
             return Normalizer.normalize(nickname, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
         }
+    }
 
-        private val WHITESPACE = Regex("[\\p{Z}\\s]+")
+    // 표시 닉네임과 중복 비교 키를 함께 바꾼다. 이전 이름을 별도로 예약하거나 이력에 남기지 않는다.
+    // 서비스가 저장을 커밋하면 다른 회원이 이전 이름을 즉시 사용할 수 있으며 중복은 DB가 막는다.
+    fun updateNickname(
+        nickname: String,
+    ) {
+        val normalizedNickname = normalizeAndValidateNickname(nickname)
+        val nicknameKey = createNicknameComparisonKey(normalizedNickname)
 
-        // Unicode 15.0 Default_Ignorable 중 C 범주가 아닌 문자와 빈 점자 U+2800도 거절한다.
-        // 조용히 제거하면 입력과 표시가 달라지므로, 보이는 이름 뒤에 붙인 경우도 입력 오류로 알린다.
-        private val UNSAFE_CHARACTERS = Regex("[\\p{C}\\u034F\\u115F-\\u1160\\u17B4-\\u17B5\\u180B-\\u180F\\u2800\\u3164\\uFE00-\\uFE0F\\uFFA0\\x{E0100}-\\x{E01EF}]")
-        private val VISIBLE_CHARACTER = Regex("[\\p{L}\\p{N}\\p{P}\\p{S}]")
+        this.nickname = normalizedNickname
+        this.nicknameKey = nicknameKey
     }
 
     fun updateTimeZone(
