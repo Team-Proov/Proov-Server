@@ -1,14 +1,16 @@
 package proov.domain.group.entity
 
+import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.SQLDelete
-import proov.domain.group.model.GroupInviteCode
-import proov.domain.group.validation.ValidGroupName
-import proov.global.common.entity.TsidEntity
-import java.text.Normalizer
+import proov.domain.group.policy.GroupInviteCodePolicy
+import proov.global.common.entity.BaseEntity
+import proov.global.common.validation.DisplayNamePolicy
+import proov.global.common.validation.ValidDisplayName
 import java.time.Instant
 
 @Entity
@@ -24,12 +26,19 @@ class Group(
     name: String,
     inviteCode: String,
     capacity: Int = DEFAULT_CAPACITY,
-) : TsidEntity() {
-    @Column(nullable = false, length = GroupInviteCode.LENGTH, comment = "현재 초대 코드")
-    var inviteCode: String = GroupInviteCode.requireValid(inviteCode)
+) : BaseEntity() {
+    // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
+    @Id
+    @Tsid
+    @Column(length = 13, comment = "모임 IDX")
+    lateinit var id: String
         protected set
 
-    @field:ValidGroupName
+    @Column(nullable = false, length = GroupInviteCodePolicy.LENGTH, comment = "현재 초대 코드")
+    var inviteCode: String = GroupInviteCodePolicy.requireValid(inviteCode)
+        protected set
+
+    @field:ValidDisplayName
     @Column(nullable = false, length = MAX_NAME_STORAGE_LENGTH, comment = "모임 이름")
     var name: String = normalizeName(name)
         protected set
@@ -42,14 +51,16 @@ class Group(
     var endedAt: Instant? = null
         protected set
 
+    // create()나 생성자를 직접 사용해도 정원 1~10명이라는 모임 자체의 유효 범위를 지킨다.
+    // 현재 참여 인원과 잔여 자리 확인은 가입 서비스가 모임 행을 잠근 뒤 처리한다.
     init {
         require(capacity in MIN_CAPACITY..MAX_CAPACITY) { "모임 정원은 ${MIN_CAPACITY}명 이상 ${MAX_CAPACITY}명까지입니다." }
     }
 
     companion object {
-        const val MIN_NAME_LENGTH = 1
-        const val MAX_NAME_LENGTH = 15
-        const val MAX_NAME_STORAGE_LENGTH = 120
+        const val MIN_NAME_LENGTH = DisplayNamePolicy.MIN_LENGTH
+        const val MAX_NAME_LENGTH = DisplayNamePolicy.MAX_LENGTH
+        const val MAX_NAME_STORAGE_LENGTH = DisplayNamePolicy.MAX_STORAGE_LENGTH
         const val MIN_CAPACITY = 1
         const val MAX_CAPACITY = 10
         const val DEFAULT_CAPACITY = MIN_CAPACITY
@@ -70,13 +81,8 @@ class Group(
         internal fun normalizeName(
             name: String,
         ): String {
-            return Normalizer.normalize(
-                name.trim().replace(CONSECUTIVE_SPACES, " "),
-                Normalizer.Form.NFC,
-            )
+            return DisplayNamePolicy.normalize(name)
         }
-
-        private val CONSECUTIVE_SPACES = Regex("[\\p{Zs}]+")
     }
 
     fun updateInformation(
@@ -93,7 +99,7 @@ class Group(
         newInviteCode: String,
     ) {
         require(newInviteCode != inviteCode) { "새 초대 코드는 현재 코드와 달라야 합니다." }
-        inviteCode = GroupInviteCode.requireValid(newInviteCode)
+        inviteCode = GroupInviteCodePolicy.requireValid(newInviteCode)
     }
 
     // 종료 요청을 다시 받아도 최초 종료 시각은 바꾸지 않는다.

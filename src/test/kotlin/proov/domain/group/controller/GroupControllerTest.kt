@@ -28,7 +28,7 @@ import proov.domain.cheer.entity.Cheer
 import proov.domain.cheer.enums.CheerType
 import proov.domain.group.component.InviteCodeGenerator
 import proov.domain.group.enums.GroupMemberRole
-import proov.domain.group.model.GroupInviteCode
+import proov.domain.group.policy.GroupInviteCodePolicy
 import proov.domain.promise.entity.Promise
 import proov.domain.verification.entity.Verification
 import proov.domain.group.repository.GroupMemberRepository
@@ -459,13 +459,13 @@ class GroupControllerTest(
                 val owner = createUser()
                 val legacyGroup = data(create(owner))
                 database.update("delete from issued_group_invite_codes where code = ?", legacyGroup.code())
-                database.update("insert into issued_group_invite_codes (code) values (?)", "RETIRED1")
+                database.update("insert into issued_group_invite_codes (code, created_at, updated_at) values (?, statement_timestamp(), statement_timestamp())", "RETIRED1")
                 every { codeGenerator.generate() } returnsMany listOf(legacyGroup.code(), "RETIRED1", "ILOU1234")
 
                 val created = data(create(owner))
                 created.code() shouldBe "ILOU1234"
                 val member = createUser()
-                data(lookup(member, "ilou1234")).id() shouldBe created.id()
+                data(getInvitationPreview(member, "ilou1234")).id() shouldBe created.id()
                 join(member, "ILOU1234").status shouldBe 200
             }
 
@@ -497,13 +497,13 @@ class GroupControllerTest(
                 ).status shouldBe 200
 
                 data(
-                    invitation(
+                    getInvitationCode(
                         owner,
                         group.id(),
                     ),
                 ).path("inviteCode").asString() shouldBe group.code()
                 data(
-                    invitation(
+                    getInvitationCode(
                         member,
                         group.id(),
                     ),
@@ -516,7 +516,7 @@ class GroupControllerTest(
                 val group = data(create(owner))
 
                 assertError(
-                    invitation(
+                    getInvitationCode(
                         stranger,
                         group.id(),
                     ),
@@ -526,7 +526,7 @@ class GroupControllerTest(
 
             test("잘못된 모임 IDX는 400이다") {
                 assertError(
-                    invitation(
+                    getInvitationCode(
                         createUser(),
                         "invalid",
                     ),
@@ -539,7 +539,7 @@ class GroupControllerTest(
                 val stranger = createUser()
                 val group = data(create(owner))
 
-                val response = lookup(
+                val response = getInvitationPreview(
                     stranger,
                     "  " + group.code().lowercase() + "  ",
                 )
@@ -549,6 +549,22 @@ class GroupControllerTest(
                 data(response).path("ownerNickname").asString() shouldBe "모임회원1"
                 data(response).path("memberCount").asLong() shouldBe 1L
                 data(response).path("isJoined").asBoolean() shouldBe false
+                memberRepository.countByGroupId(group.id()) shouldBe 1L
+                memberRepository.findByGroupIdAndUserId(group.id(), stranger) shouldBe null
+            }
+
+            test("정원이 찬 모임도 조회는 성공하고 가입 불가 정보만 반환한다") {
+                val owner = createUser()
+                val stranger = createUser()
+                val group = data(create(owner, createGroupRequestFixture(capacity = 1)))
+
+                val response = getInvitationPreview(stranger, group.code())
+
+                response.status shouldBe 200
+                data(response).path("isFull").asBoolean() shouldBe true
+                data(response).path("isJoined").asBoolean() shouldBe false
+                memberRepository.countByGroupId(group.id()) shouldBe 1L
+                memberRepository.findByGroupIdAndUserId(group.id(), stranger) shouldBe null
             }
 
             test("가입 직후 초대 확인의 참여 여부와 현재 인원, 만석 여부가 일치한다") {
@@ -558,7 +574,7 @@ class GroupControllerTest(
 
                 join(member, code).status shouldBe 200
 
-                val preview = data(lookup(member, code))
+                val preview = data(getInvitationPreview(member, code))
                 preview.path("memberCount").asLong() shouldBe 2L
                 preview.path("isJoined").asBoolean() shouldBe true
                 preview.path("isFull").asBoolean() shouldBe true
@@ -567,9 +583,9 @@ class GroupControllerTest(
 
             test("존재하지 않는 초대 코드는 404이다") {
                 assertError(
-                    lookup(
+                    getInvitationPreview(
                         createUser(),
-                        "Z".repeat(GroupInviteCode.LENGTH),
+                        "Z".repeat(GroupInviteCodePolicy.LENGTH),
                     ),
                     ErrorCode.GROUP_NOT_FOUND,
                 )
@@ -578,18 +594,18 @@ class GroupControllerTest(
             test("형식이 잘못된 초대 코드는 400이다") {
                 val userId = createUser()
                 assertError(
-                    lookup(userId, "bad-code"),
+                    getInvitationPreview(userId, "bad-code"),
                     ErrorCode.INVALID_INPUT,
                 )
                 assertError(
-                    lookup(userId, "ABCD123"),
+                    getInvitationPreview(userId, "ABCD123"),
                     ErrorCode.INVALID_INPUT,
                 )
             }
 
             test("8자리를 넘는 초대 코드는 거절한다") {
                 assertError(
-                    lookup(
+                    getInvitationPreview(
                         createUser(),
                         "A".repeat(12),
                     ),
@@ -599,7 +615,7 @@ class GroupControllerTest(
 
             test("빈 초대 코드는 400이다") {
                 assertError(
-                    lookup(
+                    getInvitationPreview(
                         createUser(),
                         "",
                     ),
@@ -669,7 +685,7 @@ class GroupControllerTest(
                     ErrorCode.GROUP_FULL,
                 )
                 data(
-                    lookup(
+                    getInvitationPreview(
                         member,
                         group.code(),
                     ),
@@ -745,14 +761,14 @@ class GroupControllerTest(
                     ErrorCode.GROUP_CLOSED,
                 )
                 assertError(
-                    lookup(
+                    getInvitationPreview(
                         member,
                         group.code(),
                     ),
                     ErrorCode.GROUP_CLOSED,
                 )
                 assertError(
-                    invitation(
+                    getInvitationCode(
                         owner,
                         group.id(),
                     ),
@@ -811,7 +827,7 @@ class GroupControllerTest(
 
                 (groupRepository.findById(group.id()).orElseThrow().endedAt != null) shouldBe true
                 assertError(
-                    lookup(
+                    getInvitationPreview(
                         member,
                         group.code(),
                     ),
@@ -925,16 +941,16 @@ class GroupControllerTest(
         }.andReturn().response
     }
 
-    private fun invitation(
+    private fun getInvitationCode(
         userId: String,
         groupId: String,
     ): MockHttpServletResponse {
-        return mockMvc.get("/api/v1/groups/" + groupId + "/invitations") {
+        return mockMvc.get("/api/v1/groups/" + groupId + "/invitation-code") {
             with(jwt().jwt { it.subject(userId) })
         }.andReturn().response
     }
 
-    private fun lookup(
+    private fun getInvitationPreview(
         userId: String,
         inviteCode: String,
     ): MockHttpServletResponse {
