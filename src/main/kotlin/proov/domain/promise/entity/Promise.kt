@@ -1,29 +1,33 @@
 package proov.domain.promise.entity
 
+import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import jakarta.persistence.Version
 import org.hibernate.annotations.SQLDelete
 import org.hibernate.jdbc.Expectation
 import proov.domain.promise.enums.VerificationMode
-import proov.domain.promise.validation.ValidPromiseTitle
-import proov.global.common.entity.TsidEntity
-import java.text.Normalizer
+import proov.global.common.entity.BaseEntity
+import proov.global.common.validation.DisplayNamePolicy
+import proov.global.common.validation.ValidDisplayName
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
+// 생성·수정 규칙을 우회하지 않도록 팩터리로 생성한다. JPA의 기본 생성자는 kotlin-jpa가 만든다.
 @Entity
 @Table(
     name = "promises",
     comment = "공약",
     indexes = [Index(columnList = "group_member_id, created_at DESC, id DESC")],
 )
+// 삭제 SQL도 읽었던 버전과 일치해야 한 행을 바꾼다. 0행이면 동시 변경 충돌로 처리한다.
 @SQLDelete(
     sql = "UPDATE promises SET deleted_at = statement_timestamp(), updated_at = statement_timestamp(), version = version + 1 WHERE id = ? AND version = ?",
     verify = Expectation.RowCount::class,
@@ -36,13 +40,20 @@ class Promise private constructor(
     startsOn: LocalDate,
     endsOn: LocalDate,
     verificationMode: VerificationMode,
-) : TsidEntity() {
+) : BaseEntity() {
+    // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
+    @Id
+    @Tsid
+    @Column(length = 13, comment = "공약 IDX")
+    lateinit var id: String
+        protected set
+
     // 참여를 참조하면 회원과 모임을 따로 중복 저장하거나 서로 다른 조합으로 갱신하지 않아도 된다.
     @Column(nullable = false, length = 13, comment = "모임 참여 IDX")
     var groupMemberId: String = groupMemberId
         protected set
 
-    @field:ValidPromiseTitle
+    @field:ValidDisplayName
     @Column(nullable = false, length = MAX_TITLE_STORAGE_LENGTH, comment = "공약 제목")
     var title: String = title
         protected set
@@ -80,7 +91,7 @@ class Promise private constructor(
         protected set
 
     companion object {
-        const val MAX_TITLE_STORAGE_LENGTH = 120
+        const val MAX_TITLE_STORAGE_LENGTH = DisplayNamePolicy.MAX_STORAGE_LENGTH
         const val MIN_WEEKLY_TARGET_DAYS = 1
         const val MAX_WEEKLY_TARGET_DAYS = 7
         const val MIN_DAILY_TARGET_COUNT = 1
@@ -125,12 +136,11 @@ class Promise private constructor(
         internal fun normalizeTitle(
             title: String,
         ): String {
-            return Normalizer.normalize(
-                title.trim().replace(CONSECUTIVE_SPACES, " "),
-                Normalizer.Form.NFC,
-            )
+            return DisplayNamePolicy.normalize(title)
         }
 
+        // 기간·목표의 유효성을 확인하고, 첫 주 목표를 채울 수 없으면 기간 전체를 다음 월요일로 옮긴다.
+        // 회원 시간대의 오늘과 참여 권한은 서비스가 결정해 전달한다.
         private fun resolvePeriod(
             weeklyTargetDays: Int,
             dailyTargetCount: Int,
@@ -166,9 +176,9 @@ class Promise private constructor(
             return startsOn..endsOn
         }
 
-        private val CONSECUTIVE_SPACES = Regex("[\\p{Zs}]+")
     }
 
+    // 입력 검증과 날짜 계산을 모두 마친 뒤 상태를 바꿔, 검증 실패 시 일부 값만 수정되지 않게 한다.
     fun revise(
         groupMemberId: String,
         title: String,
