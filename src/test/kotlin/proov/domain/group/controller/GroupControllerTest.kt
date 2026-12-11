@@ -382,6 +382,14 @@ class GroupControllerTest(
                 )
             }
 
+            test("영문과 숫자 이외의 문자는 대문자로 바뀌어도 조회와 가입에서 거절한다") {
+                val member = createUser()
+                val invalidCode = "ABC1234ı"
+
+                assertError(getInvitationPreview(member, invalidCode), ErrorCode.INVALID_INPUT)
+                assertError(join(member, invalidCode), ErrorCode.INVALID_INPUT)
+            }
+
             test("8자리를 넘는 초대 코드는 거절한다") {
                 assertError(
                     getInvitationPreview(
@@ -471,6 +479,24 @@ class GroupControllerTest(
                 ).path("isFull").asBoolean() shouldBe true
             }
 
+            test("미리보기 후 다른 회원이 마지막 자리에 가입하면 가입 버튼을 누른 회원에게 GROUP_FULL을 반환한다") {
+                val owner = createUser()
+                val viewer = createUser()
+                val otherMember = createUser()
+                val group = data(create(owner, createGroupRequestFixture(capacity = 2)))
+                val code = group.code()
+
+                val preview = data(getInvitationPreview(viewer, code))
+                preview.path("memberCount").asLong() shouldBe 1L
+                preview.path("isFull").asBoolean() shouldBe false
+
+                join(otherMember, code).status shouldBe 200
+
+                assertError(join(viewer, code), ErrorCode.GROUP_FULL)
+                memberRepository.findByGroupIdAndUserId(group.id(), viewer) shouldBe null
+                memberRepository.countByGroupId(group.id()) shouldBe 2L
+            }
+
             test("마지막 한 자리에 동시 가입해도 정원을 넘지 않는다") {
                 val owner = createUser()
                 val firstMember = createUser()
@@ -521,6 +547,26 @@ class GroupControllerTest(
                 )
                     .shouldContainExactlyInAnyOrder(200, 200)
                 memberRepository.countByGroupId(group.id()) shouldBe 2L
+            }
+
+            test("미리보기 후 코드가 교체되면 기존 코드는 거절되고 새 코드로 가입할 수 있다") {
+                val owner = createUser()
+                val viewer = createUser()
+                val previousCode = "OLDCODE1"
+                val currentCode = "NEWCODE2"
+                every { codeGenerator.generate() } returns previousCode
+                val group = data(create(owner))
+
+                getInvitationPreview(viewer, previousCode).status shouldBe 200
+                transactions.executeWithoutResult {
+                    val lockedGroup = requireNotNull(groupRepository.findByIdForUpdate(group.id()))
+                    lockedGroup.replaceInviteCode(currentCode)
+                }
+
+                assertError(getInvitationPreview(viewer, previousCode), ErrorCode.GROUP_NOT_FOUND)
+                assertError(join(viewer, previousCode), ErrorCode.GROUP_NOT_FOUND)
+                memberRepository.findByGroupIdAndUserId(group.id(), viewer) shouldBe null
+                join(viewer, currentCode).status shouldBe 200
             }
 
             test("종료된 모임은 초대 조회와 가입을 거절한다") {
