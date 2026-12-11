@@ -96,12 +96,12 @@ class GroupControllerTest(
                 val friend = createUser()
                 val group = data(create(owner, mapOf("name" to "운동", "capacity" to 3)))
                 val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
-                val ownerId = group.path("groupMemberId").asString()
+                val ownerMemberId = storedMembershipId(group.id(), owner)
                 val friendRecords = createRecords(friendId)
-                val ownerRecords = createRecords(ownerId)
+                val ownerRecords = createRecords(ownerMemberId)
 
-                assertError(removeMember(friend, group.id(), ownerId), ErrorCode.GROUP_OWNER_REQUIRED)
-                assertError(removeMember(owner, group.id(), ownerId), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                assertError(removeMember(friend, group.id(), ownerMemberId), ErrorCode.GROUP_OWNER_REQUIRED)
+                assertError(removeMember(owner, group.id(), ownerMemberId), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
                 removeMember(owner, group.id(), friendId).status shouldBe 200
                 recordsAreActive(friendRecords) shouldBe false
                 recordsAreActive(ownerRecords) shouldBe true
@@ -114,7 +114,7 @@ class GroupControllerTest(
                 assertError(join(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
                 data(getInvitationPreview(newcomer, replacement)).id() shouldBe group.id()
                 join(newcomer, replacement).status shouldBe 200
-                memberRepository.findByGroupIdAndUserId(group.id(), owner)?.id shouldBe ownerId
+                memberRepository.findByGroupIdAndUserId(group.id(), owner)?.id shouldBe ownerMemberId
             }
 
             test("내보낸 회원이 새 코드로 재가입하면 새 참여 ID를 받고 예전 기록은 복원되지 않는다") {
@@ -198,13 +198,22 @@ class GroupControllerTest(
                 assertError(getInvitationPreview(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
             }
 
+            test("내보내기에서 모임 또는 참여 ID 형식이 잘못되면 400이다") {
+                val owner = createUser()
+                val groupId = data(create(owner)).id()
+                val memberId = storedMembershipId(groupId, owner)
+
+                assertError(removeMember(owner, "invalid", memberId), ErrorCode.INVALID_INPUT)
+                assertError(removeMember(owner, groupId, "invalid"), ErrorCode.INVALID_INPUT)
+            }
+
             test("다른 모임의 참여 ID로 내보낼 수 없고 모임장은 나갈 수 없다") {
                 val owner = createUser()
                 val other = createUser()
                 val group = data(create(owner))
                 val otherGroup = data(create(other))
 
-                assertError(removeMember(owner, group.id(), otherGroup.path("groupMemberId").asString()), ErrorCode.RESOURCE_NOT_FOUND)
+                assertError(removeMember(owner, group.id(), storedMembershipId(otherGroup.id(), other)), ErrorCode.RESOURCE_NOT_FOUND)
                 assertError(removeMember(owner, group.id(), "me"), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
                 assertError(removeMember(other, group.id(), "me"), ErrorCode.GROUP_ACCESS_DENIED)
             }
@@ -217,8 +226,8 @@ class GroupControllerTest(
                 val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
                 val otherFriendId = data(join(friend, otherGroup.code())).path("groupMemberId").asString()
                 val ownRecords = createRecords(friendId)
-                val ownerRecords = createRecords(group.path("groupMemberId").asString())
-                val otherRecords = createRecords(otherGroup.path("groupMemberId").asString())
+                val ownerRecords = createRecords(storedMembershipId(group.id(), owner))
+                val otherRecords = createRecords(storedMembershipId(otherGroup.id(), owner))
                 val sentHere = sendCheer(friend, ownerRecords.first)
                 val sentElsewhere = sendCheer(friend, otherRecords.first)
                 val receivedForPromise = sendCheer(owner, ownRecords.first)
@@ -298,8 +307,7 @@ class GroupControllerTest(
                 )
 
                 response.status shouldBe 201
-                data(response).path("name").asString() shouldBe "루 부"
-                groupRepository.findAll().single().name shouldBe "루 부"
+                groupRepository.findById(data(response).id()).orElseThrow().name shouldBe "루 부"
             }
 
             test("공백을 정리한 이름을 기준으로 15자 제한을 검사한다") {
@@ -311,7 +319,19 @@ class GroupControllerTest(
                 )
 
                 response.status shouldBe 201
-                data(response).path("name").asString() shouldBe firstWord + " " + lastWord
+                groupRepository.findById(data(response).id()).orElseThrow().name shouldBe firstWord + " " + lastWord
+            }
+
+            test("원문 100자 제한은 입력에만 적용하고 정규화로 길어진 이름은 저장한다") {
+                val owner = createUser()
+                assertError(create(owner, mapOf("name" to " ".repeat(100) + "가")), ErrorCode.INVALID_INPUT)
+
+                // U+0344는 NFC에서 결합 문자 두 개로 풀린다. 원문 56자가 DB에서는 111자로 늘어난다.
+                val response = create(owner, mapOf("name" to "가" + "\u0344".repeat(55)))
+
+                response.status shouldBe 201
+                val stored = groupRepository.findById(data(response).id()).orElseThrow()
+                stored.name shouldBe "가" + "\u0308\u0301".repeat(55)
             }
 
             test("모임 이름에 한글과 영문, 숫자, 특수문자는 허용한다") {
@@ -331,28 +351,28 @@ class GroupControllerTest(
                 )
             }
 
-            test("모임과 방장 참여를 저장하고 13자리 IDX와 초대 코드를 반환한다") {
-                val response = create(
-                    createUser(),
-                    createGroupRequestFixture(),
-                )
-                val createdGroup = data(response)
-
+            test("모임과 방장 참여를 저장하고 모임 IDX와 초대 코드만 반환한다") {
+                val owner = createUser()
+                val response = create(owner)
                 response.status shouldBe 201
-                TSID.isValid(createdGroup.path("groupId").asString()) shouldBe true
-                TSID.isValid(createdGroup.path("groupMemberId").asString()) shouldBe true
-                createdGroup.path("role").asString() shouldBe GroupMemberRole.OWNER.name
-                createdGroup.path("inviteCode").asString().length shouldBe 8
-                memberRepository.countByGroupId(createdGroup.path("groupId").asString()) shouldBe 1L
+
+                val createdGroup = data(response)
+                createdGroup.properties().map { it.key }.toSet() shouldBe setOf("groupId", "inviteCode")
+                TSID.isValid(createdGroup.id()) shouldBe true
+                createdGroup.code().length shouldBe GroupInviteCodePolicy.LENGTH
+                groupRepository.findById(createdGroup.id()).orElseThrow().inviteCode shouldBe createdGroup.code()
+
+                val membership = requireNotNull(memberRepository.findByGroupIdAndUserId(createdGroup.id(), owner))
+                TSID.isValid(membership.id) shouldBe true
+                membership.role shouldBe GroupMemberRole.OWNER
+                memberRepository.countByGroupId(createdGroup.id()) shouldBe 1L
             }
 
             test("정원을 생략하면 방장을 포함해 한 명으로 생성한다") {
-                data(
-                    create(
-                        createUser(),
-                        mapOf("name" to "한 명 모임"),
-                    ),
-                ).path("capacity").asInt() shouldBe 1
+                val response = create(createUser(), mapOf("name" to "한 명 모임"))
+
+                response.status shouldBe 201
+                groupRepository.findById(data(response).id()).orElseThrow().capacity shouldBe 1
             }
 
             test("다른 모임과 같은 이름을 사용할 수 있다") {
@@ -603,6 +623,14 @@ class GroupControllerTest(
                 )
             }
 
+            test("영문과 숫자 이외의 문자는 대문자로 바뀌어도 조회와 가입에서 거절한다") {
+                val member = createUser()
+                val invalidCode = "ABC1234ı"
+
+                assertError(getInvitationPreview(member, invalidCode), ErrorCode.INVALID_INPUT)
+                assertError(join(member, invalidCode), ErrorCode.INVALID_INPUT)
+            }
+
             test("8자리를 넘는 초대 코드는 거절한다") {
                 assertError(
                     getInvitationPreview(
@@ -625,18 +653,20 @@ class GroupControllerTest(
         }
 
         context("POST /api/v1/groups/join") {
-            test("초대 코드로 참여하며 MEMBER 역할을 받는다") {
+            test("가입한 모임과 참여 IDX, 역할만 반환한다") {
                 val owner = createUser()
                 val member = createUser()
                 val group = data(create(owner))
 
-                val response = join(
-                    member,
-                    group.code(),
-                )
+                val response = join(member, group.code())
 
                 response.status shouldBe 200
-                data(response).path("role").asString() shouldBe "MEMBER"
+                val joined = data(response)
+                joined.properties().map { it.key }.toSet() shouldBe setOf("groupId", "groupMemberId", "role")
+                joined.id() shouldBe group.id()
+                val membership = requireNotNull(memberRepository.findByGroupIdAndUserId(group.id(), member))
+                joined.path("groupMemberId").asString() shouldBe membership.id
+                joined.path("role").asString() shouldBe GroupMemberRole.MEMBER.name
                 memberRepository.countByGroupId(group.id()) shouldBe 2L
             }
 
@@ -692,6 +722,24 @@ class GroupControllerTest(
                 ).path("isFull").asBoolean() shouldBe true
             }
 
+            test("미리보기 후 다른 회원이 마지막 자리에 가입하면 가입 버튼을 누른 회원에게 GROUP_FULL을 반환한다") {
+                val owner = createUser()
+                val viewer = createUser()
+                val otherMember = createUser()
+                val group = data(create(owner, createGroupRequestFixture(capacity = 2)))
+                val code = group.code()
+
+                val preview = data(getInvitationPreview(viewer, code))
+                preview.path("memberCount").asLong() shouldBe 1L
+                preview.path("isFull").asBoolean() shouldBe false
+
+                join(otherMember, code).status shouldBe 200
+
+                assertError(join(viewer, code), ErrorCode.GROUP_FULL)
+                memberRepository.findByGroupIdAndUserId(group.id(), viewer) shouldBe null
+                memberRepository.countByGroupId(group.id()) shouldBe 2L
+            }
+
             test("마지막 한 자리에 동시 가입해도 정원을 넘지 않는다") {
                 val owner = createUser()
                 val firstMember = createUser()
@@ -742,6 +790,26 @@ class GroupControllerTest(
                 )
                     .shouldContainExactlyInAnyOrder(200, 200)
                 memberRepository.countByGroupId(group.id()) shouldBe 2L
+            }
+
+            test("미리보기 후 코드가 교체되면 기존 코드는 거절되고 새 코드로 가입할 수 있다") {
+                val owner = createUser()
+                val viewer = createUser()
+                val previousCode = "OLDCODE1"
+                val currentCode = "NEWCODE2"
+                every { codeGenerator.generate() } returns previousCode
+                val group = data(create(owner))
+
+                getInvitationPreview(viewer, previousCode).status shouldBe 200
+                transactions.executeWithoutResult {
+                    val lockedGroup = requireNotNull(groupRepository.findLockedById(group.id()))
+                    lockedGroup.replaceInviteCode(currentCode)
+                }
+
+                assertError(getInvitationPreview(viewer, previousCode), ErrorCode.GROUP_NOT_FOUND)
+                assertError(join(viewer, previousCode), ErrorCode.GROUP_NOT_FOUND)
+                memberRepository.findByGroupIdAndUserId(group.id(), viewer) shouldBe null
+                join(viewer, currentCode).status shouldBe 200
             }
 
             test("종료된 모임은 초대 조회와 가입을 거절한다") {
@@ -920,6 +988,13 @@ class GroupControllerTest(
         }.andReturn().response
     }
 
+    private fun storedMembershipId(
+        groupId: String,
+        userId: String,
+    ): String {
+        return requireNotNull(memberRepository.findByGroupIdAndUserId(groupId, userId)).id
+    }
+
     private fun createUser(): String {
         userSequence++
         val nickname = "모임회원$userSequence"
@@ -954,7 +1029,7 @@ class GroupControllerTest(
         userId: String,
         inviteCode: String,
     ): MockHttpServletResponse {
-        return postCode("/api/v1/groups/invitations/check", userId, inviteCode)
+        return postCode("/api/v1/groups/invitations/preview", userId, inviteCode)
     }
 
     private fun join(

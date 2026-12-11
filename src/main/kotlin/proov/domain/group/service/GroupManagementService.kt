@@ -137,7 +137,7 @@ class GroupManagementService(
     private fun lockGroup(
         groupId: String,
     ): Group {
-        return groupRepository.findByIdForUpdate(groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+        return groupRepository.findLockedById(groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
     }
 
     private fun requireMembership(

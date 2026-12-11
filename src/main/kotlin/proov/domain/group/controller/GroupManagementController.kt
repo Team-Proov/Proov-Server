@@ -1,12 +1,11 @@
 package proov.domain.group.controller
 
+import io.hypersistence.tsid.TSID
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
-import jakarta.validation.constraints.Pattern
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -18,9 +17,9 @@ import org.springframework.web.bind.annotation.RestController
 import proov.domain.group.dto.request.UpdateGroupRequest
 import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import proov.domain.group.service.GroupManagementService
-import proov.global.auth.jwt.components.requireUserId
 import proov.global.common.response.ApiResponse
-import proov.global.common.validation.TsidFormat
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
 
 @Tag(
     name = "Group",
@@ -35,11 +34,11 @@ class GroupManagementController(private val groupManagementService: GroupManagem
     )
     @PutMapping
     fun updateGroup(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
         @Valid @RequestBody request: UpdateGroupRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        val userId = jwt.requireUserId()
+        validateTsid(groupId)
         groupManagementService.updateGroup(groupId, userId, request.name, request.capacity)
 
         return ApiResponse.ok()
@@ -51,10 +50,10 @@ class GroupManagementController(private val groupManagementService: GroupManagem
     )
     @PostMapping("/end")
     fun endGroup(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
     ): ResponseEntity<ApiResponse<Unit>> {
-        val userId = jwt.requireUserId()
+        validateTsid(groupId)
         groupManagementService.endGroup(groupId, userId)
 
         return ApiResponse.ok()
@@ -66,11 +65,12 @@ class GroupManagementController(private val groupManagementService: GroupManagem
     )
     @DeleteMapping("/members/{memberId}")
     fun expelMember(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
-        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) memberId: String,
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+        @PathVariable memberId: String,
     ): ResponseEntity<ApiResponse<Unit>> {
-        val userId = jwt.requireUserId()
+        validateTsid(groupId)
+        validateTsid(memberId)
         groupManagementService.expelMember(groupId, userId, memberId)
 
         return ApiResponse.ok()
@@ -82,10 +82,10 @@ class GroupManagementController(private val groupManagementService: GroupManagem
     )
     @GetMapping("/members/me/leave-preview")
     fun previewLeave(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
     ): ResponseEntity<ApiResponse<GroupLeavePreviewResponse>> {
-        val userId = jwt.requireUserId()
+        validateTsid(groupId)
 
         return ApiResponse.ok(groupManagementService.previewLeave(groupId, userId))
     }
@@ -96,12 +96,20 @@ class GroupManagementController(private val groupManagementService: GroupManagem
     )
     @DeleteMapping("/members/me")
     fun leaveGroup(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) groupId: String,
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
     ): ResponseEntity<ApiResponse<Unit>> {
-        val userId = jwt.requireUserId()
+        validateTsid(groupId)
         groupManagementService.leaveGroup(groupId, userId)
 
         return ApiResponse.ok()
+    }
+
+    private fun validateTsid(
+        id: String,
+    ) {
+        if (!TSID.isValid(id)) {
+            throw CustomException(ErrorCode.INVALID_INPUT)
+        }
     }
 }

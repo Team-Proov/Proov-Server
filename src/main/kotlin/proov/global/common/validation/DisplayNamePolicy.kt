@@ -49,31 +49,18 @@ object DisplayNamePolicy {
         return INVALID_CHARACTERS.containsMatchIn(value) || !VISIBLE_CHARACTER.containsMatchIn(value)
     }
 
-    // 요청 애너테이션도 엔티티와 같은 공백·길이·문자 규칙을 사용한다.
+    // 앞뒤 공백이나 한글 조합을 정리한 이름에 표시 길이와 저장 한도를 적용한다.
+    // 금지 문자는 공백 정리로 사라질 수 있어 전달받은 값에서 검사한다.
     fun isValid(
         value: String?,
-        normalized: Boolean = false,
     ): Boolean {
-        // 원문 길이 제한은 입력에만 적용한다. NFC 변환 뒤 길어진 저장 값은 코드 포인트 상한으로 검사한다.
-        if (value == null || (!normalized && value.length > MAX_RAW_LENGTH)) {
+        if (value == null || containsInvalidCharacters(value)) {
             return false
         }
 
-        val normalizedValue = if (normalized) {
-            value
-        } else {
-            normalize(value)
-        }
+        val displayName = normalize(value)
 
-        if (!hasValidLength(normalizedValue)) {
-            return false
-        }
-
-        if (containsEmoji(normalizedValue)) {
-            return false
-        }
-
-        return !containsInvalidCharacters(value)
+        return hasValidLength(displayName) && !containsEmoji(displayName)
     }
 
     // U+20E3은 키캡의 테두리를 합치는 문자다. 숫자 자체는 이모지가 아니므로 이 조합도 확인한다.

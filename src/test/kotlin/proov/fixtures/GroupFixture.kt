@@ -12,13 +12,7 @@ fun createGroupRequestFixture(
     capacity: Int = 10,
 ): CreateGroupRequest {
     return groupFixtureMonkey.giveMeKotlinBuilder<CreateGroupRequest>()
-        .setExp(
-            CreateGroupRequest::name,
-            name,
-        )
-        .setExp(
-            CreateGroupRequest::capacity,
-            capacity,
-        )
+        .setExp(CreateGroupRequest::name, name)
+        .setExp(CreateGroupRequest::capacity, capacity)
         .sample()
 }
