@@ -19,6 +19,7 @@ import proov.global.common.entity.BaseEntity
     comment = "응원",
     indexes = [
         Index(columnList = "sender_user_id, promise_id"),
+        Index(columnList = "sender_user_id, promise_id, created_at DESC, id DESC", options = "WHERE verification_id IS NULL AND deleted_at IS NULL"),
         Index(columnList = "promise_id, type, created_at DESC, id DESC"),
         Index(columnList = "verification_id, created_at DESC, id DESC", options = "WHERE verification_id IS NOT NULL"),
     ],
