@@ -40,6 +40,8 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
 	testImplementation("org.testcontainers:testcontainers-postgresql")
+	testImplementation("com.tngtech.archunit:archunit:1.5.1")
+	testImplementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.3.21")
 	testImplementation("io.kotest:kotest-runner-junit5:6.2.7")
 	testImplementation("io.kotest:kotest-assertions-core:6.2.7")
 	testImplementation("io.kotest:kotest-extensions-spring:6.2.7")
@@ -70,6 +72,8 @@ tasks.bootJar {
 }
 
 tasks.withType<Test> {
+	inputs.files("AGENTS.md", "CLAUDE.md")
+	inputs.dir("src/main/kotlin")
 	useJUnitPlatform()
 	doFirst {
 		environment("SPRING_PROFILES_ACTIVE", "test")

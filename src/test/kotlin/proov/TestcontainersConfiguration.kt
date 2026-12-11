@@ -16,6 +16,7 @@ class TestcontainersConfiguration {
     fun postgresContainer(): PostgreSQLContainer {
         val passwordBytes = ByteArray(32)
         SecureRandom().nextBytes(passwordBytes)
+
         return PostgreSQLContainer(DockerImageName.parse("postgres:17"))
             .withPassword(Base64.getUrlEncoder().withoutPadding().encodeToString(passwordBytes))
     }

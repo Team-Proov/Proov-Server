@@ -5,10 +5,10 @@ import io.swagger.v3.oas.models.OpenAPI
 import io.swagger.v3.oas.models.info.Info
 import io.swagger.v3.oas.models.security.SecurityRequirement
 import io.swagger.v3.oas.models.security.SecurityScheme
+import org.springdoc.core.customizers.PropertyCustomizer
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
-import org.springdoc.core.customizers.PropertyCustomizer
 import proov.global.common.validation.ValidEnum
 
 @Configuration
@@ -36,7 +36,12 @@ class SwaggerConfig {
                     .description("Proov 서버 API 문서입니다.")
                     .version("v1"),
             )
-            .components(Components().addSecuritySchemes(BEARER_AUTH_SCHEME, bearerScheme()))
+            .components(
+                Components().addSecuritySchemes(
+                    BEARER_AUTH_SCHEME,
+                    bearerScheme(),
+                ),
+            )
             .addSecurityItem(SecurityRequirement().addList(BEARER_AUTH_SCHEME))
     }
 

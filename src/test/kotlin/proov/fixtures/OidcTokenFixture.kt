@@ -41,18 +41,23 @@ class OidcTokenFixture {
             .apply(customize)
             .build()
 
-        return SignedJWT(JWSHeader.Builder(algorithm).keyID(key.keyID).build(), claims)
+        return SignedJWT(
+            JWSHeader.Builder(algorithm).keyID(key.keyID).build(),
+            claims,
+        )
             .apply { sign(RSASSASigner(key)) }
             .serialize()
     }
 
     fun invalidSignatureToken(): String {
         val otherKey = RSAKeyGenerator(2048).keyID(signingKey.keyID).generate()
+
         return idToken(key = otherKey)
     }
 
     fun unknownKeyToken(): String {
         val otherKey = RSAKeyGenerator(2048).keyID(UUID.randomUUID().toString()).generate()
+
         return idToken(key = otherKey)
     }
 }

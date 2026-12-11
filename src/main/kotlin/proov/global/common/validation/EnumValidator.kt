@@ -17,6 +17,11 @@ class EnumValidator : ConstraintValidator<ValidEnum, String> {
         context: ConstraintValidatorContext,
     ): Boolean {
         // null의 허용 여부는 @NotBlank가 결정하고, 여기서는 입력된 이름만 검증한다.
-        return value == null || enumNames.any { it.equals(value, ignoreCase = true) }
+        return value == null || enumNames.any {
+            it.equals(
+                value,
+                ignoreCase = true,
+            )
+        }
     }
 }
