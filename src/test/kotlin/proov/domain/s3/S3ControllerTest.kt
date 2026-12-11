@@ -73,7 +73,7 @@ class S3ControllerTest(
             data.path("contentType").asString() shouldBe "image/jpeg"
             data.path("sizeBytes").asLong() shouldBe file.size
             request.captured.bucket() shouldBe "proov-test-photos"
-            request.captured.key() shouldBe "pending/photos/${member.id}/$photoId"
+            request.captured.key() shouldBe "photos/${member.id}/$photoId"
             request.captured.ifNoneMatch() shouldBe "*"
             body.captured.contentStreamProvider().newStream().use { it.readAllBytes().contentEquals(file.bytes) } shouldBe true
         }
