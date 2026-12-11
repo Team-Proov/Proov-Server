@@ -106,13 +106,13 @@ class GroupControllerTest(
                 recordsAreActive(friendRecords) shouldBe false
                 recordsAreActive(ownerRecords) shouldBe true
                 memberRepository.countByGroupId(group.id()) shouldBe 1L
-                val replacement = data(invitation(owner, group.id())).code()
+                val replacement = data(getInvitationCode(owner, group.id())).code()
                 val newcomer = createUser()
                 (replacement != group.code()) shouldBe true
-                assertError(lookup(newcomer, group.code()), ErrorCode.GROUP_NOT_FOUND)
+                assertError(getInvitationPreview(newcomer, group.code()), ErrorCode.GROUP_NOT_FOUND)
                 assertError(join(newcomer, group.code()), ErrorCode.GROUP_NOT_FOUND)
                 assertError(join(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
-                data(lookup(newcomer, replacement)).id() shouldBe group.id()
+                data(getInvitationPreview(newcomer, replacement)).id() shouldBe group.id()
                 join(newcomer, replacement).status shouldBe 200
                 memberRepository.findByGroupIdAndUserId(group.id(), owner)?.id shouldBe ownerId
             }
@@ -125,10 +125,10 @@ class GroupControllerTest(
                 val oldRecords = createRecords(formerMemberId)
                 removeMember(owner, group.id(), formerMemberId).status shouldBe 200
 
-                val newCode = data(invitation(owner, group.id())).code()
-                assertError(lookup(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
+                val newCode = data(getInvitationCode(owner, group.id())).code()
+                assertError(getInvitationPreview(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
                 assertError(join(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
-                data(lookup(friend, newCode)).id() shouldBe group.id()
+                data(getInvitationPreview(friend, newCode)).id() shouldBe group.id()
 
                 val otherMember = createUser()
                 join(otherMember, newCode).status shouldBe 200
@@ -186,16 +186,16 @@ class GroupControllerTest(
                 every { codeGenerator.generate() } returns group.code()
 
                 assertError(removeMember(owner, group.id(), friendId), ErrorCode.SERVICE_UNAVAILABLE)
-                data(invitation(owner, group.id())).code() shouldBe group.code()
+                data(getInvitationCode(owner, group.id())).code() shouldBe group.code()
                 memberRepository.findByGroupIdAndUserId(group.id(), friend)?.id shouldBe friendId
                 recordsAreActive(records) shouldBe true
 
                 every { codeGenerator.generate() } returns "NEWCODE1"
                 removeMember(owner, group.id(), friendId).status shouldBe 200
-                data(invitation(owner, group.id())).code() shouldBe "NEWCODE1"
+                data(getInvitationCode(owner, group.id())).code() shouldBe "NEWCODE1"
                 every { codeGenerator.generate() } returnsMany listOf(group.code(), "NEWCODE2")
                 data(create(owner)).code() shouldBe "NEWCODE2"
-                assertError(lookup(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
+                assertError(getInvitationPreview(friend, group.code()), ErrorCode.GROUP_NOT_FOUND)
             }
 
             test("다른 모임의 참여 ID로 내보낼 수 없고 모임장은 나갈 수 없다") {
