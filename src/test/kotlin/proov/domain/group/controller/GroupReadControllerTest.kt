@@ -7,12 +7,14 @@ import jakarta.persistence.EntityManager
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
+import org.springframework.http.MediaType
 import org.springframework.test.context.TestPropertySource
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.convention.TestBean
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
@@ -28,8 +30,11 @@ import proov.domain.s3.service.PhotoStorageService
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
+import proov.fixtures.createGroupRequestFixture
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.net.URI
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -50,6 +55,9 @@ class GroupReadControllerTest(
 ) : IntegrationSpec() {
     @field:MockitoSpyBean
     private lateinit var photoRepository: StoredPhotoRepository
+
+    @field:MockitoSpyBean(name = "localPhotoSigner")
+    private lateinit var photoSigner: S3Presigner
 
     private val transaction = TransactionTemplate(transactionManager)
     private val start = LocalDate.of(2026, 12, 2)
@@ -103,6 +111,46 @@ class GroupReadControllerTest(
             call("/api/v1/groups/${first.id}", stranger.id, 404)
             call("/api/v1/groups", stranger.id).path("groups").size() shouldBe 0
             photoQueries().size shouldBe 0
+        }
+
+        test("발급된 초대 코드로 모임 대표 사진을 조회하고 코드가 유효할 때만 URL을 서명한다") {
+            val (owner, viewer) = transaction.execute { user("방장") to user("초대회원") }
+            val previewPath = "/api/v1/groups/invitations/check"
+
+            Mockito.clearInvocations(photoRepository, photoSigner)
+            postJson(previewPath, viewer.id, mapOf("inviteCode" to "UNKNOWN1"), 404)
+            photoQueries().isEmpty() shouldBe true
+            Mockito.verifyNoInteractions(photoSigner)
+
+            val group = postJson("/api/v1/groups", owner.id, createGroupRequestFixture(capacity = 1), 201)
+            val groupId = group.path("groupId").asString()
+            val invite = mapOf("inviteCode" to group.path("inviteCode").asString())
+            val defaultPreview = postJson(previewPath, viewer.id, invite)
+            defaultPreview.path("isFull").asBoolean() shouldBe true
+            defaultPreview.path("coverPhoto").isNull shouldBe true
+            Mockito.verifyNoInteractions(photoSigner)
+
+            val photoId = attachPhoto(owner.id, PhotoTargetType.ROOM_COVER, groupId)
+            Mockito.clearInvocations(photoRepository)
+            val preview = postJson(previewPath, viewer.id, invite)
+            preview.path("isJoined").asBoolean() shouldBe false
+            val cover = preview.path("coverPhoto")
+            cover.path("photoId").asString() shouldBe photoId.toString()
+            val url = URI.create(cover.path("url").asString())
+            url.path.endsWith("/photos/${owner.id}/$photoId") shouldBe true
+            url.query.contains("X-Amz-Signature=") shouldBe true
+            url.query.split('&').contains("X-Amz-Expires=300") shouldBe true
+            photoQueries() shouldBe listOf(PhotoTargetType.ROOM_COVER to setOf(groupId))
+
+            val ownerPreview = postJson(previewPath, owner.id, invite)
+            ownerPreview.path("isJoined").asBoolean() shouldBe true
+            ownerPreview.path("coverPhoto").path("photoId").asString() shouldBe photoId.toString()
+
+            transaction.executeWithoutResult { em.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
+            Mockito.clearInvocations(photoRepository, photoSigner)
+            postJson(previewPath, viewer.id, invite, 409)
+            photoQueries().isEmpty() shouldBe true
+            Mockito.verifyNoInteractions(photoSigner)
         }
 
         test("참여한 모임이 없으면 빈 목록이고 로그인이 필요하다") {
@@ -348,6 +396,21 @@ class GroupReadControllerTest(
         return Mockito.mockingDetails(photoRepository).invocations
             .filter { it.method.name == "findAttachments" }
             .map { call -> (call.arguments[0] as PhotoTargetType) to (call.arguments[1] as Collection<*>).toSet() }
+    }
+
+    private fun postJson(
+        path: String,
+        viewerId: String,
+        body: Any,
+        status: Int = 200,
+    ): JsonNode {
+        val request = post(path).with(jwt().jwt { it.subject(viewerId) })
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsBytes(body))
+        val response = mvc.perform(request).andReturn().response
+        response.status shouldBe status
+
+        return json.readTree(response.contentAsByteArray).path("data")
     }
 
     private fun call(

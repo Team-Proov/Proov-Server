@@ -1,6 +1,7 @@
 package proov.domain.group.service
 
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
@@ -68,22 +69,35 @@ class GroupService(
 
     // 코드 입력 다음 화면에 필요한 모임 정보만 읽는다. 이 단계에서는 참여를 저장하거나 자리를 예약하지 않는다.
     // 정원이 찬 모임도 200과 isFull=true로 반환해 앱이 가입 불가 화면을 표시할 수 있게 한다.
-    @Transactional(readOnly = true)
+    @Transactional(
+        readOnly = true,
+        isolation = Isolation.REPEATABLE_READ,
+    )
     fun getInvitationPreview(
         userId: String,
         inviteCode: String,
     ): GroupPreviewResponse {
         val preview = groupRepository.findInvitationPreview(inviteCode, userId, GroupMemberRole.OWNER)
             ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
-        if (preview.targetGroup.endedAt != null) {
+        val group = preview.targetGroup
+        if (group.endedAt != null) {
             throw CustomException(ErrorCode.GROUP_CLOSED)
         }
 
+        val ownerNickname = preview.ownerNickname ?: throw CustomException(ErrorCode.GROUP_CLOSED)
+
+        // 초대 코드를 확인한 같은 시점의 모임 대표 사진만 가입 전에 공개한다.
+        val coverPhoto = photoAttachmentService.readByTargets(
+            PhotoTargetType.ROOM_COVER,
+            listOf(group.id),
+        )[group.id]?.singleOrNull()
+
         return GroupPreviewResponse.from(
-            preview.targetGroup,
-            preview.ownerNickname ?: throw CustomException(ErrorCode.GROUP_CLOSED),
+            group,
+            ownerNickname,
             preview.memberCount,
             preview.joined,
+            coverPhoto,
         )
     }
 }
