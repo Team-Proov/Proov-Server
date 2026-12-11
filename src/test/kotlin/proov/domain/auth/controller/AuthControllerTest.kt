@@ -38,6 +38,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.CannotCreateTransactionException
 import org.springframework.transaction.TransactionSystemException
@@ -351,6 +352,56 @@ class AuthControllerTest(
             }
         }
 
+        context("마이페이지 닉네임 수정") {
+            test("내 이름을 그대로 저장할 수 있고 수정한 이름은 내 프로필과 중복 확인에 반영된다") {
+                val accessToken = signUpAndGetAccessToken("profile-edit", "기존 이름")
+                val previousId = data(me(accessToken)).path("id").asString()
+                editableNickname(accessToken, "  기존  이름 ").status shouldBe 200
+                data(editableNickname(accessToken, "기존 이름")).path("available").asBoolean() shouldBe true
+                editNickname(accessToken, "기존 이름").status shouldBe 200
+
+                val response = editNickname(accessToken, "  갱신   이름  ")
+
+                response.status shouldBe 200
+                data(response).path("id").asString() shouldBe previousId
+                data(response).path("nickname").asString() shouldBe "갱신 이름"
+                data(me(accessToken)).path("nickname").asString() shouldBe "갱신 이름"
+                data(availability("기존 이름")).path("available").asBoolean() shouldBe true
+                data(availability("갱신 이름")).path("available").asBoolean() shouldBe false
+            }
+
+            test("닉네임 수정에는 인증이 필요하고 가입과 같은 길이 및 이모지 검사를 적용한다") {
+                mockMvc.patch("/api/v1/users/me") {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"nickname":"수달"}"""
+                }.andReturn().response.status shouldBe 401
+                mockMvc.get("/api/v1/users/me/nickname/availability") {
+                    param("value", "수달")
+                }.andReturn().response.status shouldBe 401
+                val accessToken = signUpAndGetAccessToken("profile-invalid", "내 이름")
+
+                assertError(editNickname(accessToken, "가".repeat(16)), ErrorCode.NICKNAME_LENGTH)
+                assertError(editNickname(accessToken, "수달😀"), ErrorCode.NICKNAME_EMOJI_NOT_ALLOWED)
+                data(me(accessToken)).path("nickname").asString() shouldBe "내 이름"
+            }
+
+            test("두 회원이 같은 이름으로 동시에 수정하면 한 회원만 저장한다") {
+                val first = signUpAndGetAccessToken("profile-first", "첫째")
+                val second = signUpAndGetAccessToken("profile-second", "둘째")
+                data(editableNickname(second, "첫째")).path("available").asBoolean() shouldBe false
+
+                val statuses = parallelSessionStatuses(
+                    { editNickname(first, "함께 선택") },
+                    { editNickname(second, "함께 선택") },
+                )
+
+                statuses.sorted() shouldBe listOf(200, 409)
+                val names = listOf(first, second).map { data(me(it)).path("nickname").asString() }
+                names.count { it == "함께 선택" } shouldBe 1
+                names.count { it in listOf("첫째", "둘째") } shouldBe 1
+            }
+        }
+
         context("API 문서와 DB 설정") {
             test("Swagger는 검증에 사용하는 enum 목록과 필수값을 표시한다") {
                 val response = mockMvc.get("/v3/api-docs").andReturn().response
@@ -362,9 +413,9 @@ class AuthControllerTest(
                     response.status shouldBe HttpStatus.OK.value()
                     schema.path("properties").path("provider").path("enum").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("APPLE", "KAKAO", "GOOGLE")
-                    paths.path("/api/v1/auth/sign-up").has("post") shouldBe true
+                    paths.has("/api/v1/auth/sign-up") shouldBe false
                     paths.has("/api/v1/auth/signup") shouldBe false
-                    paths.has("/api/v1/users") shouldBe false
+                    paths.path("/api/v1/users").has("post") shouldBe true
                     schema.path("required").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("provider", "idToken")
                 }
@@ -1288,7 +1339,7 @@ class AuthControllerTest(
     private fun signUp(
         request: Any,
         authorization: String? = null,
-        path: String = "/api/v1/auth/sign-up",
+        path: String = "/api/v1/users",
     ): MockHttpServletResponse {
         return mockMvc.post(path) {
             authorization?.let {
@@ -1309,6 +1360,27 @@ class AuthControllerTest(
         response.status shouldBe 201
 
         return data(response).path("accessToken").asString()
+    }
+
+    private fun editNickname(
+        accessToken: String,
+        nickname: String,
+    ): MockHttpServletResponse {
+        return mockMvc.patch("/api/v1/users/me") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(mapOf("nickname" to nickname))
+        }.andReturn().response
+    }
+
+    private fun editableNickname(
+        accessToken: String,
+        nickname: String,
+    ): MockHttpServletResponse {
+        return mockMvc.get("/api/v1/users/me/nickname/availability") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+            param("value", nickname)
+        }.andReturn().response
     }
 
     private fun me(

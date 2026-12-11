@@ -1,16 +1,9 @@
 package proov.domain.user.dto.response
 
-import proov.domain.user.entity.User
+import proov.domain.s3.dto.response.AttachedPhotoResponse
 
-class UserProfileResponse private constructor(
+data class UserProfileResponse(
     val id: String,
     val nickname: String,
-) {
-    companion object {
-        fun from(
-            user: User,
-        ): UserProfileResponse {
-            return UserProfileResponse(user.id, user.nickname)
-        }
-    }
-}
+    val photo: AttachedPhotoResponse?,
+)

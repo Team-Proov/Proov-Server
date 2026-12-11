@@ -14,6 +14,7 @@ import proov.domain.auth.service.RefreshTokenService
 import proov.domain.user.entity.User
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
+import proov.global.exception.findCause
 import java.time.Clock
 
 // 외부 공개키 조회가 DB 커넥션을 점유하지 않도록 소셜 검증을 트랜잭션 밖에서 끝낸다.
@@ -80,13 +81,8 @@ class AuthFacade(
     private fun throwRegistrationConflict(
         exception: DataIntegrityViolationException,
     ): Nothing {
-        val constraintName = generateSequence<Throwable>(exception) { it.cause }
-            .filterIsInstance<ConstraintViolationException>()
-            .firstOrNull()
-            ?.constraintName
-
         // 알려진 가입 충돌만 구분한다. 그 밖의 DB 오류를 사용자 입력 문제로 숨기지 않는다.
-        val errorCode = when (constraintName) {
+        val errorCode = when (exception.findCause<ConstraintViolationException>()?.constraintName) {
             User.NICKNAME_UNIQUE_CONSTRAINT -> ErrorCode.NICKNAME_TAKEN
             User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT -> ErrorCode.ALREADY_SIGNED_UP
             else -> throw exception
