@@ -52,12 +52,18 @@ object DisplayNamePolicy {
     // 요청 애너테이션도 엔티티와 같은 공백·길이·문자 규칙을 사용한다.
     fun isValid(
         value: String?,
+        normalized: Boolean = false,
     ): Boolean {
-        if (value == null || value.length > MAX_RAW_LENGTH) {
+        // 원문 길이 제한은 입력에만 적용한다. NFC 변환 뒤 길어진 저장 값은 코드 포인트 상한으로 검사한다.
+        if (value == null || (!normalized && value.length > MAX_RAW_LENGTH)) {
             return false
         }
 
-        val normalizedValue = normalize(value)
+        val normalizedValue = if (normalized) {
+            value
+        } else {
+            normalize(value)
+        }
 
         if (!hasValidLength(normalizedValue)) {
             return false
