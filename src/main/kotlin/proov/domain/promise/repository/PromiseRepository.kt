@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.entity.Promise
+import java.time.LocalDate
 import java.time.ZoneId
 
 interface PromiseRepository :
@@ -56,6 +57,39 @@ interface PromiseRepository :
         userId: String,
     ): String?
 
+    @Query("""
+        select exists (select 1 from GroupMember m join Group g on g.id = m.groupId
+                       where m.userId = :userId and g.endedAt is null)
+    """)
+    fun hasOpenGroup(
+        userId: String,
+    ): Boolean
+
+    @Query("""
+        select exists (select 1 from Promise p join GroupMember m on m.id = p.groupMemberId
+                       join Group g on g.id = m.groupId where m.userId = :userId and g.endedAt is null)
+    """)
+    fun hasPromiseInOpenGroup(
+        userId: String,
+    ): Boolean
+
+    // 주간 캘린더에 걸치는 공약만 읽는다. 모임 참여와 공약 생성의 최신 순서는 유지한다.
+    @Query(
+        """
+        select p as promise, g.id as groupId, g.name as groupName
+        from Promise p join GroupMember m on m.id = p.groupMemberId
+        join Group g on g.id = m.groupId
+        where m.userId = :userId and g.endedAt is null
+          and p.startsOn <= :sunday and p.endsOn >= :monday
+        order by m.createdAt desc, m.id desc, p.createdAt desc, p.id desc
+    """,
+    )
+    fun findHomePromisesForWeek(
+        userId: String,
+        monday: LocalDate,
+        sunday: LocalDate,
+    ): List<GroupPromise>
+
     @Query(
         """
         select p as promise, r.id as groupId, r.name as groupName, u.id as ownerId,
@@ -72,10 +106,13 @@ interface PromiseRepository :
     ): VisiblePromise?
 }
 
-interface VisiblePromise {
+interface GroupPromise {
     val promise: Promise
     val groupId: String
     val groupName: String
+}
+
+interface VisiblePromise : GroupPromise {
     val ownerId: String
     val ownerNickname: String
     val ownerTimeZone: ZoneId?

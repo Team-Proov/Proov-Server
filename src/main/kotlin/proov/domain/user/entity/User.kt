@@ -71,6 +71,8 @@ class User(
         const val SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT = "uk_users_social_account"
         const val NICKNAME_UNIQUE_CONSTRAINT = "uk_users_nickname"
 
+        val DEFAULT_TIME_ZONE: ZoneId = ZoneId.of("Asia/Seoul")
+
         fun create(
             socialProvider: SocialProvider,
             socialId: String,

@@ -15,9 +15,17 @@ interface PromiseRepositoryCustom {
         zoneId: ZoneId,
         today: LocalDate,
     ): PromiseActivity
+
+    fun summarizeActivities(
+        promiseIds: Collection<String>,
+        zoneId: ZoneId,
+        today: LocalDate,
+    ): Map<String, PromiseActivity>
 }
 
 data class PromiseActivity(
-    val verificationCount: Long,
-    val currentStreakDays: Int,
+    val verificationCount: Long = 0,
+    val currentStreakDays: Int = 0,
+    val todayVerificationCount: Long = 0,
+    val verificationCountsThisWeek: Map<Int, Long> = emptyMap(),
 )
