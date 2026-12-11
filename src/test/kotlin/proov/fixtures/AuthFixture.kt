@@ -44,6 +44,18 @@ fun loginRequestFixture(
             LoginRequest::loginToken,
             loginToken,
         )
+        .setExp(
+            LoginRequest::authorizationCode,
+            if (provider.equals(
+                "APPLE",
+                ignoreCase = true,
+            )
+            ) {
+                "integration-authorization-code"
+            } else {
+                null
+            },
+        )
         .sample()
 }
 
@@ -89,6 +101,7 @@ fun signUpRequestFixture(
     nickname: String = "성실한 수달",
     provider: String = SocialProvider.KAKAO.name,
     loginToken: String = "invalid-login-attempt",
+    authorizationCode: String? = null,
 ): SignUpRequest {
     return fixtureMonkey.giveMeKotlinBuilder<SignUpRequest>()
         .setExp(
@@ -107,6 +120,10 @@ fun signUpRequestFixture(
             SignUpRequest::loginToken,
             loginToken,
         )
+        .setExp(
+            SignUpRequest::authorizationCode,
+            authorizationCode,
+        )
         .sample()
 }
 
@@ -114,5 +131,11 @@ fun signUpRequestFixture(
     request: LoginRequest,
     nickname: String = "성실한 수달",
 ): SignUpRequest {
-    return signUpRequestFixture(request.idToken, nickname, request.provider, request.loginToken)
+    return signUpRequestFixture(
+        request.idToken,
+        nickname,
+        request.provider,
+        request.loginToken,
+        request.authorizationCode,
+    )
 }

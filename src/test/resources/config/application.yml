@@ -12,6 +12,7 @@ spring:
 
 proov:
   auth:
+    unlink-retry-delay: 1h
     # 테스트는 정리 작업을 직접 호출한다. 테스트 시계를 움직이는 동안 자동 실행이 끼어들지 않게 한다.
     refresh-cleanup-delay: 1h
   jwt:

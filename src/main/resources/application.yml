@@ -31,6 +31,7 @@ proov:
     login-challenge:
       ttl: ${LOGIN_CHALLENGE_TTL:5m}
       cleanup-delay: ${LOGIN_CHALLENGE_CLEANUP_DELAY:1m}
+    unlink-retry-delay: ${SOCIAL_UNLINK_RETRY_DELAY:30s}
     refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
     refresh-reuse-grace: ${REFRESH_REUSE_GRACE:10s}
     refresh-cleanup-delay: ${REFRESH_CLEANUP_DELAY:1m}
@@ -39,10 +40,15 @@ proov:
     secret: ${JWT_SECRET}
     access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:30m}
   oauth:
+    token-encryption-key: ${OAUTH_TOKEN_ENCRYPTION_KEY:}
     apple:
       client-ids: ${APPLE_CLIENT_IDS:}
+      team-id: ${APPLE_TEAM_ID:}
+      key-id: ${APPLE_KEY_ID:}
+      private-key-path: ${APPLE_PRIVATE_KEY_PATH:}
     kakao:
       client-ids: ${KAKAO_CLIENT_IDS:}
+      admin-key: ${KAKAO_ADMIN_KEY:}
     google:
       client-ids: ${GOOGLE_CLIENT_IDS:}
 

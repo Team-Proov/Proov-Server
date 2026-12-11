@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import org.hibernate.annotations.SQLDelete
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.entity.BaseEntity
 import proov.global.common.validation.DisplayNamePolicy
@@ -17,6 +18,8 @@ import java.text.Normalizer
 import java.time.ZoneId
 import java.util.Locale
 
+// 탈퇴 이력은 남기되 소셜 식별 정보와 닉네임 중복 키를 해제해 재가입을 새 회원으로 처리한다.
+@SQLDelete(sql = "UPDATE users SET deleted_at = statement_timestamp(), updated_at = statement_timestamp(), social_id = NULL, time_zone = NULL, nickname = '탈퇴한 사용자', nickname_key = NULL WHERE id = ?")
 @Entity
 @Table(
     name = "users",
@@ -42,16 +45,16 @@ class User(
     var socialProvider: SocialProvider = socialProvider
         protected set
 
-    @Column(nullable = false, comment = "소셜 계정 ID")
-    var socialId: String = socialId
+    @Column(comment = "소셜 계정 ID")
+    var socialId: String? = socialId
         protected set
 
     @Column(nullable = false, length = DisplayNamePolicy.MAX_STORAGE_LENGTH, comment = "닉네임")
     var nickname: String = normalizeAndValidateNickname(nickname)
         protected set
 
-    @Column(nullable = false, length = 512, comment = "닉네임 비교 키")
-    var nicknameKey: String = createNicknameComparisonKey(this.nickname)
+    @Column(length = 512, comment = "닉네임 비교 키")
+    var nicknameKey: String? = createNicknameComparisonKey(this.nickname)
         protected set
 
     // 첫 인증까지 끝낸 사실을 남겨 모임을 나간 뒤에도 온보딩을 다시 표시하지 않게 한다.

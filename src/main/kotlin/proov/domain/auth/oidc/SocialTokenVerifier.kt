@@ -27,6 +27,7 @@ class SocialTokenVerifier(
     restOperations: RestOperations,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val allowedClientIds = OidcProvider.entries.associate { it.socialProvider to it.clientIds(properties) }
 
     private val decoders: Map<SocialProvider, JwtDecoder> = OidcProvider.entries.associate { provider ->
         provider.socialProvider to createDecoder(
@@ -41,6 +42,23 @@ class SocialTokenVerifier(
         idToken: String,
         expectedNonceHash: String,
     ): VerifiedSocialAccount {
+        return verifyToken(provider, idToken, expectedNonceHash)
+    }
+
+    // 서버가 Apple의 HTTPS 토큰 엔드포인트에서 직접 받은 결과다. 앱 ID 토큰과의 계정 및 aud 일치는 호출자가 확인한다.
+    fun verifyCodeExchangeToken(
+        provider: SocialProvider,
+        idToken: String,
+    ): VerifiedSocialAccount {
+        return verifyToken(provider, idToken, null)
+    }
+
+    private fun verifyToken(
+        provider: SocialProvider,
+        idToken: String,
+        expectedNonceHash: String?,
+    ): VerifiedSocialAccount {
+        // 외부 라이브러리의 실패를 로그인 오류로 번역한다. HTTP 응답 작성은 GlobalExceptionHandler가 맡는다.
         val jwt = try {
             decoders.getValue(provider).decode(idToken)
         } catch (exception: BadJwtException) {
@@ -58,14 +76,16 @@ class SocialTokenVerifier(
         }
 
         // 다른 로그인 요청에서 발급된 ID 토큰을 붙이지 못하도록 서버가 미리 발급한 nonce와 비교한다.
-        val nonce = jwt.claims["nonce"] as? String
-            ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN)
-        if (!MessageDigest.isEqual(
-            RandomTokenGenerator.hash(nonce).toByteArray(),
-            expectedNonceHash.toByteArray(),
-        )
-        ) {
-            throw CustomException(ErrorCode.INVALID_ID_TOKEN)
+        if (expectedNonceHash != null) {
+            val nonce = jwt.claims["nonce"] as? String
+                ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN)
+            if (!MessageDigest.isEqual(
+                RandomTokenGenerator.hash(nonce).toByteArray(),
+                expectedNonceHash.toByteArray(),
+            )
+            ) {
+                throw CustomException(ErrorCode.INVALID_ID_TOKEN)
+            }
         }
 
         // 이메일 대신 제공자가 보장하는 계정 식별자로 회원을 찾는다.
@@ -75,7 +95,10 @@ class SocialTokenVerifier(
                 "${provider.name} sub 없음",
             )
 
-        return VerifiedSocialAccount.of(provider, socialId)
+        val clientId = jwt.audience.orEmpty().singleOrNull()?.takeIf { it in allowedClientIds.getValue(provider) }
+            ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN)
+
+        return VerifiedSocialAccount.of(provider, socialId, clientId)
     }
 
     private fun createDecoder(
@@ -112,8 +135,8 @@ class SocialTokenVerifier(
                         JwtClaimValidator<Instant>(JwtClaimNames.IAT) { true },
                         // 토큰을 보낸 provider와 실제 발급자가 같은지 확인한다.
                         JwtClaimValidator<String>(JwtClaimNames.ISS) { it in provider.issuers },
-                        // 검증한 앱 대상을 하나로 확정해야 다른 앱용 토큰이나 모호한 audience를 허용하지 않는다.
-                        JwtClaimValidator<List<String>>(JwtClaimNames.AUD) { audiences -> audiences.singleOrNull() in clientIds },
+                        // aud 중 하나가 우리 앱의 Client ID와 일치해야 다른 앱의 토큰을 사용할 수 없다.
+                        JwtClaimValidator<List<String>>(JwtClaimNames.AUD) { audiences -> audiences.any { it in clientIds } },
                     ),
                 )
             }

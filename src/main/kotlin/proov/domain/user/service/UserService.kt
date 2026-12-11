@@ -3,16 +3,20 @@ package proov.domain.user.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.user.entity.User
+import proov.domain.user.entity.UserWithdrawal
 import proov.domain.user.enums.SocialProvider
+import proov.domain.user.enums.WithdrawalReason
 import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
 import proov.domain.user.entity.User.Companion.normalizeAndValidateNickname
 import proov.domain.user.repository.UserRepository
+import proov.domain.user.repository.UserWithdrawalRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 
 @Service
 class UserService(
     private val userRepository: UserRepository,
+    private val withdrawalRepository: UserWithdrawalRepository,
 ) {
     @Transactional
     fun register(
@@ -62,5 +66,19 @@ class UserService(
         nickname: String,
     ): Boolean {
         return !userRepository.existsByNicknameKey(createNicknameComparisonKey(normalizeAndValidateNickname(nickname)))
+    }
+
+    // 탈퇴 사유 저장과 개인정보 해제를 같은 트랜잭션에서 처리해 일부만 반영되지 않게 한다.
+    @Transactional
+    fun withdraw(
+        user: User,
+        reason: WithdrawalReason,
+        detail: String?,
+    ) {
+        withdrawalRepository.save(
+            UserWithdrawal.create(user.id, reason, detail),
+        )
+        userRepository.delete(user)
+        userRepository.flush()
     }
 }
