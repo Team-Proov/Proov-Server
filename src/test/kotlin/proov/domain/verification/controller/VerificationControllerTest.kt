@@ -5,36 +5,46 @@ import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManager
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
+import proov.config.PhotoSigningTestConfig
 import proov.config.VerificationClockConfig
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import proov.domain.cheer.entity.Cheer
 import proov.domain.cheer.enums.CheerType
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
+import proov.domain.group.event.GroupMemberRecordsRemoved
 import proov.domain.promise.entity.Promise
+import proov.domain.promise.enums.VerificationMode
+import proov.domain.s3.repository.StoredPhotoRepository
+import proov.domain.s3.service.PhotoStorageService
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
 import proov.domain.verification.service.VerificationService
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.net.URI
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 @ApplyExtension(SpringExtension::class)
-@Import(VerificationClockConfig::class)
+@Import(VerificationClockConfig::class, PhotoSigningTestConfig::class)
+@TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos"])
 class VerificationControllerTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val json: JsonMapper,
@@ -42,12 +52,87 @@ class VerificationControllerTest(
     @Autowired private val em: EntityManager,
     @Autowired private val clock: Clock,
     @Autowired private val service: VerificationService,
+    @Autowired private val photos: PhotoStorageService,
+    @Autowired private val storedPhotos: StoredPhotoRepository,
+    @Autowired private val events: ApplicationEventPublisher,
 ) : IntegrationSpec() {
     private val text = "오늘도 약속대로 삼십 분 동안 걸었습니다."
     private val myHistory = "/api/v1/users/me/verifications"
     private val seoul = ZoneId.of("Asia/Seoul")
 
     init {
+        test("공약에서 선택한 인증 입력을 모두 제출하고 내 사진만 연결한다") {
+            val owner = account("photo-owner")
+            val friend = account("photo-friend")
+            val stranger = account("photo-stranger")
+            val group = group("ABC12345", owner, friend)
+            val camera = promise(group, owner, mode = VerificationMode.PHOTO)
+            val both = promise(group, owner, mode = VerificationMode.TEXT_AND_PHOTO)
+            val written = promise(group, owner)
+            val photo = photos.reserve(owner)
+            val foreign = photos.reserve(friend)
+            photos.markUploaded(friend, foreign)
+
+            call(HttpMethod.POST, url(camera), owner, text).status shouldBe 400
+            call(HttpMethod.POST, url(written), owner, text, photo).status shouldBe 400
+            call(HttpMethod.POST, url(both), owner, text).status shouldBe 400
+            call(HttpMethod.POST, url(both), owner, photoId = photo).status shouldBe 400
+            call(HttpMethod.POST, url(camera), owner, photoId = foreign).status shouldBe 404
+            call(HttpMethod.POST, url(camera), owner, photoId = photo).status shouldBe 404
+            count() shouldBe 0L
+            completed(owner) shouldBe false
+
+            photos.markUploaded(owner, photo)
+            call(HttpMethod.POST, url(camera), owner, photoId = photo).status shouldBe 201
+            completed(owner) shouldBe true
+            call(HttpMethod.POST, url(both), owner, text, photo).status shouldBe 409
+            count() shouldBe 1L
+            val second = photos.reserve(owner)
+            photos.markUploaded(owner, second)
+            call(HttpMethod.POST, url(both), owner, text, second).status shouldBe 201
+
+            val photoRecord = data(call(HttpMethod.GET, url(camera), friend)).path("records").single()
+            photoRecord.hasNonNull("content") shouldBe false
+            photoRecord.path("photo").path("photoId").asString() shouldBe photo.toString()
+            URI.create(photoRecord.path("photo").path("url").asString()).query.contains("X-Amz-Expires=300") shouldBe true
+            call(HttpMethod.GET, url(camera), stranger).status shouldBe 404
+            data(call(HttpMethod.GET, myHistory, stranger)).path("records").isEmpty shouldBe true
+            val grouped = data(call(HttpMethod.GET, "$myHistory/by-promise", owner)).path("groups").values()
+                .single { it.path("promiseId").asString() == both }.path("records").single()
+            grouped.path("content").asString() shouldBe text
+            grouped.path("photo").path("photoId").asString() shouldBe second.toString()
+            data(call(HttpMethod.GET, myHistory, owner)).path("records").size() shouldBe 2
+        }
+
+        test("공약과 참여 기록을 지우면 그 대상의 사진만 삭제 대기 상태로 바뀐다") {
+            val owner = account("removal-owner")
+            val groupId = group("ABC12345", owner)
+            val first = promise(groupId, owner, mode = VerificationMode.PHOTO)
+            val second = promise(groupId, owner, mode = VerificationMode.PHOTO)
+            val memberId = tx.execute { membership(groupId, owner).id }
+            val firstPhoto = photos.reserve(owner)
+            val secondPhoto = photos.reserve(owner)
+            photos.markUploaded(owner, firstPhoto)
+            photos.markUploaded(owner, secondPhoto)
+            call(HttpMethod.POST, url(first), owner, photoId = firstPhoto).status shouldBe 201
+            call(HttpMethod.POST, url(second), owner, photoId = secondPhoto).status shouldBe 201
+
+            call(HttpMethod.DELETE, "/api/v1/promises/$first", owner).status shouldBe 200
+            storedPhotos.findById(firstPhoto).orElseThrow().deleting shouldBe true
+            storedPhotos.findById(secondPhoto).orElseThrow().deleting shouldBe false
+            tx.executeWithoutResult {
+                events.publishEvent(GroupMemberRecordsRemoved(memberId))
+                it.setRollbackOnly()
+            }
+            storedPhotos.findById(secondPhoto).orElseThrow().deleting shouldBe false
+
+            tx.executeWithoutResult {
+                em.createNativeQuery("update verifications set deleted_at = current_timestamp").executeUpdate()
+                events.publishEvent(GroupMemberRecordsRemoved(memberId))
+            }
+            storedPhotos.findById(secondPhoto).orElseThrow().deleting shouldBe true
+        }
+
         test("공약별 기록은 최신 인증순으로 묶고 묶음과 내부 기록을 각각 이어 읽는다") {
             val owner = account("history-owner")
             val friend = account("history-friend")
@@ -237,13 +322,15 @@ class VerificationControllerTest(
         path: String,
         account: String?,
         content: String? = null,
+        photoId: UUID? = null,
     ): MockHttpServletResponse {
         val builder = request(method, path)
         if (account != null) {
             builder.with(jwt().jwt { it.subject(account) })
         }
-        if (content != null) {
-            builder.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(mapOf("content" to content)))
+        if (method == HttpMethod.POST) {
+            val body = mapOf("content" to content, "photoId" to photoId).filterValues { it != null }
+            builder.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body))
         }
 
         return mvc.perform(builder).andReturn().response
@@ -311,9 +398,10 @@ class VerificationControllerTest(
         title: String = "공약",
         start: LocalDate = LocalDate.now(clock.withZone(seoul)),
         end: LocalDate = start.plusDays(2),
+        mode: VerificationMode = VerificationMode.TEXT,
     ): String {
         return tx.execute {
-            val promise = Promise.create(membership(groupId, owner).id, title, 7, 1, start, end, start)
+            val promise = Promise.create(membership(groupId, owner).id, title, 7, 1, start, end, start, mode)
             em.persist(promise)
             promise.id
         }

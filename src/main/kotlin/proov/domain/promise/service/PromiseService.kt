@@ -1,5 +1,6 @@
 package proov.domain.promise.service
 
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -8,6 +9,7 @@ import proov.domain.promise.dto.response.PromiseDetailResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMode
+import proov.domain.promise.event.PromiseDeleted
 import proov.domain.promise.repository.PromiseRepository
 import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
@@ -21,6 +23,7 @@ import java.time.ZoneId
 class PromiseService(
     private val promiseRepository: PromiseRepository,
     private val userRepository: UserRepository,
+    private val events: ApplicationEventPublisher,
     private val clock: Clock,
 ) {
     @Transactional
@@ -81,9 +84,8 @@ class PromiseService(
         userId: String,
         promiseId: String,
     ) {
-        promiseRepository.delete(
-            requireOwnedPromise(userId, promiseId),
-        )
+        promiseRepository.delete(requireOwnedPromise(userId, promiseId))
+        events.publishEvent(PromiseDeleted(promiseId))
     }
 
     @Transactional(

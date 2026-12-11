@@ -6,7 +6,7 @@ import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
-import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
 import org.hibernate.annotations.SQLDelete
 import org.hibernate.validator.constraints.CodePointLength
 import proov.global.common.entity.BaseEntity
@@ -25,13 +25,11 @@ class Verification(
     @Column(nullable = false, length = 13, updatable = false, comment = "공약 IDX")
     val promiseId: String,
 
-    // Hibernate Validator의 기본 CodePointLength로 인증 본문이 15~300 코드 포인트인지 검사한다.
-    // 이모지처럼 UTF-16 두 칸을 쓰는 문자도 하나로 세어 PostgreSQL varchar의 길이와 맞춘다.
-    // NotBlank는 길이 검사와 별개로 공백만 작성한 본문을 거절한다.
-    @field:NotBlank
+    // 사진만 등록하면 본문은 null이다. 텍스트가 있으면 공백만 있는 본문을 거절하고 15~300 코드 포인트인지 검사한다.
+    @field:Pattern(regexp = "(?s).*\\P{javaWhitespace}.*")
     @field:CodePointLength(min = MIN_CONTENT_LENGTH, max = MAX_CONTENT_LENGTH)
-    @Column(nullable = false, length = MAX_CONTENT_LENGTH, updatable = false, comment = "텍스트 인증 내용")
-    val content: String,
+    @Column(length = MAX_CONTENT_LENGTH, updatable = false, comment = "텍스트 인증 내용")
+    val content: String?,
 
     // 서비스가 인증 가능 날짜를 판정할 때 사용한 Clock 시각을 그대로 저장한다.
     // JPA가 저장 중 채우는 createdAt과 다르며, 자정을 넘어 저장돼도 판정한 인증 날짜를 유지한다.
@@ -51,12 +49,12 @@ class Verification(
 
         fun create(
             promiseId: String,
-            content: String,
+            content: String?,
             verifiedAt: Instant,
         ): Verification {
             return Verification(
                 promiseId = promiseId,
-                content = content.trim(),
+                content = content?.trim(),
                 verifiedAt = verifiedAt,
             )
         }

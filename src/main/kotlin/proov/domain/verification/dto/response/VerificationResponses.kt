@@ -1,6 +1,7 @@
 package proov.domain.verification.dto.response
 
 import proov.domain.cheer.enums.CheerType
+import proov.domain.s3.dto.response.AttachedPhotoResponse
 import java.time.Instant
 import java.time.LocalDate
 
@@ -17,7 +18,8 @@ data class VerificationRecordResponse(
     val promiseTitle: String,
     val groupId: String,
     val groupName: String,
-    val content: String,
+    val content: String?,
+    val photo: AttachedPhotoResponse?,
     val cheers: List<VerificationCheerCount>,
     val verifiedAt: Instant,
     val verifiedOn: LocalDate,
