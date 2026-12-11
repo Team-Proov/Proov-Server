@@ -49,8 +49,9 @@ class GroupService(
         return GroupCreatedResponse.from(group, owner)
     }
 
+    // 현재 참여자가 다른 회원에게 공유할 초대 코드 한 개를 조회한다. 초대나 참여 이력을 만들지 않는다.
     @Transactional(readOnly = true)
-    fun invitation(
+    fun getInvitationCode(
         userId: String,
         groupId: String,
     ): GroupInvitationResponse {
@@ -65,8 +66,10 @@ class GroupService(
         return GroupInvitationResponse.from(group)
     }
 
+    // 코드 입력 다음 화면에 필요한 모임 정보만 읽는다. 이 단계에서는 참여를 저장하거나 자리를 예약하지 않는다.
+    // 정원이 찬 모임도 200과 isFull=true로 반환해 앱이 가입 불가 화면을 표시할 수 있게 한다.
     @Transactional(readOnly = true)
-    fun preview(
+    fun getInvitationPreview(
         userId: String,
         inviteCode: String,
     ): GroupPreviewResponse {

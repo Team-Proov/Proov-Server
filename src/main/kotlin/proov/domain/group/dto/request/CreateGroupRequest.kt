@@ -4,11 +4,11 @@ import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.entity.Group
-import proov.domain.group.validation.ValidGroupName
+import proov.global.common.validation.ValidDisplayName
 import java.util.UUID
 
 data class CreateGroupRequest(
-    @field:ValidGroupName
+    @field:ValidDisplayName
     val name: String,
 
     @field:Min(Group.MIN_CAPACITY.toLong())
