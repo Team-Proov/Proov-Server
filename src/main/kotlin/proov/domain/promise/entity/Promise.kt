@@ -48,7 +48,7 @@ class Promise private constructor(
     var groupMemberId: String = groupMemberId
         protected set
 
-    @field:ValidDisplayName
+    @field:ValidDisplayName(normalized = true)
     @Column(nullable = false, length = MAX_TITLE_STORAGE_LENGTH, comment = "공약 제목")
     var title: String = title
         protected set
