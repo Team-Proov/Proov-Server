@@ -115,7 +115,7 @@ class GroupReadControllerTest(
 
         test("발급된 초대 코드로 모임 대표 사진을 조회하고 코드가 유효할 때만 URL을 서명한다") {
             val (owner, viewer) = transaction.execute { user("방장") to user("초대회원") }
-            val previewPath = "/api/v1/groups/invitations/check"
+            val previewPath = "/api/v1/groups/invitations/preview"
 
             Mockito.clearInvocations(photoRepository, photoSigner)
             postJson(previewPath, viewer.id, mapOf("inviteCode" to "UNKNOWN1"), 404)

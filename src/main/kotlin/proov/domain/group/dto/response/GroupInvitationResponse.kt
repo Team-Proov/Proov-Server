@@ -10,7 +10,10 @@ class GroupInvitationResponse private constructor(
         fun from(
             group: Group,
         ): GroupInvitationResponse {
-            return GroupInvitationResponse(group.id, group.inviteCode)
+            return GroupInvitationResponse(
+                groupId = group.id,
+                inviteCode = group.inviteCode,
+            )
         }
     }
 }

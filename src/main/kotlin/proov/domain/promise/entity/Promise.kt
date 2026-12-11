@@ -11,7 +11,7 @@ import org.hibernate.annotations.SQLDelete
 import org.hibernate.jdbc.Expectation
 import proov.global.common.entity.BaseEntity
 import proov.global.common.validation.DisplayNamePolicy
-import proov.global.common.validation.ValidDisplayName
+import proov.global.common.validation.ValidDisplayNameContent
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -48,7 +48,7 @@ class Promise private constructor(
     var groupMemberId: String = groupMemberId
         protected set
 
-    @field:ValidDisplayName(normalized = true)
+    @field:ValidDisplayNameContent
     @Column(nullable = false, length = MAX_TITLE_STORAGE_LENGTH, comment = "공약 제목")
     var title: String = title
         protected set

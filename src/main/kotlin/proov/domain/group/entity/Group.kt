@@ -10,7 +10,7 @@ import org.hibernate.annotations.SQLDelete
 import proov.domain.group.policy.GroupInviteCodePolicy
 import proov.global.common.entity.BaseEntity
 import proov.global.common.validation.DisplayNamePolicy
-import proov.global.common.validation.ValidDisplayName
+import proov.global.common.validation.ValidDisplayNameContent
 import java.time.Instant
 
 @Entity
@@ -38,7 +38,7 @@ class Group(
     var inviteCode: String = GroupInviteCodePolicy.requireValid(inviteCode)
         protected set
 
-    @field:ValidDisplayName(normalized = true)
+    @field:ValidDisplayNameContent
     @Column(nullable = false, length = MAX_NAME_STORAGE_LENGTH, comment = "모임 이름")
     var name: String = normalizeName(name)
         protected set

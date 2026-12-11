@@ -14,14 +14,8 @@ fun createGroupRequestFixture(
     coverPhotoId: UUID? = null,
 ): CreateGroupRequest {
     return groupFixtureMonkey.giveMeKotlinBuilder<CreateGroupRequest>()
-        .setExp(
-            CreateGroupRequest::name,
-            name,
-        )
-        .setExp(
-            CreateGroupRequest::capacity,
-            capacity,
-        )
+        .setExp(CreateGroupRequest::name, name)
+        .setExp(CreateGroupRequest::capacity, capacity)
         .setExp(CreateGroupRequest::coverPhotoId, coverPhotoId)
         .sample()
 }

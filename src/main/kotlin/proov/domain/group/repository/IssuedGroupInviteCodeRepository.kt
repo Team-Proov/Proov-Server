@@ -6,8 +6,9 @@ import org.springframework.data.repository.Repository
 import proov.domain.group.entity.IssuedGroupInviteCode
 
 interface IssuedGroupInviteCodeRepository : Repository<IssuedGroupInviteCode, String> {
-    // 기존 모임의 코드와 발급 이력을 모두 확인한다. 동시에 같은 코드를 뽑아도 한 요청만 예약한다.
-    // 네이티브 INSERT는 JPA 감사 리스너를 거치지 않으므로 발급 이력의 생성·수정 시각도 함께 기록한다.
+    // 발급 이력이 없는 기존 모임의 코드도 제외한다.
+    // PostgreSQL의 ON CONFLICT는 같은 코드를 먼저 예약한 요청이 있어도 트랜잭션을 유지해 새 코드로 재시도할 수 있다.
+    // 네이티브 INSERT는 JPA 감사 리스너를 거치지 않으므로 발급 이력의 생성과 수정 시각도 함께 기록한다.
     @Modifying
     @Query(
         value = """

@@ -25,14 +25,14 @@ class GroupPreviewResponse private constructor(
             coverPhoto: AttachedPhotoResponse?,
         ): GroupPreviewResponse {
             return GroupPreviewResponse(
-                group.id,
-                group.name,
-                ownerNickname,
-                group.capacity,
-                memberCount,
-                isJoined,
-                memberCount >= group.capacity,
-                coverPhoto,
+                groupId = group.id,
+                name = group.name,
+                ownerNickname = ownerNickname,
+                capacity = group.capacity,
+                memberCount = memberCount,
+                isJoined = isJoined,
+                isFull = memberCount >= group.capacity,
+                coverPhoto = coverPhoto,
             )
         }
     }
