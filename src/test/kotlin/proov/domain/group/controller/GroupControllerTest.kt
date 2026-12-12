@@ -977,6 +977,7 @@ class GroupControllerTest(
         assertError(response, errorCode)
 
         // 입장 거절 세 경우는 기존 오류 코드와 문구만 다르고 카드 정보 구조는 동일하다.
+        jsonMapper.readTree(response.contentAsString).properties().map { it.key }.toSet() shouldBe setOf("status", "code", "message", "data")
         data(response).properties().map { it.key }.toSet() shouldBe setOf("groupInfo")
         data(response).path("groupInfo").properties().map { it.key }.toSet() shouldBe setOf(
             "groupId", "groupName", "ownerNickname", "maxMemberCount", "currentMemberCount", "isAlreadyJoined", "isFull",
