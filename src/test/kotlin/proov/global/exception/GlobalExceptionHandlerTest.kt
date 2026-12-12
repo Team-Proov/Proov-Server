@@ -77,6 +77,18 @@ class GlobalExceptionHandlerTest(
             response.status shouldBe HttpStatus.CONFLICT.value()
             body.path("status").asInt() shouldBe HttpStatus.CONFLICT.value()
             body.path("code").asString() shouldBe "CONFLICT"
+            body.has("data") shouldBe false
+        }
+
+        test("공개 부가 정보만 오류 응답에 추가하고 내부 상세와 원인 예외는 노출하지 않는다") {
+            val response = mockMvc.get("/exception-probe-custom-with-data").andReturn().response
+            val body = jsonMapper.readTree(response.contentAsString)
+
+            response.status shouldBe HttpStatus.CONFLICT.value()
+            body.path("code").asString() shouldBe "CONFLICT"
+            body.path("message").asString() shouldBe ErrorCode.CONFLICT.message
+            body.path("data").path("retryAllowed").asBoolean() shouldBe true
+            body.properties().map { it.key }.toSet() shouldBe setOf("status", "code", "message", "data")
         }
     }
 })
@@ -104,5 +116,15 @@ class ExceptionProbeController {
     @GetMapping("/exception-probe-custom")
     fun custom(): Nothing {
         return throw CustomException(ErrorCode.CONFLICT)
+    }
+
+    @GetMapping("/exception-probe-custom-with-data")
+    fun customWithData(): Nothing {
+        throw CustomException(
+            ErrorCode.CONFLICT,
+            detail = "internal detail",
+            cause = IllegalStateException("internal cause"),
+            data = mapOf("retryAllowed" to true),
+        )
     }
 }
