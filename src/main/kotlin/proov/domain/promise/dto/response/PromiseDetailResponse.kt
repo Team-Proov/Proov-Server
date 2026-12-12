@@ -1,23 +1,63 @@
 package proov.domain.promise.dto.response
 
+import io.swagger.v3.oas.annotations.media.Schema
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
+import proov.domain.promise.repository.PromiseActivity
+import proov.domain.promise.repository.VisiblePromise
 import java.time.LocalDate
 
-data class PromiseDetailResponse(
+class PromiseDetailResponse private constructor(
     val promiseId: String,
     val groupId: String,
     val groupName: String,
     val ownerNickname: String,
+    @field:Schema(description = "요청한 회원이 공약 작성자인지 여부. 수정과 삭제 버튼 표시 기준")
     val mine: Boolean,
-    val title: String,
+    val promiseTitle: String,
     val verificationMethods: Set<VerificationMethod>,
     val startsOn: LocalDate,
     val endsOn: LocalDate,
     val weeklyTargetDays: Int,
     val dailyTargetCount: Int,
     val revisionCount: Int,
+    val remainingRevisionCount: Int,
+    @field:Schema(description = "설정 변경 전 기록까지 포함한 누적 인증 횟수")
     val verificationCount: Long,
     val targetVerificationCount: Long,
+    @field:Schema(description = "누적 인증 수 / 전체 목표 수를 반올림한 정수 백분율. 최대 100")
     val achievementRate: Int,
+    @field:Schema(description = "UTC 날짜 기준 오늘 또는 어제까지 이어진 연속 인증 날짜 수")
     val currentStreakDays: Int,
-)
+) {
+    companion object {
+        fun from(
+            detail: VisiblePromise,
+            activity: PromiseActivity,
+            viewerId: String,
+        ): PromiseDetailResponse {
+            val promise = detail.promise
+            val targetVerificationCount = promise.targetVerificationCount()
+
+            return PromiseDetailResponse(
+                promiseId = promise.id,
+                groupId = detail.groupId,
+                groupName = detail.groupName,
+                ownerNickname = detail.ownerNickname,
+                mine = detail.ownerId == viewerId,
+                promiseTitle = promise.title,
+                verificationMethods = promise.verificationMode.methods.toSet(),
+                startsOn = promise.startsOn,
+                endsOn = promise.endsOn,
+                weeklyTargetDays = promise.weeklyTargetDays,
+                dailyTargetCount = promise.dailyTargetCount,
+                revisionCount = promise.revisionCount,
+                remainingRevisionCount = Promise.MAX_REVISIONS - promise.revisionCount,
+                verificationCount = activity.verificationCount,
+                targetVerificationCount = targetVerificationCount,
+                achievementRate = Promise.achievementRate(activity.verificationCount, targetVerificationCount),
+                currentStreakDays = activity.currentStreakDays,
+            )
+        }
+    }
+}

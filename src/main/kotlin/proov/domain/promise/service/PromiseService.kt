@@ -2,10 +2,8 @@ package proov.domain.promise.service
 
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.dto.request.SavePromiseRequest
-import proov.domain.promise.dto.response.PromiseDetailResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMode
@@ -86,45 +84,6 @@ class PromiseService(
     ) {
         promiseRepository.delete(requireOwnedPromise(userId, promiseId))
         events.publishEvent(PromiseDeleted(promiseId))
-    }
-
-    @Transactional(
-        readOnly = true,
-        isolation = Isolation.REPEATABLE_READ,
-    )
-    fun getPromiseDetail(
-        userId: String,
-        promiseId: String,
-    ): PromiseDetailResponse {
-        val promiseDetail = promiseRepository.findVisibleDetail(
-            promiseId,
-            userId,
-        ) ?: throw CustomException(ErrorCode.RESOURCE_NOT_FOUND)
-        val promise = promiseDetail.promise
-        val zone = promiseDetail.ownerTimeZone ?: DEFAULT_TIME_ZONE
-        val today = LocalDate.now(clock.withZone(zone))
-        val activity = promiseRepository.summarizeActivity(promiseId, zone, today)
-        val target = promise.targetVerificationCount()
-        val percent = Promise.achievementRate(activity.verificationCount, target)
-
-        return PromiseDetailResponse(
-            promiseId = promise.id,
-            groupId = promiseDetail.groupId,
-            groupName = promiseDetail.groupName,
-            ownerNickname = promiseDetail.ownerNickname,
-            mine = promiseDetail.ownerId == userId,
-            title = promise.title,
-            verificationMethods = promise.verificationMode.methods,
-            startsOn = promise.startsOn,
-            endsOn = promise.endsOn,
-            weeklyTargetDays = promise.weeklyTargetDays,
-            dailyTargetCount = promise.dailyTargetCount,
-            revisionCount = promise.revisionCount,
-            verificationCount = activity.verificationCount,
-            targetVerificationCount = target,
-            achievementRate = percent,
-            currentStreakDays = activity.currentStreakDays,
-        )
     }
 
     private fun requireOwnedPromise(

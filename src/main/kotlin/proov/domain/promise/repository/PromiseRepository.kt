@@ -7,11 +7,11 @@ import org.springframework.data.jpa.repository.Query
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.entity.Promise
-import java.time.ZoneId
 
 interface PromiseRepository :
     JpaRepository<Promise, String>,
-    PromiseRepositoryCustom {
+    PromiseRepositoryCustom,
+    PromiseDetailRepository {
     // 탈퇴와 같은 순서로 모임 행을 먼저 잠근다. 참여와 모임 상태는 현재 트랜잭션이 끝날 때까지 유지된다.
     @Query(
         value = """
@@ -56,27 +56,4 @@ interface PromiseRepository :
         userId: String,
     ): String?
 
-    @Query(
-        """
-        select p as promise, r.id as groupId, r.name as groupName, u.id as ownerId,
-               u.nickname as ownerNickname, u.timeZone as ownerTimeZone
-        from Promise p join GroupMember ownerMember on ownerMember.id = p.groupMemberId
-        join User u on u.id = ownerMember.userId join Group r on r.id = ownerMember.groupId
-        join GroupMember viewer on viewer.groupId = r.id and viewer.userId = :viewerId
-        where p.id = :promiseId
-    """,
-    )
-    fun findVisibleDetail(
-        promiseId: String,
-        viewerId: String,
-    ): VisiblePromise?
-}
-
-interface VisiblePromise {
-    val promise: Promise
-    val groupId: String
-    val groupName: String
-    val ownerId: String
-    val ownerNickname: String
-    val ownerTimeZone: ZoneId?
 }

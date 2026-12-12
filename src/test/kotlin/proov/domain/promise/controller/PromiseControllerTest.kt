@@ -154,7 +154,7 @@ class PromiseControllerTest(
                 val localToday = LocalDate.now(zone)
                 val response = call(HttpMethod.POST, base, owner.id, values(groupId, localToday))
                 val id = data(response).path("promiseId").asString()
-                val midnight = localToday.atStartOfDay(zone).toInstant()
+                val midnight = java.time.LocalDate.now(java.time.ZoneOffset.UTC).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
                 tx.executeWithoutResult {
                     for (time in listOf(midnight.minusSeconds(1), midnight)) {
                         em.persist(Verification.create(id, "자정 전후에 기록한 실천 인증 내용입니다.", time))
@@ -444,7 +444,7 @@ class PromiseControllerTest(
                     owner.id,
                 ),
             )
-            unchanged.path("title").asString() shouldBe "책 읽기"
+            unchanged.path("promiseTitle").asString() shouldBe "책 읽기"
             unchanged.path("revisionCount").asInt() shouldBe 0
             call(
                 HttpMethod.PUT,
