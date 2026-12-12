@@ -26,6 +26,7 @@ enum class ErrorCode(
 
     // 404 Not Found
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
+    PROMISE_NOT_FOUND(HttpStatus.NOT_FOUND, "공약을 찾을 수 없거나 참여 중인 모임의 공약이 아니에요."),
 
     // 405 Method Not Allowed
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),

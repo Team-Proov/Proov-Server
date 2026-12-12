@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController
 import proov.domain.verification.dto.request.CreateVerificationRequest
 import proov.domain.verification.dto.response.GroupedVerificationPageResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.service.VerificationService
 import proov.global.auth.jwt.components.requireUserId
@@ -35,7 +36,7 @@ import proov.global.common.validation.TsidFormat
 class VerificationController(private val verificationService: VerificationService) {
     @Operation(
         summary = "실천 인증 등록 API",
-        description = "내 공약에서 선택한 인증 방식을 모두 제출합니다. 텍스트는 content, 촬영 후 업로드를 완료한 사진 한 장은 photoId로 보냅니다. 첫 인증 시 온보딩을 완료합니다.",
+        description = "내 공약에서 선택한 인증 방식을 모두 제출합니다. 텍스트는 content, 촬영 후 업로드를 완료한 사진 한 장은 photoId로 보냅니다. 오늘의 인증 수와 목표, 등록 직전과 직후의 달성률을 반환합니다.",
     )
     @PostMapping("/promises/{promiseId}/verifications")
     fun createVerification(
@@ -51,6 +52,20 @@ class VerificationController(private val verificationService: VerificationServic
                 request.photoId,
             ),
         )
+    }
+
+    @Operation(
+        summary = "인증 상세 조회 API",
+        description = "같은 모임의 인증 한 건을 조회합니다. 작성자와 인증 내용, 사진, 받은 응원 횟수와 내가 이 인증에 마지막으로 보낸 응원의 종류 및 시각을 반환합니다.",
+    )
+    @GetMapping("/verifications/{verificationId}")
+    fun getVerification(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) verificationId: String,
+    ): ResponseEntity<ApiResponse<VerificationDetailResponse>> {
+        val userId = jwt.requireUserId()
+
+        return ApiResponse.ok(verificationService.getVerification(userId, verificationId))
     }
 
     @Operation(

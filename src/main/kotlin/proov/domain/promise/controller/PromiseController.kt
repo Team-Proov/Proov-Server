@@ -8,7 +8,6 @@ import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.DeleteMapping
-import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
@@ -16,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.promise.dto.request.SavePromiseRequest
-import proov.domain.promise.dto.response.PromiseDetailResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.service.PromiseService
 import proov.global.auth.jwt.components.requireUserId
@@ -25,7 +23,7 @@ import proov.global.common.validation.TsidFormat
 
 @Tag(
     name = "Promise",
-    description = "모임 공약",
+    description = "공약 API",
 )
 @RestController
 @RequestMapping("/api/v1/promises")
@@ -45,23 +43,6 @@ class PromiseController(
             promiseService.createPromise(
                 jwt.requireUserId(),
                 request,
-            ),
-        )
-    }
-
-    @Operation(
-        summary = "공약 상세 조회 API",
-        description = "같은 모임 참여자에게 공약의 인증 방식, 일정, 실적과 본인 작성 여부를 반환합니다.",
-    )
-    @GetMapping("/{promiseId}")
-    fun getPromiseDetail(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable @Pattern(regexp = TsidFormat.PATTERN) promiseId: String,
-    ): ResponseEntity<ApiResponse<PromiseDetailResponse>> {
-        return ApiResponse.ok(
-            promiseService.getPromiseDetail(
-                jwt.requireUserId(),
-                promiseId,
             ),
         )
     }

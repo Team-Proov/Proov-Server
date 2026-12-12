@@ -1,11 +1,28 @@
 package proov.domain.verification.repository
 
 import proov.domain.cheer.enums.CheerType
+import proov.domain.verification.dto.response.SentVerificationCheer
 import proov.domain.verification.model.VerificationCursor
 import java.time.Instant
 import java.time.ZoneId
 
 interface VerificationRepositoryCustom {
+    fun countForResult(
+        promiseId: String,
+        startOfDay: Instant,
+        startOfNextDay: Instant,
+    ): VerificationCounts
+
+    fun findVisibleRecord(
+        verificationId: String,
+        viewerId: String,
+    ): VerificationRecord?
+
+    fun findLastCheerByViewer(
+        verificationId: String,
+        viewerId: String,
+    ): SentVerificationCheer?
+
     fun findUserGroups(
         userId: String,
         cursor: VerificationCursor?,
@@ -34,6 +51,11 @@ interface VerificationRepositoryCustom {
     ): List<VerificationRecord>
 }
 
+data class VerificationCounts(
+    val total: Long,
+    val today: Long,
+)
+
 data class VerificationGroup(
     val promiseId: String,
     val promiseTitle: String,
@@ -58,4 +80,6 @@ data class VerificationRecord(
     val content: String?,
     val verifiedAt: Instant,
     val ownerTimeZone: ZoneId?,
+    val ownerId: String,
+    val ownerNickname: String,
 )
