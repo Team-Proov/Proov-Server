@@ -7,6 +7,7 @@ plugins {
 	id("org.springframework.boot") version "4.1.2"
 	id("io.spring.dependency-management") version "1.1.7"
 	kotlin("plugin.jpa") version "2.3.21"
+	id("com.google.devtools.ksp") version "2.3.9"
 }
 
 group = "proov"
@@ -34,6 +35,8 @@ dependencies {
 	implementation("io.hypersistence:hypersistence-utils-hibernate-73:3.16.0")
 	implementation("tools.jackson.module:jackson-module-kotlin")
 	implementation("org.jetbrains.kotlin:kotlin-reflect")
+	implementation("io.github.openfeign.querydsl:querydsl-jpa:7.7")
+	ksp("io.github.openfeign.querydsl:querydsl-ksp-codegen:7.7")
 	runtimeOnly("org.postgresql:postgresql")
 	testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-security-test")
