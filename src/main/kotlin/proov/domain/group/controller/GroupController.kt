@@ -22,7 +22,7 @@ import proov.global.common.response.ApiResponse
 // Security가 Authorization 헤더의 Access Token을 검증한 뒤 JWT의 sub에서 회원 ID만 주입한다.
 @Tag(
     name = "Group",
-    description = "모임 생성과 초대 및 참여",
+    description = "모임 API",
 )
 @RestController
 @RequestMapping("/api/v1/groups")
