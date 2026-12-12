@@ -79,7 +79,7 @@ class GroupController(
 
     @Operation(
         summary = "초대받은 모임 정보 조회 API",
-        description = "확인한 모임 ID와 코드로 최신 이름·인원·정원·내 참여 여부를 읽습니다. 만석도 200이며 자리를 예약하거나 참여를 저장하지 않습니다.",
+        description = "확인한 모임 ID와 코드로 최신 이름·대표 사진·인원·정원·내 참여 여부를 읽습니다. 만석도 200이며 자리를 예약하거나 참여를 저장하지 않습니다.",
     )
     @PostMapping("/{groupId}/invitations")
     fun getInvitationInfo(

@@ -1,6 +1,7 @@
 package proov.domain.group.service
 
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GroupInvitationCommand
@@ -15,6 +16,8 @@ import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.service.PhotoAttachmentService
 import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -25,6 +28,7 @@ class GroupService(
     private val codeIssuer: GroupInviteCodeIssuer,
     private val memberRepository: GroupMemberRepository,
     private val userRepository: UserRepository,
+    private val photoAttachmentService: PhotoAttachmentService,
 ) {
     @Transactional
     fun create(
@@ -41,6 +45,11 @@ class GroupService(
         memberRepository.save(
             GroupMember.create(group.id, userId, GroupMemberRole.OWNER),
         )
+
+        // 생성과 첨부를 함께 커밋해 다른 회원의 사진이나 만료된 사진이면 모임도 남기지 않는다.
+        command.coverPhotoId?.let { photoId ->
+            photoAttachmentService.attach(userId, photoId, PhotoTargetType.ROOM_COVER, group.id)
+        }
 
         return GroupCreatedResponse.from(group)
     }
@@ -81,7 +90,10 @@ class GroupService(
 
     // 입장 전이나 만석 응답 뒤에 최신 모임 정보를 다시 읽는다. 인원과 내 참여 여부는 같은 쿼리에서 집계한다.
     // 만석은 정상 조회 결과이며, 종료·코드 변경은 별도 결과 코드로 구분한다. 자리는 예약하지 않는다.
-    @Transactional(readOnly = true)
+    @Transactional(
+        readOnly = true,
+        isolation = Isolation.REPEATABLE_READ,
+    )
     fun getInvitationInfo(
         userId: String,
         command: GroupInvitationCommand,
@@ -103,11 +115,18 @@ class GroupService(
         // 유효한 모임장 정보가 없는 초대는 제공하지 않는다. 종료 시각이 없는 상태를 종료로 단정하지 않는다.
         val ownerNickname = info.ownerNickname ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
 
+        // 유효한 ID·코드·모임 상태를 확인한 후, 모임 정보와 같은 스냅샷의 대표 사진에만 조회 URL을 발급한다.
+        val coverPhoto = photoAttachmentService.readByTargets(
+            PhotoTargetType.ROOM_COVER,
+            listOf(group.id),
+        )[group.id]?.singleOrNull()
+
         return GroupInvitationInfoResponse.from(
             group,
             ownerNickname,
             info.memberCount,
             info.joined,
+            coverPhoto,
         )
     }
 
