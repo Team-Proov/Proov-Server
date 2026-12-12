@@ -1,0 +1,566 @@
+package proov.domain.promise.controller
+
+import io.kotest.core.extensions.ApplyExtension
+import io.kotest.extensions.spring.SpringExtension
+import io.kotest.matchers.shouldBe
+import jakarta.persistence.EntityManager
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpMethod
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
+import org.springframework.transaction.support.TransactionTemplate
+import proov.common.IntegrationSpec
+import proov.config.AdjustableClock
+import proov.config.AdjustableClockConfig
+import proov.domain.cheer.entity.Cheer
+import proov.domain.cheer.enums.CheerType
+import proov.domain.group.entity.Group
+import proov.domain.group.entity.GroupMember
+import proov.domain.promise.dto.request.CreatePromiseRequest
+import proov.domain.promise.dto.request.UpdatePromiseRequest
+import proov.domain.promise.enums.VerificationMethod
+import proov.domain.user.entity.User
+import proov.domain.user.enums.SocialProvider
+import proov.domain.verification.entity.Verification
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.sql.Timestamp
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+@ApplyExtension(SpringExtension::class)
+@Import(AdjustableClockConfig::class)
+class PromiseControllerTest(
+    @Autowired private val mockMvc: MockMvc,
+    @Autowired private val jsonMapper: JsonMapper,
+    @Autowired private val transaction: TransactionTemplate,
+    @Autowired private val entityManager: EntityManager,
+    @Autowired private val database: JdbcTemplate,
+    @Autowired private val clock: AdjustableClock,
+) : IntegrationSpec() {
+    private val today get() = clock.instant().atOffset(ZoneOffset.UTC).toLocalDate()
+    private val basePath = "/api/v1/promises"
+
+    init {
+        beforeEach {
+            clock.reset(Instant.parse("2026-12-12T03:00:00Z"))
+        }
+
+        test("생성 완료 화면에 정리한 제목과 모임 이름, 실제 저장한 설정을 반환한다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val response = call(HttpMethod.POST, basePath, owner.id, createRequest(groupId))
+            response.status shouldBe 201
+            val saved = data(response)
+            saved.path("groupId").asString() shouldBe groupId
+            saved.path("groupName").asString() shouldBe "책 읽는 모임"
+            saved.path("promiseTitle").asString() shouldBe "책 읽기"
+            saved.path("startsOn").asString() shouldBe today.toString()
+            saved.path("endsOn").asString() shouldBe today.plusDays(27).toString()
+            saved.path("remainingRevisionCount").asInt() shouldBe 3
+            saved.has("reminderEnabled") shouldBe false
+            saved.has("photoUrl") shouldBe false
+
+            val id = saved.path("promiseId").asString()
+            val createdAt = database.queryForObject("select created_at from promises where id = ?", Instant::class.java, id)
+            (createdAt != null) shouldBe true
+        }
+
+        test("클라이언트가 계산한 1, 2, 4, 8주 기간을 날짜 값 그대로 저장한다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            for (weeks in listOf(1, 2, 4, 8)) {
+                val saved = data(call(HttpMethod.POST, basePath, owner.id, createRequest(groupId).copy(endsOn = today.plusWeeks(weeks.toLong()).minusDays(1))))
+                saved.path("startsOn").asString() shouldBe today.toString()
+                saved.path("endsOn").asString() shouldBe today.plusWeeks(weeks.toLong()).minusDays(1).toString()
+            }
+            call(HttpMethod.POST, basePath, owner.id, createRequest(groupId).copy(endsOn = today.plusDays(20))).status shouldBe 201
+        }
+
+        test("주간 목표를 첫 주에 채울 수 없으면 시작일과 종료일을 다음 월요일로 함께 옮긴다") {
+            clock.reset(Instant.parse("2026-12-13T03:00:00Z"))
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val saved = data(call(HttpMethod.POST, basePath, owner.id, createRequest(groupId).copy(weeklyTargetDays = 3)))
+            saved.path("startsOn").asString() shouldBe "2026-12-14"
+            saved.path("endsOn").asString() shouldBe "2027-01-10"
+        }
+
+        test("자정 이후에도 받은 날짜를 사용하고 이미 지난 시작일은 거절한다") {
+            clock.reset(Instant.parse("2026-12-12T23:59:59Z"))
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val oldDate = today
+            clock.advance(Duration.ofSeconds(2))
+            val saved = data(call(HttpMethod.POST, basePath, owner.id, createRequest(groupId)))
+            saved.path("startsOn").asString() shouldBe "2026-12-13"
+            val stale = createRequest(groupId).copy(startsOn = oldDate, endsOn = oldDate.plusDays(6))
+            code(call(HttpMethod.POST, basePath, owner.id, stale)) shouldBe "PROMISE_START_DATE_INVALID"
+        }
+
+        test("회원 시간대와 무관하게 받은 날짜와 주간 및 하루 목표를 저장한다") {
+            val owner = account("owner", ZoneId.of("America/Los_Angeles"))
+            val groupId = group("ABC12345", owner)
+            val saved = data(call(HttpMethod.POST, basePath, owner.id, createRequest(groupId).copy(dailyTargetCount = 2, endsOn = today.plusDays(6))))
+            saved.path("startsOn").asString() shouldBe "2026-12-12"
+        }
+
+        test("목표 범위를 벗어나면 클라이언트가 구분할 수 있는 오류를 반환한다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            for ((weeklyDays, dailyCount) in listOf(0 to 1, 8 to 1, 7 to 0, 7 to 11)) {
+                val invalid = createRequest(groupId).copy(weeklyTargetDays = weeklyDays, dailyTargetCount = dailyCount)
+                val response = call(HttpMethod.POST, basePath, owner.id, invalid)
+                response.status shouldBe 400
+                code(response) shouldBe "PROMISE_TARGET_INVALID"
+            }
+            call(HttpMethod.POST, basePath, owner.id, createRequest(groupId).copy(dailyTargetCount = 10)).status shouldBe 201
+        }
+
+        test("매일 최소 3일과 주간 최소 7일, 최대 84일, 시작일 30일 경계를 검사한다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val original = createRequest(groupId).copy(startsOn = today)
+            call(HttpMethod.POST, basePath, owner.id, original.copy(endsOn = today.plusDays(2))).status shouldBe 201
+            call(HttpMethod.POST, basePath, owner.id, original.copy(endsOn = today.plusDays(83))).status shouldBe 201
+            for (end in listOf(today.plusDays(1), today.plusDays(84), today.minusDays(1))) {
+                code(call(HttpMethod.POST, basePath, owner.id, original.copy(endsOn = end))) shouldBe "PROMISE_PERIOD_INVALID"
+            }
+            code(call(HttpMethod.POST, basePath, owner.id, original.copy(weeklyTargetDays = 3, endsOn = today.plusDays(5)))) shouldBe "PROMISE_PERIOD_INVALID"
+            call(HttpMethod.POST, basePath, owner.id, original.copy(startsOn = today.plusDays(30), endsOn = today.plusDays(57))).status shouldBe 201
+            for (start in listOf(today.minusDays(1), today.plusDays(31), LocalDate.MAX)) {
+                code(call(HttpMethod.POST, basePath, owner.id, original.copy(startsOn = start))) shouldBe "PROMISE_START_DATE_INVALID"
+            }
+        }
+
+        test("생성 요청은 클라이언트가 정한 시작일과 종료일을 모두 받는다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val body = mapOf(
+                "groupId" to groupId,
+                "title" to "책 읽기",
+                "weeklyTargetDays" to 7,
+                "dailyTargetCount" to 1,
+                "verificationMethods" to listOf("TEXT"),
+            )
+            call(HttpMethod.POST, basePath, owner.id, body + ("startsOn" to today.toString())).status shouldBe 400
+            call(HttpMethod.POST, basePath, owner.id, body + ("endsOn" to today.plusDays(6).toString())).status shouldBe 400
+        }
+
+        test("수정 요청도 시작일 30일과 기간 84일 범위를 검사한다") {
+            val owner = account("owner")
+            val created = createPromise(owner.id, createRequest(group("ABC12345", owner)))
+            val id = created.path("promiseId").asString()
+            val request = updateRequest(created)
+            call(HttpMethod.PUT, "$basePath/$id", owner.id, request.copy(endsOn = today.plusDays(83))).status shouldBe 200
+            code(call(HttpMethod.PUT, "$basePath/$id", owner.id, request.copy(endsOn = today.plusDays(84)))) shouldBe "PROMISE_PERIOD_INVALID"
+            code(call(HttpMethod.PUT, "$basePath/$id", owner.id, request.copy(startsOn = today.plusDays(31), endsOn = today.plusDays(37)))) shouldBe "PROMISE_START_DATE_INVALID"
+        }
+
+        test("인증 방식은 하나 이상 선택하며 사진 선택값만 저장하고 업로드는 처리하지 않는다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            call(HttpMethod.POST, basePath, owner.id, createRequest(groupId).copy(verificationMethods = emptySet())).status shouldBe 400
+            for (methods in listOf(setOf(VerificationMethod.TEXT), setOf(VerificationMethod.PHOTO), VerificationMethod.entries.toSet())) {
+                val saved = data(call(HttpMethod.POST, basePath, owner.id, createRequest(groupId).copy(verificationMethods = methods)))
+                saved.path("verificationMethods").values().map { it.asString() }.toSet() shouldBe methods.map { it.name }.toSet()
+            }
+        }
+
+        test("공약 제목은 공통 이름 정책을 적용하고 API 원문 길이 제한은 저장 값 검증과 분리한다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val valid = createRequest(groupId).copy(title = "  책   읽기 ♥ ")
+            data(call(HttpMethod.POST, basePath, owner.id, valid)).path("promiseTitle").asString() shouldBe "책 읽기 ♥"
+            for (title in listOf(" ", "가".repeat(16), "공약😀", "1\u20E3", "책\n읽기", " ".repeat(100) + "책")) {
+                call(HttpMethod.POST, basePath, owner.id, valid.copy(title = title)).status shouldBe 400
+            }
+            // NFC에서 두 코드 포인트로 풀리는 결합 문자도 원문 100단위와 저장 120포인트를 따로 검사한다.
+            val storageBoundary = "a" + "\u0344".repeat(60)
+            call(HttpMethod.POST, basePath, owner.id, valid.copy(title = storageBoundary)).status shouldBe 201
+            call(HttpMethod.POST, basePath, owner.id, valid.copy(title = storageBoundary + "\u0344")).status shouldBe 400
+        }
+
+        test("모든 공약 API는 인증을 요구하고 토큰 subject에 해당하는 회원이 없으면 거절한다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val created = createPromise(owner.id, createRequest(groupId))
+            val id = created.path("promiseId").asString()
+            val routes = listOf(
+                Triple(HttpMethod.POST, basePath, createRequest(groupId)),
+                Triple(HttpMethod.PUT, "$basePath/$id", updateRequest(created)),
+                Triple(HttpMethod.DELETE, "$basePath/$id", null),
+            )
+            for ((method, path, body) in routes) {
+                call(method, path, null, body).status shouldBe 401
+                call(method, path, "missing-user", body).status shouldBe 401
+            }
+        }
+
+        test("참여 중인 모임에 생성하고 작성자만 수정과 삭제를 요청한다") {
+            val owner = account("owner")
+            val friend = account("friend")
+            val guest = account("guest")
+            val groupId = group("ABC12345", owner, friend)
+            call(HttpMethod.POST, basePath, guest.id, createRequest(groupId)).status shouldBe 403
+            val created = createPromise(owner.id, createRequest(groupId))
+            val id = created.path("promiseId").asString()
+            call(HttpMethod.PUT, "$basePath/$id", friend.id, updateRequest(created)).status shouldBe 403
+            call(HttpMethod.DELETE, "$basePath/$id", friend.id).status shouldBe 403
+            // ID의 TSID 형식은 별도 검증하지 않고 존재하지 않는 공약으로 응답한다.
+            code(call(HttpMethod.PUT, "$basePath/not-tsid", owner.id, updateRequest(created))) shouldBe "PROMISE_NOT_FOUND"
+            code(call(HttpMethod.POST, basePath, owner.id, createRequest("missing-group"))) shouldBe "GROUP_NOT_FOUND"
+        }
+
+        test("수정한 설정과 남은 횟수를 응답하고 이전 인증을 보존한다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val created = createPromise(owner.id, createRequest(groupId))
+            val id = created.path("promiseId").asString()
+            verification(id)
+            val update = updateRequest(created).copy(title = "새 목표", dailyTargetCount = 3, verificationMethods = VerificationMethod.entries.toSet())
+            val response = call(HttpMethod.PUT, "$basePath/$id", owner.id, update)
+            response.status shouldBe 200
+            data(response).path("remainingRevisionCount").asInt() shouldBe 2
+            val detail = data(response)
+            detail.path("promiseTitle").asString() shouldBe "새 목표"
+            detail.path("groupId").asString() shouldBe groupId
+            detail.path("dailyTargetCount").asInt() shouldBe 3
+            activeCount("verifications", id) shouldBe 1L
+            detail.path("revisionCount").asInt() shouldBe 1
+        }
+
+        test("같은 설정의 재요청은 세 번 수정한 뒤에도 횟수를 다시 사용하지 않는다") {
+            val owner = account("owner")
+            val created = createPromise(owner.id, createRequest(group("ABC12345", owner)))
+            val id = created.path("promiseId").asString()
+            for (attempt in 1..3) {
+                data(call(HttpMethod.PUT, "$basePath/$id", owner.id, updateRequest(created).copy(title = "변경 $attempt"))).path("revisionCount").asInt() shouldBe attempt
+            }
+            val same = call(HttpMethod.PUT, "$basePath/$id", owner.id, updateRequest(created).copy(title = "  변경   3 "))
+            same.status shouldBe 200
+            data(same).path("remainingRevisionCount").asInt() shouldBe 0
+            code(call(HttpMethod.PUT, "$basePath/$id", owner.id, updateRequest(created).copy(title = "네 번째 변경"))) shouldBe "PROMISE_REVISION_LIMIT"
+        }
+
+        test("동시에 서로 다른 수정을 보내도 세 번만 적용한다") {
+            val owner = account("owner")
+            val created = createPromise(owner.id, createRequest(group("ABC12345", owner)))
+            val id = created.path("promiseId").asString()
+            val executor = Executors.newFixedThreadPool(5)
+            try {
+                val responses = executor.invokeAll((1..5).map { attempt ->
+                    Callable { call(HttpMethod.PUT, "$basePath/$id", owner.id, updateRequest(created).copy(title = "변경 $attempt")) }
+                }).map { it.get(15, TimeUnit.SECONDS) }
+                responses.count { it.status == 200 } shouldBe 3
+                responses.count { code(it) == "PROMISE_REVISION_LIMIT" } shouldBe 2
+            } finally {
+                executor.shutdownNow()
+                executor.awaitTermination(15, TimeUnit.SECONDS) shouldBe true
+            }
+            database.queryForObject("select revision_count from promises where id = ?", Int::class.java, id) shouldBe 3
+        }
+
+        test("생성 후 24시간 미만 삭제는 인증과 응원을 함께 숨기고 다른 공약은 건드리지 않는다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val id = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+            val otherId = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+            val verificationId = verification(id, owner.id)
+            verification(otherId)
+            clock.advance(Duration.ofHours(23))
+            val response = call(HttpMethod.DELETE, "$basePath/$id", owner.id)
+            response.status shouldBe 200
+            data(response).isNull shouldBe true
+            historyRetained(id) shouldBe false
+            activeCount("verifications", id) shouldBe 0L
+            activeCount("cheers", id) shouldBe 0L
+            activeCount("verifications", otherId) shouldBe 1L
+            database.queryForObject("select deleted_at is not null from verifications where id = ?", Boolean::class.java, verificationId) shouldBe true
+            call(HttpMethod.GET, "$basePath/$id/verifications/count", owner.id).status shouldBe 404
+        }
+
+        test("정확히 생성 후 24시간부터 삭제 공약의 인증 기록과 응원을 보존한다") {
+            val owner = account("owner")
+            val id = createPromise(owner.id, createRequest(group("ABC12345", owner))).path("promiseId").asString()
+            verification(id, owner.id)
+            clock.advance(Duration.ofHours(24))
+            val response = call(HttpMethod.DELETE, "$basePath/$id", owner.id)
+            response.status shouldBe 200
+            data(response).isNull shouldBe true
+            historyRetained(id) shouldBe true
+            activeCount("verifications", id) shouldBe 1L
+            activeCount("cheers", id) shouldBe 1L
+            call(HttpMethod.GET, "$basePath/$id/verifications/count", owner.id).status shouldBe 404
+            call(HttpMethod.DELETE, "$basePath/$id", owner.id).status shouldBe 404
+        }
+
+        test("24시간 경계를 넘긴 뒤 삭제하면 응답에 내부 정책을 노출하지 않고 기록을 보존한다") {
+            val owner = account("owner")
+            val id = createPromise(owner.id, createRequest(group("ABC12345", owner))).path("promiseId").asString()
+            verification(id)
+            clock.advance(Duration.ofHours(24).minusSeconds(1))
+            clock.advance(Duration.ofSeconds(1))
+            val response = call(HttpMethod.DELETE, "$basePath/$id", owner.id)
+            response.status shouldBe 200
+            data(response).isNull shouldBe true
+            historyRetained(id) shouldBe true
+        }
+
+        test("미래 시작 공약도 시작일이 아니라 생성 시각부터 24시간을 계산한다") {
+            val owner = account("owner")
+            val id = createPromise(owner.id, createRequest(group("ABC12345", owner)).copy(startsOn = today.plusDays(30), endsOn = today.plusDays(57))).path("promiseId").asString()
+            clock.advance(Duration.ofHours(25))
+            call(HttpMethod.DELETE, "$basePath/$id", owner.id).status shouldBe 200
+            historyRetained(id) shouldBe true
+        }
+
+        test("종료된 모임에서는 생성과 수정을 거절하지만 작성자의 삭제는 허용한다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val created = createPromise(owner.id, createRequest(groupId))
+            val id = created.path("promiseId").asString()
+            transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
+            code(call(HttpMethod.POST, basePath, owner.id, createRequest(groupId))) shouldBe "GROUP_ENDED"
+            code(call(HttpMethod.PUT, "$basePath/$id", owner.id, updateRequest(created))) shouldBe "GROUP_ENDED"
+            call(HttpMethod.DELETE, "$basePath/$id", owner.id).status shouldBe 200
+        }
+
+
+        test("삭제 요청이 공약 잠금을 기다리다 24시간을 넘기면 잠금을 얻은 뒤의 시각으로 보존한다") {
+            val owner = account("owner")
+            val id = createPromise(owner.id, createRequest(group("ABC12345", owner))).path("promiseId").asString()
+            verification(id)
+            clock.advance(Duration.ofHours(24).minusSeconds(1))
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val pending = transaction.execute {
+                    entityManager.createNativeQuery("select id from promises where id = :promiseId for update")
+                        .setParameter("promiseId", id).singleResult
+                    val response = executor.submit(Callable { call(HttpMethod.DELETE, "$basePath/$id", owner.id) })
+                    awaitBlockedRequest()
+                    clock.advance(Duration.ofSeconds(2))
+                    response
+                }!!
+                val response = pending.get(15, TimeUnit.SECONDS)
+                response.status shouldBe 200
+                historyRetained(id) shouldBe true
+                activeCount("verifications", id) shouldBe 1L
+            } finally {
+                executor.shutdownNow()
+                executor.awaitTermination(15, TimeUnit.SECONDS) shouldBe true
+            }
+        }
+
+        test("잘못된 수정은 설정과 수정 횟수를 바꾸지 않고 이미 시작한 기존 시작일은 유지할 수 있다") {
+            val owner = account("owner")
+            val created = createPromise(owner.id, createRequest(group("ABC12345", owner)))
+            val id = created.path("promiseId").asString()
+            val invalid = updateRequest(created).copy(title = "바뀌면 안 됨", dailyTargetCount = 11)
+            code(call(HttpMethod.PUT, "$basePath/$id", owner.id, invalid)) shouldBe "PROMISE_TARGET_INVALID"
+            database.queryForObject("select title from promises where id = ?", String::class.java, id) shouldBe "책 읽기"
+            database.queryForObject("select revision_count from promises where id = ?", Int::class.java, id) shouldBe 0
+            clock.advance(Duration.ofDays(2))
+            val response = call(HttpMethod.PUT, "$basePath/$id", owner.id, updateRequest(created).copy(title = "시작한 공약 수정"))
+            response.status shouldBe 200
+            data(response).path("startsOn").asString() shouldBe created.path("startsOn").asString()
+        }
+
+        test("인증이 없는 공약도 별도 안내 API 없이 삭제할 수 있다") {
+            val owner = account("owner")
+            val id = createPromise(owner.id, createRequest(group("ABC12345", owner))).path("promiseId").asString()
+            val response = call(HttpMethod.DELETE, "$basePath/$id", owner.id)
+            response.status shouldBe 200
+            data(response).isNull shouldBe true
+        }
+
+        test("동시 삭제는 한 번만 성공하고 기록 보존 결정을 덮어쓰지 않는다") {
+            val owner = account("owner")
+            val id = createPromise(owner.id, createRequest(group("ABC12345", owner))).path("promiseId").asString()
+            verification(id)
+            clock.advance(Duration.ofHours(24))
+            val executor = Executors.newFixedThreadPool(2)
+            try {
+                val responses = executor.invokeAll((1..2).map {
+                    Callable { call(HttpMethod.DELETE, "$basePath/$id", owner.id) }
+                }).map { it.get(15, TimeUnit.SECONDS) }
+                responses.map { it.status }.sorted() shouldBe listOf(200, 404)
+                historyRetained(id) shouldBe true
+                activeCount("verifications", id) shouldBe 1L
+            } finally {
+                executor.shutdownNow()
+                executor.awaitTermination(15, TimeUnit.SECONDS) shouldBe true
+            }
+        }
+
+        test("모임 행을 기다리는 생성과 수정 및 삭제가 참여 행을 먼저 잠그지 않는다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val created = createPromise(owner.id, createRequest(groupId))
+            val id = created.path("promiseId").asString()
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                for (method in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.DELETE)) {
+                    val pending = transaction.execute {
+                        entityManager.createNativeQuery("select id from groups where id = :groupId for update nowait")
+                            .setParameter("groupId", groupId).singleResult
+                        val response = executor.submit(Callable {
+                            when (method) {
+                                HttpMethod.POST -> call(method, basePath, owner.id, createRequest(groupId))
+                                HttpMethod.PUT -> call(method, "$basePath/$id", owner.id, updateRequest(created).copy(title = "수정된 공약"))
+                                else -> call(method, "$basePath/$id", owner.id)
+                            }
+                        })
+                        awaitBlockedRequest()
+                        entityManager.createNativeQuery("select id from group_members where group_id = :groupId and user_id = :userId for update nowait")
+                            .setParameter("groupId", groupId).setParameter("userId", owner.id).singleResult
+                        response
+                    }!!
+                    pending.get(15, TimeUnit.SECONDS).status shouldBe if (method == HttpMethod.POST) 201 else 200
+                }
+            } finally {
+                executor.shutdownNow()
+                executor.awaitTermination(15, TimeUnit.SECONDS) shouldBe true
+            }
+        }
+    }
+
+    private fun createRequest(
+        groupId: String,
+    ): CreatePromiseRequest {
+        return CreatePromiseRequest(groupId, "  책   읽기 ", 7, 1, today, today.plusDays(27), setOf(VerificationMethod.TEXT))
+    }
+
+    private fun updateRequest(
+        saved: JsonNode,
+    ): UpdatePromiseRequest {
+        return UpdatePromiseRequest(
+            title = saved.path("promiseTitle").asString(),
+            weeklyTargetDays = saved.path("weeklyTargetDays").asInt(),
+            dailyTargetCount = saved.path("dailyTargetCount").asInt(),
+            startsOn = LocalDate.parse(saved.path("startsOn").asString()),
+            endsOn = LocalDate.parse(saved.path("endsOn").asString()),
+            verificationMethods = saved.path("verificationMethods").values().map { VerificationMethod.valueOf(it.asString()) }.toSet(),
+        )
+    }
+
+    private fun createPromise(
+        userId: String,
+        request: CreatePromiseRequest,
+    ): JsonNode {
+        val response = call(HttpMethod.POST, basePath, userId, request)
+        response.status shouldBe 201
+
+        val saved = data(response)
+        // 운영 Auditing은 그대로 두고, 24시간 경계 테스트에 필요한 생성 시각만 테스트 DB에 고정한다.
+        database.update("update promises set created_at = ? where id = ?", Timestamp.from(clock.instant()), saved.path("promiseId").asString())
+
+        return saved
+    }
+
+    private fun call(
+        method: HttpMethod,
+        path: String,
+        userId: String?,
+        body: Any? = null,
+    ): MockHttpServletResponse {
+        val builder = request(method, path)
+        if (userId != null) {
+            builder.with(jwt().jwt { it.subject(userId) })
+        }
+        if (body != null) {
+            builder.contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(body))
+        }
+
+        return mockMvc.perform(builder).andReturn().response
+    }
+
+    private fun data(
+        response: MockHttpServletResponse,
+    ): JsonNode {
+        return jsonMapper.readTree(response.contentAsByteArray).path("data")
+    }
+
+    private fun code(
+        response: MockHttpServletResponse,
+    ): String {
+        return jsonMapper.readTree(response.contentAsByteArray).path("code").asString()
+    }
+
+    private fun account(
+        name: String,
+        zoneId: ZoneId? = null,
+    ): User {
+        return transaction.execute {
+            val user = User.create(SocialProvider.GOOGLE, name, name)
+            if (zoneId != null) {
+                user.updateTimeZone(zoneId)
+            }
+            entityManager.persist(user)
+            user
+        }
+    }
+
+    private fun group(
+        inviteCode: String,
+        vararg members: User,
+    ): String {
+        return transaction.execute {
+            val group = Group.create("책 읽는 모임", inviteCode, 10)
+            entityManager.persist(group)
+            members.forEach { entityManager.persist(GroupMember.create(group.id, it.id)) }
+            group.id
+        }
+    }
+
+    private fun verification(
+        promiseId: String,
+        senderId: String? = null,
+        verifiedAt: Instant = clock.instant(),
+    ): String {
+        return transaction.execute {
+            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 기록입니다.", verifiedAt)
+            entityManager.persist(verification)
+            if (senderId != null) {
+                entityManager.persist(Cheer.createForVerification(senderId, verification, CheerType.GREAT_JOB))
+            }
+            verification.id
+        }
+    }
+
+    private fun activeCount(
+        tableName: String,
+        promiseId: String,
+    ): Long {
+        return database.queryForObject("select count(*) from $tableName where promise_id = ? and deleted_at is null", Long::class.java, promiseId)!!
+    }
+
+    private fun historyRetained(
+        promiseId: String,
+    ): Boolean {
+        return database.queryForObject("select verification_history_retained from promises where id = ? and deleted_at is not null", Boolean::class.java, promiseId)!!
+    }
+
+    private fun awaitBlockedRequest() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+        val waiting = entityManager.createNativeQuery("select exists (select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))")
+        while (System.nanoTime() < deadline) {
+            if (waiting.singleResult == true) {
+                return
+            }
+            Thread.sleep(20)
+        }
+        error("공약 요청이 다른 트랜잭션의 행 잠금을 기다리지 않았습니다.")
+    }
+}

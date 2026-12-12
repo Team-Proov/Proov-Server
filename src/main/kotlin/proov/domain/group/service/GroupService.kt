@@ -97,4 +97,42 @@ class GroupService(
 
         return JoinedGroupResponse(group.id)
     }
+
+    // 모임 한 행을 잠근다. 파사드의 트랜잭션에 참여하므로 참여 확인과 공약 저장이 끝날 때 잠금이 풀린다.
+    @Transactional
+    fun getByIdForUpdate(
+        groupId: String,
+    ): Group {
+        return groupRepository.findLockedById(groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+    }
+
+    // 생성과 수정은 진행 중인 모임에서만 허용한다. 종료된 모임도 삭제할 수 있어 일반 잠금 조회와 구분한다.
+    @Transactional
+    fun getOngoingByIdForUpdate(
+        groupId: String,
+    ): Group {
+        val group = getByIdForUpdate(groupId)
+
+        // 모임 종료 상태는 모임 도메인의 공통 오류로 응답한다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        return group
+    }
+
+    fun getMemberId(
+        userId: String,
+        groupId: String,
+    ): String {
+        return groupMemberRepository.findByGroupIdAndUserId(groupId, userId)?.id
+            ?: throw CustomException(ErrorCode.FORBIDDEN)
+    }
+
+    fun isMember(
+        userId: String,
+        groupId: String,
+    ): Boolean {
+        return groupMemberRepository.existsByGroupIdAndUserId(groupId, userId)
+    }
 }
