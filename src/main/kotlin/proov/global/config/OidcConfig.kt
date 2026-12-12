@@ -1,12 +1,12 @@
 package proov.global.config
 
-import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.restclient.RestTemplateBuilder
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.RestOperations
-import org.springframework.web.client.RestTemplate
 import proov.domain.auth.oidc.SocialTokenVerifier
 import java.time.Duration
 
@@ -16,14 +16,17 @@ import java.time.Duration
 class OidcConfig {
 
     @Bean
-    fun oidcRestOperations(): RestOperations {
+    fun oidcRestOperations(
+        builder: RestTemplateBuilder,
+    ): RestOperations {
         // 공개키 서버의 지연이 요청 스레드를 오래 점유하지 않도록 연결과 읽기 대기를 제한한다.
         val requestFactory = SimpleClientHttpRequestFactory().apply {
             setConnectTimeout(CONNECT_TIMEOUT)
             setReadTimeout(READ_TIMEOUT)
         }
 
-        return RestTemplate(requestFactory)
+        // Boot가 주입한 관측 설정을 유지해야 공개키와 코드 교환 호출도 같은 trace로 추적할 수 있다.
+        return builder.requestFactory { requestFactory }.build()
     }
 
     @Bean

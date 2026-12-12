@@ -1,15 +1,19 @@
 package proov.domain.auth.facade
 
 import org.hibernate.exception.ConstraintViolationException
+import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
 import proov.domain.auth.dto.TokenRefreshResult
 import proov.domain.auth.dto.command.LoginCommand
+import proov.domain.auth.dto.command.LoginStartCommand
 import proov.domain.auth.dto.command.SignUpCommand
 import proov.domain.auth.dto.response.LoginResponse
+import proov.domain.auth.dto.response.LoginStartResponse
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.auth.service.AuthService
+import proov.domain.auth.service.LoginChallengeService
 import proov.domain.auth.service.RefreshTokenService
 import proov.domain.user.entity.User
 import proov.global.exception.CustomException
@@ -21,35 +25,69 @@ import java.time.Clock
 class AuthFacade(
     private val socialTokenVerifier: SocialTokenVerifier,
     private val authService: AuthService,
+    private val loginChallengeService: LoginChallengeService,
     private val refreshTokenService: RefreshTokenService,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    fun startLogin(
+        command: LoginStartCommand,
+    ): LoginStartResponse {
+        return loginChallengeService.issue(command)
+    }
+
     fun login(
         command: LoginCommand,
     ): LoginResponse {
-        // 서명과 클레임을 검증한 소셜 계정으로만 회원을 조회한다.
-        val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken)
+        // 소셜 신원을 먼저 검증하고, 프로필을 완료한 회원이 있을 때만 로그인 토큰을 발급한다.
+        val challenge = loginChallengeService.findAvailable(command.provider, command.loginToken)
+        val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken, challenge.nonceHash)
 
-        // 회원이 없으면 앱에 프로필 입력이 필요하다고 알리고, 임시 회원이나 가입 토큰은 만들지 않는다.
-        val tokenResponse = authService.login(verifiedSocialAccount)
-        if (tokenResponse != null) {
-            return LoginResponse.from(tokenResponse)
+        // 검증 중 시도가 만료됐는지도 확인한다. 신규 계정은 같은 시도를 회원가입 때 완료한다.
+        loginChallengeService.findAvailable(command.provider, command.loginToken)
+        if (!authService.isRegistered(verifiedSocialAccount)) {
+            log.atInfo()
+                .addKeyValue("event.action", "auth.login")
+                .addKeyValue("provider", command.provider.name)
+                .addKeyValue("event.outcome", "signup_required")
+                .log("프로필 입력 대기")
+            return LoginResponse.signUpRequired()
         }
 
-        return LoginResponse.signUpRequired()
+        // 회원 행을 잠그기 전에 시도 소비를 커밋해 토큰 발급 실패 뒤에도 재사용을 막는다.
+        loginChallengeService.consume(challenge.id)
+        val tokens = authService.login(verifiedSocialAccount)
+        log.atInfo()
+            .addKeyValue("event.action", "auth.login")
+            .addKeyValue("provider", command.provider.name)
+            .addKeyValue("event.outcome", "success")
+            .log("소셜 로그인 완료")
+
+        return LoginResponse.from(tokens)
     }
 
     fun signUp(
         command: SignUpCommand,
     ): TokenResponse {
         // 앱이 보낸 소셜 ID를 믿지 않고, 회원가입 요청의 ID 토큰을 서버에서 다시 검증한다.
-        val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken)
+        val challenge = loginChallengeService.findAvailable(command.provider, command.loginToken)
+        val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken, challenge.nonceHash)
 
-        return try {
-            authService.signUp(verifiedSocialAccount, command.nickname)
+        val tokens = try {
+            authService.signUp(verifiedSocialAccount, command.nickname, challenge.id)
         } catch (exception: DataIntegrityViolationException) {
             throwRegistrationConflict(exception)
         }
+
+        // 서비스 호출이 반환된 뒤이므로 회원 저장이 커밋된 결과만 기록한다. 토큰과 계정 식별자는 남기지 않는다.
+        log.atInfo()
+            .addKeyValue("event.action", "auth.signup")
+            .addKeyValue("provider", command.provider.name)
+            .addKeyValue("event.outcome", "success")
+            .log("회원가입 완료")
+
+        return tokens
     }
 
     fun refresh(
@@ -61,18 +99,29 @@ class AuthFacade(
         )
 
         // 서비스가 세션 폐기를 커밋한 다음 재사용 오류를 던져야 폐기가 롤백되지 않는다.
-        return when (refreshResult) {
+        val tokens = when (refreshResult) {
             is TokenRefreshResult.Issued -> refreshResult.tokens
             TokenRefreshResult.InvalidToken -> throw CustomException(ErrorCode.REFRESH_TOKEN_INVALID)
             TokenRefreshResult.DuplicateRequest -> throw CustomException(ErrorCode.REFRESH_TOKEN_RACE)
             TokenRefreshResult.ReuseDetected -> throw CustomException(ErrorCode.REFRESH_TOKEN_REUSED)
         }
+
+        log.atInfo()
+            .addKeyValue("event.action", "auth.refresh")
+            .addKeyValue("event.outcome", "success")
+            .log("로그인 토큰 갱신")
+
+        return tokens
     }
 
     fun logout(
         refreshToken: String,
     ) {
         refreshTokenService.logout(refreshToken)
+        log.atInfo()
+            .addKeyValue("event.action", "auth.logout")
+            .addKeyValue("event.outcome", "success")
+            .log("로그아웃 요청 처리 완료")
     }
 
     // 동시 가입은 사전 조회를 통과할 수 있어 DB 제약이 최종 거절한다.

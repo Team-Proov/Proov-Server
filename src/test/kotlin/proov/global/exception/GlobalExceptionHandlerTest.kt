@@ -103,6 +103,6 @@ class ExceptionProbeController {
 
     @GetMapping("/exception-probe-custom")
     fun custom(): Nothing {
-        return throw CustomException(ErrorCode.CONFLICT)
+        throw CustomException(ErrorCode.CONFLICT)
     }
 }

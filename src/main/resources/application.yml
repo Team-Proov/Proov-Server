@@ -28,6 +28,9 @@ spring:
 
 proov:
   auth:
+    login-challenge:
+      ttl: ${LOGIN_CHALLENGE_TTL:5m}
+      cleanup-delay: ${LOGIN_CHALLENGE_CLEANUP_DELAY:1m}
     refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
     refresh-reuse-grace: ${REFRESH_REUSE_GRACE:10s}
     refresh-cleanup-delay: ${REFRESH_CLEANUP_DELAY:1m}
@@ -63,3 +66,6 @@ management:
 logging:
   level:
     org.springframework.web.servlet.PageNotFound: off
+    # DB 제약 오류의 상세 메시지에는 실제 저장값이 들어가므로 공통 오류 로그만 사용한다.
+    org.hibernate.orm.jdbc.error: off
+    org.hibernate.orm.jdbc.bind: off
