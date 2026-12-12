@@ -13,19 +13,42 @@ import proov.domain.user.dto.response.NicknameAvailabilityResponse
 import proov.domain.user.dto.request.NicknameAvailabilityRequest
 import proov.domain.user.service.UserService
 import proov.global.common.response.ApiResponse
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import proov.domain.auth.dto.request.SignUpRequest
+import proov.domain.auth.dto.response.TokenResponse
+import proov.domain.auth.facade.AuthFacade
+import proov.domain.user.dto.request.UpdateNicknameRequest
 
-@Tag(name = "User", description = "내 정보와 닉네임")
+@Tag(
+    name = "User",
+    description = "내 정보와 닉네임",
+)
 @RestController
 class UserController(
     private val userService: UserService,
+    private val authFacade: AuthFacade,
 ) {
+    @Operation(
+        summary = "회원가입 API",
+        description = "소셜 ID 토큰을 서버에서 검증한 뒤 닉네임을 저장하고 로그인 토큰을 발급합니다.",
+    )
+    @SecurityRequirements
+    @PostMapping(value = ["/api/v1/users", "/api/v1/auth/sign-up", "/api/v1/auth/signup"])
+    fun signUp(
+        @Valid @RequestBody request: SignUpRequest,
+    ): ResponseEntity<ApiResponse<TokenResponse>> {
+        return ApiResponse.created(authFacade.signUp(request.toCommand()))
+    }
+
     @Operation(summary = "닉네임 사용 가능 여부 조회 API")
     @SecurityRequirements
     @GetMapping("/api/v1/nicknames/availability")
     fun nicknameAvailability(
         @Valid request: NicknameAvailabilityRequest,
     ): ResponseEntity<ApiResponse<NicknameAvailabilityResponse>> {
-        return ApiResponse.ok(NicknameAvailabilityResponse.of(userService.isNicknameAvailable(request.value)))
+        return ApiResponse.ok(NicknameAvailabilityResponse.from(userService.isNicknameAvailable(request.value)))
     }
 
     @Operation(summary = "내 기본 정보 조회 API")
@@ -34,5 +57,33 @@ class UserController(
         @AuthenticationPrincipal(expression = "subject") userId: String,
     ): ResponseEntity<ApiResponse<UserProfileResponse>> {
         return ApiResponse.ok(UserProfileResponse.from(userService.getById(userId)))
+    }
+
+    @Operation(
+        summary = "내 닉네임 수정 가능 여부 조회 API",
+        description = "마이페이지에서 가입과 동일한 정책으로 검사하며, 본인의 현재 닉네임은 사용 가능으로 응답합니다.",
+    )
+    @GetMapping("/api/v1/users/me/nickname/availability")
+    fun editableNickname(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @Valid request: NicknameAvailabilityRequest,
+    ): ResponseEntity<ApiResponse<NicknameAvailabilityResponse>> {
+        val available = userService.isNicknameAvailableForEdit(userId, request.value)
+
+        return ApiResponse.ok(NicknameAvailabilityResponse.from(available))
+    }
+
+    @Operation(
+        summary = "내 닉네임 수정 API",
+        description = "마이페이지에서 로그인한 회원의 닉네임을 수정하고 저장된 이름을 반환합니다. 다른 회원이 사용 중인 닉네임은 선택할 수 없습니다.",
+    )
+    @PatchMapping("/api/v1/users/me")
+    fun updateNickname(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @Valid @RequestBody request: UpdateNicknameRequest,
+    ): ResponseEntity<ApiResponse<UserProfileResponse>> {
+        val savedNickname = userService.updateNickname(userId, request.nickname)
+
+        return ApiResponse.ok(UserProfileResponse(userId, savedNickname))
     }
 }

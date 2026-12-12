@@ -44,7 +44,7 @@ proov:
       client-ids: ${GOOGLE_CLIENT_IDS:}
 
 springdoc:
-  paths-to-exclude: /api/v1/auth/signup
+  paths-to-exclude: /api/v1/auth/signup, /api/v1/auth/sign-up
 
 management:
   endpoints:

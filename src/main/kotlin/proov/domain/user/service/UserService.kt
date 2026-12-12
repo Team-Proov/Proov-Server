@@ -1,5 +1,7 @@
 package proov.domain.user.service
 
+import org.hibernate.exception.ConstraintViolationException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.user.entity.User
@@ -8,6 +10,7 @@ import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
 import proov.domain.user.entity.User.Companion.normalizeAndValidateNickname
 import proov.domain.user.repository.UserRepository
 import proov.global.exception.CustomException
+import proov.global.exception.findCause
 import proov.global.exception.ErrorCode
 
 @Service
@@ -48,6 +51,43 @@ class UserService(
         socialId: String,
     ): User? {
         return userRepository.findBySocialProviderAndSocialId(socialProvider, socialId)
+    }
+
+    @Transactional
+    fun updateNickname(
+        userId: String,
+        nickname: String,
+    ): String {
+        val normalized = normalizeAndValidateNickname(nickname)
+        val key = createNicknameComparisonKey(normalized)
+
+        // 회원 행을 단일 UPDATE로 수정한다. 가입이나 다른 회원의 수정과 경쟁하면 DB 유니크 제약이 한 명만 허용한다.
+        val updated = try {
+            userRepository.updateNickname(userId, normalized, key)
+        } catch (exception: DataIntegrityViolationException) {
+            if (exception.findCause<ConstraintViolationException>()?.constraintName == User.NICKNAME_UNIQUE_CONSTRAINT) {
+                throw CustomException(
+                    ErrorCode.NICKNAME_TAKEN,
+                    cause = exception,
+                )
+            }
+            throw exception
+        }
+        if (updated == 0) {
+            throw CustomException(ErrorCode.UNAUTHORIZED)
+        }
+
+        return normalized
+    }
+
+    @Transactional(readOnly = true)
+    fun isNicknameAvailableForEdit(
+        userId: String,
+        nickname: String,
+    ): Boolean {
+        val nicknameKey = createNicknameComparisonKey(normalizeAndValidateNickname(nickname))
+
+        return !userRepository.existsByNicknameKeyAndIdNot(nicknameKey, userId)
     }
 
     @Transactional(readOnly = true)
