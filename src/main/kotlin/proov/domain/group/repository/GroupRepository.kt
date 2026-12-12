@@ -8,7 +8,11 @@ import proov.domain.group.entity.Group
 import proov.domain.group.enums.GroupMemberRole
 
 interface GroupRepository : JpaRepository<Group, String> {
-    // 초대 확인의 인원과 내 참여 여부를 같은 스냅샷에서 집계한다.
+    fun findByInviteCode(
+        inviteCode: String,
+    ): Group?
+
+    // 코드로 식별한 모임의 현재 인원과 내 참여 여부를 같은 스냅샷에서 읽는다.
     @Query(
         """
             select g as targetGroup,
@@ -18,20 +22,15 @@ interface GroupRepository : JpaRepository<Group, String> {
             from Group g
             left join GroupMember membership on membership.groupId = g.id
             left join User owner on membership.role = :ownerRole and owner.id = membership.userId
-            where g.inviteCode = :inviteCode
+            where g.id = :groupId
             group by g.id
         """,
     )
-    fun findInvitationPreview(
-        inviteCode: String,
+    fun findInvitationInfo(
+        groupId: String,
         userId: String,
         ownerRole: GroupMemberRole,
-    ): InvitationPreview?
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    fun findLockedByInviteCode(
-        inviteCode: String,
-    ): Group?
+    ): InvitationInfo?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun findLockedById(
@@ -39,7 +38,7 @@ interface GroupRepository : JpaRepository<Group, String> {
     ): Group?
 }
 
-interface InvitationPreview {
+interface InvitationInfo {
     val targetGroup: Group
     val ownerNickname: String?
     val memberCount: Long

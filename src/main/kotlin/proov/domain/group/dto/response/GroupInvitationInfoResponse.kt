@@ -2,7 +2,7 @@ package proov.domain.group.dto.response
 
 import proov.domain.group.entity.Group
 
-class GroupPreviewResponse private constructor(
+class GroupInvitationInfoResponse private constructor(
     val groupId: String,
     val name: String,
     val ownerNickname: String,
@@ -17,8 +17,8 @@ class GroupPreviewResponse private constructor(
             ownerNickname: String,
             memberCount: Long,
             isJoined: Boolean,
-        ): GroupPreviewResponse {
-            return GroupPreviewResponse(
+        ): GroupInvitationInfoResponse {
+            return GroupInvitationInfoResponse(
                 groupId = group.id,
                 name = group.name,
                 ownerNickname = ownerNickname,
