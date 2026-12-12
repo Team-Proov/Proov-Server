@@ -26,6 +26,8 @@ enum class ErrorCode(
 
     // 404 Not Found
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
+    GROUP_NOT_FOUND(HttpStatus.NOT_FOUND, "모임을 찾을 수 없어요. 초대 코드를 다시 확인해 주세요."),
+    INVITE_CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "사용할 수 있는 초대 코드를 찾지 못했어요. 코드를 다시 확인하거나 모임장에게 새 코드를 받아 주세요."),
 
     // 405 Method Not Allowed
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
@@ -36,6 +38,9 @@ enum class ErrorCode(
     // 409 Conflict
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
+    GROUP_CAPACITY_REACHED(HttpStatus.CONFLICT, "정원이 가득 차 입장할 수 없어요. 다른 모임에 참여하거나 새 모임을 만들어 주세요."),
+    INVITE_CODE_CHANGED(HttpStatus.CONFLICT, "초대 코드가 변경되어 입장할 수 없어요. 모임장에게 새 초대 코드를 받아 주세요."),
+    GROUP_ENDED(HttpStatus.CONFLICT, "종료된 모임이라 입장할 수 없어요. 다른 모임에 참여하거나 새 모임을 만들어 주세요."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
 
@@ -51,6 +56,7 @@ enum class ErrorCode(
     // 503 Service Unavailable
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "잠시 후 다시 시도해 주세요."),
     SOCIAL_LOGIN_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "소셜 로그인 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    INVITE_CODE_GENERATION_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "초대 코드를 발급하지 못해 모임을 만들 수 없어요. 잠시 후 다시 시도해 주세요."),
     ;
 
     override val code: String get() = name
