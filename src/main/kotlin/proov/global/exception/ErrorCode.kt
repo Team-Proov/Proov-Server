@@ -29,6 +29,7 @@ enum class ErrorCode(
     // 404 Not Found
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
     GROUP_NOT_FOUND(HttpStatus.NOT_FOUND, "모임을 찾을 수 없습니다."),
+    GROUP_INVITE_CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "초대 코드와 일치하는 모임을 찾을 수 없습니다. 코드를 다시 확인해 주세요."),
 
     // 405 Method Not Allowed
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
@@ -41,9 +42,10 @@ enum class ErrorCode(
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     GROUP_MEMBER_RECORDS_BUSY(HttpStatus.CONFLICT, "참여자의 공약을 처리 중입니다. 잠시 후 다시 시도해 주세요."),
     GROUP_OWNER_CANNOT_LEAVE(HttpStatus.CONFLICT, "모임장은 나가기 대신 모임을 종료해야 합니다."),
-    GROUP_CLOSED(HttpStatus.CONFLICT, "종료된 모임입니다."),
     GROUP_CAPACITY_BELOW_MEMBER_COUNT(HttpStatus.CONFLICT, "현재 참여 인원보다 정원을 줄일 수 없습니다."),
-    GROUP_FULL(HttpStatus.CONFLICT, "모임 정원이 찼습니다."),
+    GROUP_CLOSED(HttpStatus.CONFLICT, "모임이 종료되어 더 이상 입장할 수 없습니다."),
+    GROUP_FULL(HttpStatus.CONFLICT, "모임 정원이 가득 찼습니다. 모임 정보를 다시 확인해 주세요."),
+    GROUP_INVITE_CODE_CHANGED(HttpStatus.CONFLICT, "초대 코드가 변경되었습니다. 모임장에게 새로운 코드를 받아 주세요."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
 

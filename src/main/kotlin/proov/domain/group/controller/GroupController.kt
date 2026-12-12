@@ -15,9 +15,10 @@ import org.springframework.web.bind.annotation.RestController
 import proov.domain.group.dto.request.CreateGroupRequest
 import proov.domain.group.dto.request.InviteCodeRequest
 import proov.domain.group.dto.response.GroupCreatedResponse
+import proov.domain.group.dto.response.GroupInvitationInfoResponse
 import proov.domain.group.dto.response.GroupInvitationResponse
+import proov.domain.group.dto.response.GroupInviteCodeCheckResponse
 import proov.domain.group.dto.response.GroupJoinedResponse
-import proov.domain.group.dto.response.GroupPreviewResponse
 import proov.domain.group.service.GroupService
 import proov.global.common.response.ApiResponse
 import proov.global.exception.CustomException
@@ -55,6 +56,7 @@ class GroupController(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @PathVariable groupId: String,
     ): ResponseEntity<ApiResponse<GroupInvitationResponse>> {
+        // 잘못된 모임 ID는 조회하지 않고 입력 오류로 응답한다.
         if (!TSID.isValid(groupId)) {
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
@@ -63,29 +65,44 @@ class GroupController(
     }
 
     @Operation(
-        summary = "초대 코드로 가입 전 모임 정보 조회 API",
-        description = "모임 이름과 대표 사진, 모임장 닉네임, 인원과 내 참여 여부를 조회합니다. 자리는 예약되지 않으며 만석이어도 200과 isFull=true를 반환합니다.",
+        summary = "초대 코드 확인 API",
+        description = "입력한 코드가 가리키는 진행 중인 모임의 ID만 반환합니다. 정보를 조회하거나 참여를 저장하지 않습니다.",
     )
-    @PostMapping("/invitations/preview")
-    fun getInvitationPreview(
-        @AuthenticationPrincipal(expression = "subject") userId: String,
+    @PostMapping("/invitations")
+    fun checkInviteCode(
         @Valid @RequestBody request: InviteCodeRequest,
-    ): ResponseEntity<ApiResponse<GroupPreviewResponse>> {
+    ): ResponseEntity<ApiResponse<GroupInviteCodeCheckResponse>> {
         val command = request.toCommand()
 
-        return ApiResponse.ok(groupService.getInvitationPreview(userId, command))
+        return ApiResponse.ok(groupService.checkInviteCode(command))
     }
 
     @Operation(
-        summary = "초대 코드로 모임 가입 API",
-        description = "가입 버튼을 누른 시점의 코드와 정원을 다시 확인합니다. 만석이면 409 GROUP_FULL, 이미 참여 중이면 200과 기존 참여 정보를 반환합니다.",
+        summary = "초대받은 모임 정보 조회 API",
+        description = "확인한 모임 ID와 코드로 최신 이름·대표 사진·인원·정원·내 참여 여부를 읽습니다. 만석도 200이며 자리를 예약하거나 참여를 저장하지 않습니다.",
     )
-    @PostMapping("/join")
+    @PostMapping("/{groupId}/invitations")
+    fun getInvitationInfo(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+        @Valid @RequestBody request: InviteCodeRequest,
+    ): ResponseEntity<ApiResponse<GroupInvitationInfoResponse>> {
+        val command = request.toGroupCommand(groupId)
+
+        return ApiResponse.ok(groupService.getInvitationInfo(userId, command))
+    }
+
+    @Operation(
+        summary = "모임 입장 API",
+        description = "입장 시점에 모임 ID·종료 여부·코드·정원을 재검증합니다. 만석은 GROUP_FULL, 코드 변경은 GROUP_INVITE_CODE_CHANGED, 종료는 GROUP_CLOSED입니다. 이미 참여 중이면 기존 참여를 반환합니다.",
+    )
+    @PostMapping("/{groupId}/members")
     fun joinGroup(
         @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
         @Valid @RequestBody request: InviteCodeRequest,
     ): ResponseEntity<ApiResponse<GroupJoinedResponse>> {
-        val command = request.toCommand()
+        val command = request.toGroupCommand(groupId)
 
         return ApiResponse.ok(groupService.join(userId, command))
     }

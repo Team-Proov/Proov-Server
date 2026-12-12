@@ -6,7 +6,7 @@ import proov.global.exception.ErrorCode
 import java.util.Locale
 import java.util.regex.Pattern
 
-// 미리보기와 가입이 같은 코드로 조회하도록 입력 형식을 확인하고 대문자로 정규화한다.
+// 코드 확인·정보 조회·입장이 같은 코드를 사용하도록 입력 형식을 검사하고 대문자로 정규화한다.
 class InviteCodeCommand private constructor(
     val inviteCode: String,
 ) {

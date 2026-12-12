@@ -113,28 +113,35 @@ class GroupReadControllerTest(
             photoQueries().size shouldBe 0
         }
 
-        test("발급된 초대 코드로 모임 대표 사진을 조회하고 코드가 유효할 때만 URL을 서명한다") {
+        test("코드 확인은 사진을 조회하지 않고 유효한 모임 정보 조회에만 대표 사진 URL을 서명한다") {
             val (owner, viewer) = transaction.execute { user("방장") to user("초대회원") }
-            val previewPath = "/api/v1/groups/invitations/preview"
+            val checkPath = "/api/v1/groups/invitations"
 
             Mockito.clearInvocations(photoRepository, photoSigner)
-            postJson(previewPath, viewer.id, mapOf("inviteCode" to "UNKNOWN1"), 404)
+            postJson(checkPath, viewer.id, mapOf("inviteCode" to "UNKNOWN1"), 404)
             photoQueries().isEmpty() shouldBe true
             Mockito.verifyNoInteractions(photoSigner)
 
             val group = postJson("/api/v1/groups", owner.id, createGroupRequestFixture(capacity = 1), 201)
             val groupId = group.path("groupId").asString()
             val invite = mapOf("inviteCode" to group.path("inviteCode").asString())
-            val defaultPreview = postJson(previewPath, viewer.id, invite)
-            defaultPreview.path("isFull").asBoolean() shouldBe true
-            defaultPreview.path("coverPhoto").isNull shouldBe true
+            val infoPath = "/api/v1/groups/$groupId/invitations"
+            val defaultInfo = postJson(infoPath, viewer.id, invite)
+            defaultInfo.path("isFull").asBoolean() shouldBe true
+            defaultInfo.path("coverPhoto").isNull shouldBe true
             Mockito.verifyNoInteractions(photoSigner)
 
             val photoId = attachPhoto(owner.id, PhotoTargetType.ROOM_COVER, groupId)
-            Mockito.clearInvocations(photoRepository)
-            val preview = postJson(previewPath, viewer.id, invite)
-            preview.path("isJoined").asBoolean() shouldBe false
-            val cover = preview.path("coverPhoto")
+            Mockito.clearInvocations(photoRepository, photoSigner)
+            val checked = postJson(checkPath, viewer.id, invite)
+            checked.properties().map { it.key }.toSet() shouldBe setOf("groupId")
+            checked.path("groupId").asString() shouldBe groupId
+            photoQueries().isEmpty() shouldBe true
+            Mockito.verifyNoInteractions(photoSigner)
+
+            val info = postJson(infoPath, viewer.id, invite)
+            info.path("isJoined").asBoolean() shouldBe false
+            val cover = info.path("coverPhoto")
             cover.path("photoId").asString() shouldBe photoId.toString()
             val url = URI.create(cover.path("url").asString())
             url.path.endsWith("/photos/${owner.id}/$photoId") shouldBe true
@@ -142,13 +149,19 @@ class GroupReadControllerTest(
             url.query.split('&').contains("X-Amz-Expires=300") shouldBe true
             photoQueries() shouldBe listOf(PhotoTargetType.ROOM_COVER to setOf(groupId))
 
-            val ownerPreview = postJson(previewPath, owner.id, invite)
-            ownerPreview.path("isJoined").asBoolean() shouldBe true
-            ownerPreview.path("coverPhoto").path("photoId").asString() shouldBe photoId.toString()
+            val ownerInfo = postJson(infoPath, owner.id, invite)
+            ownerInfo.path("isJoined").asBoolean() shouldBe true
+            ownerInfo.path("coverPhoto").path("photoId").asString() shouldBe photoId.toString()
+
+            Mockito.clearInvocations(photoRepository, photoSigner)
+            postJson(infoPath, viewer.id, mapOf("inviteCode" to "UNKNOWN1"), 409)
+            postJson("/api/v1/groups/0000000000000/invitations", viewer.id, invite, 404)
+            photoQueries().isEmpty() shouldBe true
+            Mockito.verifyNoInteractions(photoSigner)
 
             transaction.executeWithoutResult { em.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
             Mockito.clearInvocations(photoRepository, photoSigner)
-            postJson(previewPath, viewer.id, invite, 409)
+            postJson(infoPath, viewer.id, invite, 409)
             photoQueries().isEmpty() shouldBe true
             Mockito.verifyNoInteractions(photoSigner)
         }

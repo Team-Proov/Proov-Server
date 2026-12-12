@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.entity.Group
 import proov.domain.s3.dto.response.AttachedPhotoResponse
 
-class GroupPreviewResponse private constructor(
+class GroupInvitationInfoResponse private constructor(
     val groupId: String,
     val name: String,
     val ownerNickname: String,
@@ -23,8 +23,8 @@ class GroupPreviewResponse private constructor(
             memberCount: Long,
             isJoined: Boolean,
             coverPhoto: AttachedPhotoResponse?,
-        ): GroupPreviewResponse {
-            return GroupPreviewResponse(
+        ): GroupInvitationInfoResponse {
+            return GroupInvitationInfoResponse(
                 groupId = group.id,
                 name = group.name,
                 ownerNickname = ownerNickname,
