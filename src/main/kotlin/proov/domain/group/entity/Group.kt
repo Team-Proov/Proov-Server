@@ -25,9 +25,7 @@ import java.time.Instant
 class Group(
     name: String,
     inviteCode: String,
-
-    @Column(nullable = false, comment = "모임 정원")
-    val capacity: Int = DEFAULT_CAPACITY,
+    capacity: Int = DEFAULT_CAPACITY,
 ) : BaseEntity() {
     // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
     @Id
@@ -42,7 +40,12 @@ class Group(
 
     @field:ValidDisplayNameContent
     @Column(nullable = false, length = MAX_NAME_STORAGE_LENGTH, comment = "모임 이름")
-    val name: String = normalizeName(name)
+    var name: String = normalizeName(name)
+        protected set
+
+    @Column(nullable = false, comment = "모임 정원")
+    var capacity: Int = capacity
+        protected set
 
     @Column(comment = "모임 종료 일시")
     var endedAt: Instant? = null
@@ -80,6 +83,15 @@ class Group(
         ): String {
             return DisplayNamePolicy.normalize(name)
         }
+    }
+
+    fun updateInformation(
+        name: String,
+        capacity: Int,
+    ) {
+        require(capacity in MIN_CAPACITY..MAX_CAPACITY)
+        this.name = normalizeName(name)
+        this.capacity = capacity
     }
 
     // 호출자가 모임 행을 잠그고 새 코드를 확보한 뒤 현재 코드를 교체한다.

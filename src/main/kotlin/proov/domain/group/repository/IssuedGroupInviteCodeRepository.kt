@@ -22,4 +22,18 @@ interface IssuedGroupInviteCodeRepository : Repository<IssuedGroupInviteCode, St
     fun reserveUnusedCode(
         code: String,
     ): Int
+
+    // 발급 이력 도입 전에 만들어진 모임도 현재 코드를 교체할 때 이력을 남긴다.
+    @Modifying
+    @Query(
+        value = """
+            insert into issued_group_invite_codes (code, created_at, updated_at)
+            values (:code, statement_timestamp(), statement_timestamp())
+            on conflict (code) do nothing
+        """,
+        nativeQuery = true,
+    )
+    fun retainIssuedCode(
+        code: String,
+    ): Int
 }

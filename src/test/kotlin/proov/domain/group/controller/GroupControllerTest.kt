@@ -9,6 +9,8 @@ import io.kotest.matchers.shouldBe
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.verify
+import jakarta.persistence.EntityManager
+import org.awaitility.Awaitility.await
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.MediaType
@@ -16,13 +18,19 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.put
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
+import proov.domain.cheer.entity.Cheer
+import proov.domain.cheer.enums.CheerType
 import proov.domain.group.component.InviteCodeGenerator
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.policy.GroupInviteCodePolicy
+import proov.domain.promise.entity.Promise
+import proov.domain.verification.entity.Verification
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
 import proov.domain.user.entity.User
@@ -33,6 +41,8 @@ import proov.fixtures.createGroupRequestFixture
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.Instant
+import java.time.LocalDate
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -45,6 +55,7 @@ class GroupControllerTest(
     @Autowired private val groupRepository: GroupRepository,
     @Autowired private val memberRepository: GroupMemberRepository,
     @Autowired private val database: JdbcTemplate,
+    @Autowired private val entityManager: EntityManager,
     @Autowired private val userRepository: UserRepository,
     @Autowired private val events: ApplicationEventPublisher,
     @Autowired private val transactions: TransactionTemplate,
@@ -58,6 +69,256 @@ class GroupControllerTest(
         beforeTest {
             userSequence = 0
             clearMocks(codeGenerator)
+        }
+
+        context("모임 관리 권한과 기록") {
+            test("생성자만 수정하고 종료할 수 있으며 최초 종료 시각을 유지한다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner, mapOf("name" to "스터디", "capacity" to 3)))
+                join(friend, group.code()).status shouldBe 200
+
+                assertError(updateGroup(friend, group.id(), 3), ErrorCode.GROUP_OWNER_REQUIRED)
+                assertError(updateGroup(owner, group.id(), 1), ErrorCode.GROUP_CAPACITY_BELOW_MEMBER_COUNT)
+                updateGroup(owner, group.id(), 2).status shouldBe 200
+                groupRepository.findById(group.id()).get().name shouldBe "새 모임"
+                assertError(endGroup(friend, group.id()), ErrorCode.GROUP_OWNER_REQUIRED)
+                endGroup(owner, group.id()).status shouldBe 200
+                val firstEnd = requireNotNull(groupRepository.findById(group.id()).get().endedAt)
+                endGroup(owner, group.id()).status shouldBe 200
+                groupRepository.findById(group.id()).get().endedAt shouldBe firstEnd
+                memberRepository.countByGroupId(group.id()) shouldBe 2L
+                assertError(updateGroup(owner, group.id(), 3), ErrorCode.GROUP_CLOSED)
+                assertError(join(createUser(), group.code(), group.id()), ErrorCode.GROUP_CLOSED)
+            }
+
+            test("미리보기 후 모임 이름과 정원이 바뀌면 가입 거절 뒤 같은 코드로 최신 상태를 조회한다") {
+                val owner = createUser()
+                val viewer = createUser()
+                val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 2)))
+                val code = group.code()
+
+                val firstResponse = getInvitationInfo(viewer, code)
+                firstResponse.status shouldBe 200
+                val firstPreview = data(firstResponse)
+                firstPreview.path("name").asString() shouldBe "운동 모임"
+                firstPreview.path("capacity").asInt() shouldBe 2
+                firstPreview.path("memberCount").asLong() shouldBe 1L
+                firstPreview.path("isFull").asBoolean() shouldBe false
+
+                updateGroup(owner, group.id(), 1).status shouldBe 200
+                assertError(join(viewer, code), ErrorCode.GROUP_FULL)
+
+                val refreshedResponse = getInvitationInfo(viewer, code)
+                refreshedResponse.status shouldBe 200
+                val refreshed = data(refreshedResponse)
+                refreshed.path("name").asString() shouldBe "새 모임"
+                refreshed.path("capacity").asInt() shouldBe 1
+                refreshed.path("memberCount").asLong() shouldBe 1L
+                refreshed.path("isFull").asBoolean() shouldBe true
+                refreshed.path("isJoined").asBoolean() shouldBe false
+                memberRepository.findByGroupIdAndUserId(group.id(), viewer) shouldBe null
+            }
+
+            test("내보내면 이전 코드로 신규 참여를 만들 수 없고 기존 참여와 다른 회원의 새 초대는 유지된다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner, mapOf("name" to "운동", "capacity" to 3)))
+                val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val ownerMemberId = storedMembershipId(group.id(), owner)
+                val friendRecords = createRecords(friendId)
+                val ownerRecords = createRecords(ownerMemberId)
+
+                assertError(removeMember(friend, group.id(), ownerMemberId), ErrorCode.GROUP_OWNER_REQUIRED)
+                assertError(removeMember(owner, group.id(), ownerMemberId), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                removeMember(owner, group.id(), friendId).status shouldBe 200
+                recordsAreActive(friendRecords) shouldBe false
+                recordsAreActive(ownerRecords) shouldBe true
+                memberRepository.countByGroupId(group.id()) shouldBe 1L
+                val replacement = data(getInvitationCode(owner, group.id())).code()
+                val newcomer = createUser()
+                (replacement != group.code()) shouldBe true
+                assertError(checkInviteCode(newcomer, group.code()), ErrorCode.GROUP_INVITE_CODE_NOT_FOUND)
+                assertError(getInvitationInfo(newcomer, group.code(), group.id()), ErrorCode.GROUP_INVITE_CODE_CHANGED)
+                assertError(join(newcomer, group.code(), group.id()), ErrorCode.GROUP_INVITE_CODE_CHANGED)
+                assertError(join(friend, group.code(), group.id()), ErrorCode.GROUP_INVITE_CODE_CHANGED)
+                data(join(owner, group.code(), group.id())).path("groupMemberId").asString() shouldBe ownerMemberId
+                data(getInvitationInfo(newcomer, replacement)).id() shouldBe group.id()
+                join(newcomer, replacement).status shouldBe 200
+                memberRepository.findByGroupIdAndUserId(group.id(), owner)?.id shouldBe ownerMemberId
+            }
+
+            test("내보낸 회원이 새 코드로 재가입하면 새 참여 ID를 받고 예전 기록은 복원되지 않는다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner, mapOf("name" to "운동", "capacity" to 2)))
+                val formerMemberId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val oldRecords = createRecords(formerMemberId)
+                removeMember(owner, group.id(), formerMemberId).status shouldBe 200
+
+                val newCode = data(getInvitationCode(owner, group.id())).code()
+                assertError(getInvitationInfo(friend, group.code(), group.id()), ErrorCode.GROUP_INVITE_CODE_CHANGED)
+                assertError(join(friend, group.code(), group.id()), ErrorCode.GROUP_INVITE_CODE_CHANGED)
+                data(getInvitationInfo(friend, newCode)).id() shouldBe group.id()
+
+                val otherMember = createUser()
+                join(otherMember, newCode).status shouldBe 200
+                assertError(join(friend, newCode), ErrorCode.GROUP_FULL)
+                removeMember(otherMember, group.id(), "me").status shouldBe 200
+
+                val rejoined = data(join(friend, newCode))
+                val newMemberId = rejoined.path("groupMemberId").asString()
+                (newMemberId != formerMemberId) shouldBe true
+                rejoined.path("role").asString() shouldBe GroupMemberRole.MEMBER.name
+                data(join(friend, newCode)).path("groupMemberId").asString() shouldBe newMemberId
+                memberRepository.findByGroupIdAndUserId(group.id(), friend)?.id shouldBe newMemberId
+                memberRepository.findByGroupIdAndId(group.id(), formerMemberId) shouldBe null
+                recordsAreActive(oldRecords) shouldBe false
+            }
+
+            test("내보내기 커밋을 기다리던 이전 코드 입장은 잠금이 풀린 뒤 코드 변경으로 거절된다") {
+                val owner = createUser()
+                val friend = createUser()
+                val newcomer = createUser()
+                val group = data(create(owner))
+                val memberId = data(join(friend, group.code())).path("groupMemberId").asString()
+
+                Executors.newSingleThreadExecutor().use { executor ->
+                    val pendingJoin = requireNotNull(transactions.execute {
+                        removeMember(owner, group.id(), memberId).status shouldBe 200
+                        val response = executor.submit(Callable { join(newcomer, group.code(), group.id()) })
+                        // 다른 연결의 가입 요청이 이 트랜잭션의 잠금을 기다리는 것을 확인한 뒤에만 커밋한다.
+                        await().pollInSameThread().atMost(10, TimeUnit.SECONDS).until {
+                            database.queryForObject(
+                                """
+                                    select exists (
+                                        select 1 from pg_locks where not granted and locktype = 'transactionid'
+                                          and transactionid = pg_current_xact_id()::xid
+                                    )
+                                """.trimIndent(),
+                                Boolean::class.java,
+                            ) == true
+                        }
+                        response
+                    })
+
+                    assertError(pendingJoin.get(10, TimeUnit.SECONDS), ErrorCode.GROUP_INVITE_CODE_CHANGED)
+                    memberRepository.findByGroupIdAndUserId(group.id(), newcomer) shouldBe null
+                }
+            }
+
+            test("새 코드가 세 번 충돌하면 내보내기를 롤백하고 성공한 재시도에서는 이전 코드를 영구 폐기한다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner))
+                val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val records = createRecords(friendId)
+                database.update("delete from issued_group_invite_codes where code = ?", group.code())
+                every { codeGenerator.generate() } returns group.code()
+
+                assertError(removeMember(owner, group.id(), friendId), ErrorCode.SERVICE_UNAVAILABLE)
+                data(getInvitationCode(owner, group.id())).code() shouldBe group.code()
+                memberRepository.findByGroupIdAndUserId(group.id(), friend)?.id shouldBe friendId
+                recordsAreActive(records) shouldBe true
+
+                every { codeGenerator.generate() } returns "NEWCODE1"
+                removeMember(owner, group.id(), friendId).status shouldBe 200
+                data(getInvitationCode(owner, group.id())).code() shouldBe "NEWCODE1"
+                every { codeGenerator.generate() } returnsMany listOf(group.code(), "NEWCODE2")
+                data(create(owner)).code() shouldBe "NEWCODE2"
+                assertError(checkInviteCode(friend, group.code()), ErrorCode.GROUP_INVITE_CODE_NOT_FOUND)
+            }
+
+            test("내보내기에서 모임 또는 참여 ID 형식이 잘못되면 400이다") {
+                val owner = createUser()
+                val groupId = data(create(owner)).id()
+                val memberId = storedMembershipId(groupId, owner)
+
+                assertError(removeMember(owner, "invalid", memberId), ErrorCode.INVALID_INPUT)
+                assertError(removeMember(owner, groupId, "invalid"), ErrorCode.INVALID_INPUT)
+            }
+
+            test("다른 모임의 참여 ID로 내보낼 수 없고 모임장은 나갈 수 없다") {
+                val owner = createUser()
+                val other = createUser()
+                val group = data(create(owner))
+                val otherGroup = data(create(other))
+
+                assertError(removeMember(owner, group.id(), storedMembershipId(otherGroup.id(), other)), ErrorCode.RESOURCE_NOT_FOUND)
+                assertError(removeMember(owner, group.id(), "me"), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                assertError(removeMember(other, group.id(), "me"), ErrorCode.GROUP_ACCESS_DENIED)
+            }
+
+            test("나가기 전 공약과 인증에 받은 응원을 각각 한 번 세고 이 모임의 내 기록만 지운다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner))
+                val otherGroup = data(create(owner))
+                val friendId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val otherFriendId = data(join(friend, otherGroup.code())).path("groupMemberId").asString()
+                val ownRecords = createRecords(friendId)
+                val ownerRecords = createRecords(storedMembershipId(group.id(), owner))
+                val otherRecords = createRecords(storedMembershipId(otherGroup.id(), owner))
+                val sentHere = sendCheer(friend, ownerRecords.first)
+                val sentElsewhere = sendCheer(friend, otherRecords.first)
+                val receivedForPromise = sendCheer(owner, ownRecords.first)
+                val receivedForVerification = sendVerificationCheer(owner, ownRecords.second)
+                val receivedElsewhere = sendCheer(owner, createRecords(otherFriendId).first)
+                val removedCheer = sendCheer(owner, ownRecords.first)
+                database.update("update cheers set deleted_at = current_timestamp where id = ?", removedCheer)
+
+                val preview = data(mockMvc.get("/api/v1/groups/{id}/members/me/leave-preview", group.id()) {
+                    with(jwt().jwt { it.subject(friend) })
+                }.andReturn().response)
+                preview.path("promiseCount").asLong() shouldBe 1L
+                preview.path("verificationCount").asLong() shouldBe 1L
+                preview.path("sentCheerCount").asLong() shouldBe 1L
+                preview.path("receivedCheerCount").asLong() shouldBe 2L
+
+                removeMember(friend, group.id(), "me").status shouldBe 200
+                recordsAreActive(ownRecords) shouldBe false
+                recordsAreActive(ownerRecords) shouldBe true
+                isActiveCheer(sentHere) shouldBe false
+                isActiveCheer(sentElsewhere) shouldBe true
+                isActiveCheer(receivedForPromise) shouldBe false
+                isActiveCheer(receivedForVerification) shouldBe false
+                isActiveCheer(receivedElsewhere) shouldBe true
+                join(friend, group.code()).status shouldBe 200
+                recordsAreActive(ownRecords) shouldBe false
+            }
+
+            test("처리 중인 공약이 있으면 나가기는 기록을 보존하고 나중에 다시 요청할 수 있다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner))
+                val memberId = data(join(friend, group.code())).path("groupMemberId").asString()
+                val records = createRecords(memberId)
+
+                Executors.newSingleThreadExecutor().use { executor ->
+                    transactions.executeWithoutResult {
+                        entityManager.createNativeQuery("select id from promises where id = :id for update")
+                            .setParameter("id", records.first)
+                            .singleResult
+                        val response = executor.submit(Callable { removeMember(friend, group.id(), "me") })
+                        assertError(response.get(10, TimeUnit.SECONDS), ErrorCode.GROUP_MEMBER_RECORDS_BUSY)
+                    }
+                }
+                recordsAreActive(records) shouldBe true
+                memberRepository.findByGroupIdAndUserId(group.id(), friend)?.id shouldBe memberId
+                removeMember(friend, group.id(), "me").status shouldBe 200
+                recordsAreActive(records) shouldBe false
+            }
+
+            test("초대받은 일반 회원은 자신의 참여만 종료한다") {
+                val owner = createUser()
+                val friend = createUser()
+                val group = data(create(owner, mapOf("name" to "운동", "capacity" to 2)))
+                join(friend, group.code()).status shouldBe 200
+
+                removeMember(friend, group.id(), "me").status shouldBe 200
+                memberRepository.countByGroupId(group.id()) shouldBe 1L
+                memberRepository.findByGroupIdAndUserId(group.id(), friend) shouldBe null
+            }
         }
 
         context("POST /api/v1/groups") {
@@ -835,6 +1096,96 @@ class GroupControllerTest(
                 )
             }
         }
+    }
+
+    private fun isActiveCheer(
+        id: String,
+    ): Boolean {
+        return database.queryForObject("select deleted_at is null from cheers where id = ?", Boolean::class.java, id) == true
+    }
+
+    private fun sendCheer(
+        senderId: String,
+        promiseId: String,
+    ): String {
+        return requireNotNull(transactions.execute {
+            val cheer = Cheer.createForPromise(senderId, promiseId, CheerType.CHEER_UP)
+            entityManager.persist(cheer)
+            cheer.id
+        })
+    }
+
+    private fun sendVerificationCheer(
+        senderId: String,
+        verificationId: String,
+    ): String {
+        return requireNotNull(transactions.execute {
+            val verification = entityManager.find(Verification::class.java, verificationId)
+            val cheer = Cheer.createForVerification(senderId, verification, CheerType.CHEER_UP)
+            entityManager.persist(cheer)
+            cheer.id
+        })
+    }
+
+    private fun createRecords(
+        memberId: String,
+    ): Pair<String, String> {
+        return requireNotNull(transactions.execute {
+            val today = LocalDate.of(2026, 12, 10)
+            val promise = Promise.create(memberId, "걷기", 3, 1, today, today.plusWeeks(4), today)
+            entityManager.persist(promise)
+            val verification = Verification.create(promise.id, "오늘의 운동 목표를 모두 완료했습니다.", Instant.parse("2026-12-10T00:00:00Z"))
+            entityManager.persist(verification)
+            promise.id to verification.id
+        })
+    }
+
+    private fun recordsAreActive(
+        records: Pair<String, String>,
+    ): Boolean {
+        val promiseActive = database.queryForObject("select deleted_at is null from promises where id = ?", Boolean::class.java, records.first)
+        val verificationActive = database.queryForObject("select deleted_at is null from verifications where id = ?", Boolean::class.java, records.second)
+        promiseActive shouldBe verificationActive
+
+        return promiseActive == true
+    }
+
+    private fun updateGroup(
+        userId: String,
+        groupId: String,
+        capacity: Int,
+    ): MockHttpServletResponse {
+        return mockMvc.put("/api/v1/groups/$groupId") {
+            with(jwt().jwt { it.subject(userId) })
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(mapOf("name" to "새  모임", "capacity" to capacity))
+        }.andReturn().response
+    }
+
+    private fun endGroup(
+        userId: String,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/groups/$groupId/end") {
+            with(jwt().jwt { it.subject(userId) })
+        }.andReturn().response
+    }
+
+    private fun removeMember(
+        userId: String,
+        groupId: String,
+        memberId: String,
+    ): MockHttpServletResponse {
+        return mockMvc.delete("/api/v1/groups/$groupId/members/$memberId") {
+            with(jwt().jwt { it.subject(userId) })
+        }.andReturn().response
+    }
+
+    private fun storedMembershipId(
+        groupId: String,
+        userId: String,
+    ): String {
+        return requireNotNull(memberRepository.findByGroupIdAndUserId(groupId, userId)).id
     }
 
     private fun createUser(): String {
