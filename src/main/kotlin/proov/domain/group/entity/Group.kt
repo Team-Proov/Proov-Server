@@ -7,7 +7,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.SQLDelete
-import proov.domain.group.policy.GroupInviteCodePolicy
+import proov.domain.group.policy.InviteCodePolicy
 import proov.global.common.entity.BaseEntity
 import proov.global.common.validation.DisplayNamePolicy
 import proov.global.common.validation.ValidDisplayName
@@ -36,8 +36,8 @@ class Group(
     lateinit var id: String
         protected set
 
-    @Column(nullable = false, length = GroupInviteCodePolicy.LENGTH, comment = "현재 초대 코드")
-    var inviteCode: String = GroupInviteCodePolicy.requireValid(inviteCode)
+    @Column(nullable = false, length = InviteCodePolicy.LENGTH, comment = "현재 초대 코드")
+    var inviteCode: String = InviteCodePolicy.requireValid(inviteCode)
         protected set
 
     @field:ValidDisplayName
@@ -74,7 +74,7 @@ class Group(
             )
         }
 
-        // 입력과 저장에 같은 공백·한글 조합 규칙을 적용한다.
+        // 입력과 저장에 같은 공백, 한글 조합 규칙을 적용한다.
         internal fun normalizeName(
             name: String,
         ): String {
@@ -87,7 +87,7 @@ class Group(
         newInviteCode: String,
     ) {
         require(newInviteCode != inviteCode) { "새 초대 코드는 현재 코드와 달라야 합니다." }
-        inviteCode = GroupInviteCodePolicy.requireValid(newInviteCode)
+        inviteCode = InviteCodePolicy.requireValid(newInviteCode)
     }
 
     // 종료 요청을 다시 받아도 최초 종료 시각은 바꾸지 않는다.
