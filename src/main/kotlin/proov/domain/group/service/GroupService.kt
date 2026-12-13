@@ -24,12 +24,12 @@ class GroupService(
     private val inviteCodeService: InviteCodeService,
     private val groupMemberRepository: GroupMemberRepository,
 ) {
-    // 기본 REQUIRED 전파로 파사드 트랜잭션에 참여해 모임, 모임장 참여와 코드 이력을 함께 저장한다.
     @Transactional
     fun create(
         userId: String,
         command: CreateGroupCommand,
     ): GroupCreatedResponse {
+        // 기본 REQUIRED 전파로 파사드 트랜잭션에 참여해 모임, 모임장 참여와 코드 이력을 함께 저장한다.
         val inviteCode = inviteCodeService.issueUniqueCode()
         val group = groupRepository.save(
             Group.create(command.name, inviteCode, command.capacity),
@@ -41,29 +41,12 @@ class GroupService(
         return GroupCreatedResponse.from(group)
     }
 
-    // 유효한 형식의 코드로 모임 정보와 인원, 내 참여 여부를 한 쿼리에서 읽는다.
-    // 조회 결과는 현재 시점의 정보일 뿐이며 실제 입장에서 다시 검사한다.
-    fun getInviteCodeInfo(
-        userId: String,
-        command: GetInviteCodeInfoCommand,
-    ): InviteCodeInfoResponse {
-        val inviteCodeInfo = groupRepository.findInviteCodeInfoByCode(command.inviteCode, userId, GroupMemberRole.OWNER)
-            ?: throw CustomException(ErrorCode.INVITE_CODE_NOT_FOUND)
-
-        // 종료된 모임은 신규 입장 화면으로 안내하지 않는다.
-        if (inviteCodeInfo.targetGroup.endedAt != null) {
-            throw CustomException(ErrorCode.INVITE_CODE_NOT_FOUND)
-        }
-
-        return InviteCodeInfoResponse.from(inviteCodeInfo)
-    }
-
-    // 입장 버튼을 눌렀을 때만 참여를 저장한다. 이전 조회 결과를 믿지 않고 현재 모임 상태를 다시 확인한다.
     @Transactional
     fun join(
         userId: String,
         command: JoinGroupCommand,
     ): JoinedGroupResponse {
+        // 입장 버튼을 눌렀을 때만 참여를 저장하며, 이전 조회 결과가 아닌 현재 상태를 다시 확인한다.
         // 해당 모임 1행에만 쓰기 잠금을 잡는다. 다른 입장과 정원 변경, 코드 교체, 종료가 같은 행에서 차례를 기다린다.
         // 현재 상태 확인부터 참여 저장까지 잠금을 유지하고 커밋이나 롤백 시 해제한다.
         // 코드로 다시 모임을 찾지 않고 최초 확인한 ID를 사용해야 코드 변경과 모임 종료를 구분할 수 있다.
@@ -96,5 +79,59 @@ class GroupService(
         )
 
         return JoinedGroupResponse(group.id)
+    }
+
+    @Transactional
+    fun getGroupForUpdate(
+        groupId: String,
+    ): Group {
+        // 모임 한 행을 잠근다. 파사드의 같은 트랜잭션에 참여하고 작업이 끝나면 잠금이 풀린다.
+        return groupRepository.findLockedById(groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+    }
+
+    @Transactional
+    fun getOngoingGroupForUpdate(
+        groupId: String,
+    ): Group {
+        val group = getGroupForUpdate(groupId)
+
+        // 생성과 수정은 진행 중 모임에서만 허용한다. 종료 여부와 무관한 삭제용 조회와 구분한다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        return group
+    }
+
+    fun getInviteCodeInfo(
+        userId: String,
+        command: GetInviteCodeInfoCommand,
+    ): InviteCodeInfoResponse {
+        // 코드로 모임 정보와 인원, 내 참여 여부를 읽는다. 실제 입장 시에는 상태를 다시 검사한다.
+        val inviteCodeInfo = groupRepository.findInviteCodeInfoByCode(command.inviteCode, userId, GroupMemberRole.OWNER)
+            ?: throw CustomException(ErrorCode.INVITE_CODE_NOT_FOUND)
+
+        // 종료된 모임은 신규 입장 화면으로 안내하지 않는다.
+        if (inviteCodeInfo.targetGroup.endedAt != null) {
+            throw CustomException(ErrorCode.INVITE_CODE_NOT_FOUND)
+        }
+
+        return InviteCodeInfoResponse.from(inviteCodeInfo)
+    }
+
+    fun getGroupMemberId(
+        userId: String,
+        groupId: String,
+    ): String {
+        // 회원 ID가 아닌 이 모임에 참여한 GroupMember의 ID를 반환한다.
+        return groupMemberRepository.findByGroupIdAndUserId(groupId, userId)?.id
+            ?: throw CustomException(ErrorCode.FORBIDDEN)
+    }
+
+    fun isGroupMember(
+        userId: String,
+        groupId: String,
+    ): Boolean {
+        return groupMemberRepository.existsByGroupIdAndUserId(groupId, userId)
     }
 }

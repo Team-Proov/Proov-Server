@@ -2,21 +2,29 @@ package proov.domain.promise.entity
 
 import io.hypersistence.utils.hibernate.id.Tsid
 import jakarta.persistence.Column
+import jakarta.persistence.CollectionTable
+import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Index
+import jakarta.persistence.JoinColumn
 import jakarta.persistence.Table
 import jakarta.persistence.Version
 import org.hibernate.annotations.SQLDelete
 import org.hibernate.jdbc.Expectation
+import proov.domain.promise.enums.VerificationMethod
 import proov.global.common.entity.BaseEntity
 import proov.global.common.validation.DisplayNamePolicy
 import proov.global.common.validation.ValidDisplayName
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-// 생성·수정 규칙을 우회하지 않도록 팩터리로 생성한다. JPA의 기본 생성자는 kotlin-jpa가 만든다.
+// 생성과 수정 규칙을 우회하지 않도록 팩터리로 생성한다. JPA 기본 생성자는 kotlin-jpa가 만든다.
 @Entity
 @Table(
     name = "promises",
@@ -35,22 +43,30 @@ class Promise private constructor(
     dailyTargetCount: Int,
     startsOn: LocalDate,
     endsOn: LocalDate,
+    verificationMethods: Set<VerificationMethod>,
 ) : BaseEntity() {
     // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
     @Id
     @Tsid
-    @Column(length = 13, comment = "공약 IDX")
+    @Column(length = 13, columnDefinition = "varchar(13)", comment = "공약 IDX")
     lateinit var id: String
         protected set
 
     // 참여를 참조하면 회원과 모임을 따로 중복 저장하거나 서로 다른 조합으로 갱신하지 않아도 된다.
-    @Column(nullable = false, length = 13, comment = "모임 참여 IDX")
-    var groupMemberId: String = groupMemberId
-        protected set
+    @Column(nullable = false, length = 13, updatable = false, comment = "모임 참여 IDX")
+    val groupMemberId: String = groupMemberId
 
     @field:ValidDisplayName
     @Column(nullable = false, length = MAX_TITLE_STORAGE_LENGTH, comment = "공약 제목")
     var title: String = title
+        protected set
+
+    // TEXT와 PHOTO를 중복 없이 함께 선택할 수 있다. 조합마다 별도 enum 값을 만들지 않는다.
+    @ElementCollection
+    @CollectionTable(name = "promise_verification_methods", joinColumns = [JoinColumn(name = "promise_id")])
+    @Enumerated(EnumType.STRING)
+    @Column(name = "method", nullable = false, length = 5, comment = "공약 인증 방식")
+    var verificationMethods: Set<VerificationMethod> = verificationMethods.toSet()
         protected set
 
     // 주 7일은 매일과 같으므로 별도 주기 타입을 중복 저장하지 않는다.
@@ -62,9 +78,8 @@ class Promise private constructor(
     var dailyTargetCount: Int = dailyTargetCount
         protected set
 
-    @Column(nullable = false, comment = "공약 시작일")
-    var startsOn: LocalDate = startsOn
-        protected set
+    @Column(nullable = false, updatable = false, comment = "공약 시작일")
+    val startsOn: LocalDate = startsOn
 
     @Column(nullable = false, comment = "공약 마지막 인증일")
     var endsOn: LocalDate = endsOn
@@ -74,7 +89,7 @@ class Promise private constructor(
     var revisionCount: Int = 0
         protected set
 
-    // 같은 버전을 읽은 두 요청 중 먼저 저장한 요청만 성공한다. 나중 요청은 변경을 덮어쓰지 않는다.
+    // 같은 버전을 읽은 두 요청이 서로의 변경을 덮어쓰지 못하게 한다.
     @Version
     @Column(nullable = false, comment = "공약 수정 버전")
     var version: Long = 0
@@ -85,12 +100,12 @@ class Promise private constructor(
         const val MIN_WEEKLY_TARGET_DAYS = 1
         const val MAX_WEEKLY_TARGET_DAYS = 7
         const val MIN_DAILY_TARGET_COUNT = 1
+        const val MAX_DAILY_TARGET_COUNT = 10
         const val MIN_DAILY_PERIOD_DAYS = 3
         const val MIN_WEEKLY_PERIOD_DAYS = 7
         const val MAX_PERIOD_DAYS = 84
         const val MAX_START_ADVANCE_DAYS = 30
         const val MAX_REVISIONS = 3
-        private const val DEFAULT_PERIOD_WEEKS = 4L
 
         fun create(
             groupMemberId: String,
@@ -98,16 +113,16 @@ class Promise private constructor(
             weeklyTargetDays: Int,
             dailyTargetCount: Int,
             startsOn: LocalDate,
-            endsOn: LocalDate = startsOn.plusWeeks(DEFAULT_PERIOD_WEEKS).minusDays(1),
+            endsOn: LocalDate,
             today: LocalDate,
+            verificationMethods: Set<VerificationMethod> = setOf(VerificationMethod.TEXT),
         ): Promise {
-            val period = resolvePeriod(
-                weeklyTargetDays = weeklyTargetDays,
-                dailyTargetCount = dailyTargetCount,
-                startsOn = startsOn,
-                endsOn = endsOn,
-                today = today,
-            )
+            val period = resolveInitialPeriod(weeklyTargetDays, dailyTargetCount, startsOn, endsOn, today)
+
+            // 선택 가능한 방식은 두 enum 값으로 한정하고 빈 선택은 저장하지 않는다.
+            if (verificationMethods.isEmpty()) {
+                throw CustomException(ErrorCode.INVALID_INPUT)
+            }
 
             return Promise(
                 groupMemberId = groupMemberId,
@@ -116,28 +131,55 @@ class Promise private constructor(
                 dailyTargetCount = dailyTargetCount,
                 startsOn = period.start,
                 endsOn = period.endInclusive,
+                verificationMethods = verificationMethods,
             )
         }
 
-        // iOS 입력 규칙과 저장 값이 같도록 앞뒤·연속 공백과 한글 조합을 정리한다.
+        // 입력 규칙과 저장 값이 같도록 앞뒤 공백, 연속 공백과 한글 조합을 정리한다.
         internal fun normalizeTitle(
             title: String,
         ): String {
+            // 컨트롤러를 거치지 않고 생성해도 닉네임과 모임 이름의 공통 정책을 지킨다.
+            if (!DisplayNamePolicy.isValid(title)) {
+                throw CustomException(ErrorCode.INVALID_INPUT)
+            }
+
             return DisplayNamePolicy.normalize(title)
         }
 
-        // 기간·목표의 유효성을 확인하고, 첫 주 목표를 채울 수 없으면 기간 전체를 다음 월요일로 옮긴다.
-        // 회원 시간대의 오늘과 참여 권한은 서비스가 결정해 전달한다.
-        private fun resolvePeriod(
+        private fun resolveInitialPeriod(
             weeklyTargetDays: Int,
             dailyTargetCount: Int,
             startsOn: LocalDate,
             endsOn: LocalDate,
             today: LocalDate,
-            existingStart: LocalDate? = null,
         ): ClosedRange<LocalDate> {
-            require(weeklyTargetDays in MIN_WEEKLY_TARGET_DAYS..MAX_WEEKLY_TARGET_DAYS) { "주간 목표 일수는 1일 이상 7일까지입니다." }
-            require(dailyTargetCount >= MIN_DAILY_TARGET_COUNT) { "하루 목표 인증 횟수는 양수여야 합니다." }
+            // 날짜 자체는 변환하지 않고, 요청 시점의 회원 현지 날짜부터 30일 이내인지 확인한다.
+            if (startsOn !in today..today.plusDays(MAX_START_ADVANCE_DAYS.toLong())) {
+                throw CustomException(ErrorCode.PROMISE_START_DATE_INVALID)
+            }
+
+            validateTargetsAndPeriod(weeklyTargetDays, dailyTargetCount, startsOn, endsOn)
+
+            // 첫 주 보정은 생성할 때만 한다. 보정한 뒤 저장한 시작일이 이후 수정의 고정 기준이다.
+            val daysUntilNextMonday = DayOfWeek.SUNDAY.value - startsOn.dayOfWeek.value + 1
+            if (weeklyTargetDays != MAX_WEEKLY_TARGET_DAYS && daysUntilNextMonday < weeklyTargetDays) {
+                return startsOn.plusDays(daysUntilNextMonday.toLong())..endsOn.plusDays(daysUntilNextMonday.toLong())
+            }
+
+            return startsOn..endsOn
+        }
+
+        private fun validateTargetsAndPeriod(
+            weeklyTargetDays: Int,
+            dailyTargetCount: Int,
+            startsOn: LocalDate,
+            endsOn: LocalDate,
+        ) {
+            // 주간 일수와 하루 횟수 범위를 확인한 뒤, 두 날짜를 포함한 기간을 계산한다.
+            if (weeklyTargetDays !in MIN_WEEKLY_TARGET_DAYS..MAX_WEEKLY_TARGET_DAYS || dailyTargetCount !in MIN_DAILY_TARGET_COUNT..MAX_DAILY_TARGET_COUNT) {
+                throw CustomException(ErrorCode.PROMISE_TARGET_INVALID)
+            }
 
             val isDailyTarget = weeklyTargetDays == MAX_WEEKLY_TARGET_DAYS
             val minimumDays = if (isDailyTarget) {
@@ -146,52 +188,60 @@ class Promise private constructor(
                 MIN_WEEKLY_PERIOD_DAYS
             }
             val periodDays = ChronoUnit.DAYS.between(startsOn, endsOn) + 1
-            require(periodDays in minimumDays.toLong()..MAX_PERIOD_DAYS.toLong()) { "공약 기간은 ${minimumDays}일 이상 ${MAX_PERIOD_DAYS}일 이하여야 합니다." }
 
-            // 이미 시작한 공약의 시작일을 그대로 두는 수정은 과거 날짜여도 허용한다.
-            if (startsOn != existingStart) {
-                require(startsOn in today..today.plusDays(MAX_START_ADVANCE_DAYS.toLong())) { "공약 시작일은 오늘부터 30일 이내여야 합니다." }
+            // 수정도 고정된 최초 시작일부터 세므로 요청할 때마다 84일 상한이 늘어나지 않는다.
+            if (periodDays !in minimumDays.toLong()..MAX_PERIOD_DAYS.toLong()) {
+                throw CustomException(ErrorCode.PROMISE_PERIOD_INVALID)
             }
-            val daysUntilNextMonday = DayOfWeek.SUNDAY.value - startsOn.dayOfWeek.value + 1L
-            val keepsStartedPeriod = startsOn == existingStart && !startsOn.isAfter(today)
-
-            // 진행 중인 기간은 뒤로 밀지 않는다. 새 주간 공약만 시작일과 종료일을 함께 보정한다.
-            if (!isDailyTarget && !keepsStartedPeriod && daysUntilNextMonday < weeklyTargetDays) {
-                return startsOn.plusDays(daysUntilNextMonday)..endsOn.plusDays(daysUntilNextMonday)
-            }
-
-            return startsOn..endsOn
         }
-
     }
 
-    // 입력 검증과 날짜 계산을 모두 마친 뒤 상태를 바꿔, 검증 실패 시 일부 값만 수정되지 않게 한다.
     fun revise(
-        groupMemberId: String,
         title: String,
         weeklyTargetDays: Int,
         dailyTargetCount: Int,
         startsOn: LocalDate,
         endsOn: LocalDate,
         today: LocalDate,
+        verificationMethods: Set<VerificationMethod> = this.verificationMethods,
     ) {
-        check(revisionCount < MAX_REVISIONS) { "공약은 세 번까지 수정할 수 있습니다." }
-        val period = resolvePeriod(
-            weeklyTargetDays = weeklyTargetDays,
-            dailyTargetCount = dailyTargetCount,
-            startsOn = startsOn,
-            endsOn = endsOn,
-            today = today,
-            existingStart = this.startsOn,
-        )
+        // 최초 저장한 시작일은 바꿀 수 없다. 기존 요청 필드는 유지하되 다른 날짜를 보내면 거절한다.
+        if (startsOn != this.startsOn) {
+            throw CustomException(ErrorCode.PROMISE_START_DATE_IMMUTABLE)
+        }
+
+        validateTargetsAndPeriod(weeklyTargetDays, dailyTargetCount, this.startsOn, endsOn)
+
+        // 종료일을 바꾸는 경우 오늘보다 앞선 날짜로 소급하지 못한다. 같은 설정의 재전송은 허용한다.
+        if (endsOn != this.endsOn && endsOn.isBefore(today)) {
+            throw CustomException(ErrorCode.PROMISE_END_DATE_PASSED)
+        }
+
         val normalizedTitle = normalizeTitle(title)
 
-        this.groupMemberId = groupMemberId
+        // 수정 요청도 인증 방식을 하나 이상 선택해야 한다.
+        if (verificationMethods.isEmpty()) {
+            throw CustomException(ErrorCode.INVALID_INPUT)
+        }
+
+        // 앱이 같은 수정을 재전송해도 수정 기회를 다시 소비하지 않는다.
+        if (this.title == normalizedTitle &&
+            this.weeklyTargetDays == weeklyTargetDays && this.dailyTargetCount == dailyTargetCount &&
+            this.endsOn == endsOn && this.verificationMethods == verificationMethods
+        ) {
+            return
+        }
+
+        // 같은 설정 재전송을 먼저 처리한 뒤 실제 변경에만 남은 수정 횟수를 적용한다.
+        if (revisionCount >= MAX_REVISIONS) {
+            throw CustomException(ErrorCode.PROMISE_REVISION_LIMIT)
+        }
+
         this.title = normalizedTitle
+        this.verificationMethods = verificationMethods.toSet()
         this.weeklyTargetDays = weeklyTargetDays
         this.dailyTargetCount = dailyTargetCount
-        this.startsOn = period.start
-        this.endsOn = period.endInclusive
+        this.endsOn = endsOn
         revisionCount++
     }
 }

@@ -1,0 +1,101 @@
+package proov.domain.promise.service
+
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.dto.command.CreatePromiseCommand
+import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.entity.Promise
+import proov.domain.promise.repository.PromiseRepository
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
+import java.time.Clock
+import java.time.LocalDate
+
+@Service
+class PromiseService(
+    private val promiseRepository: PromiseRepository,
+    private val clock: Clock,
+) {
+    @Transactional
+    fun createPromise(
+        command: CreatePromiseCommand,
+        groupMemberId: String,
+        today: LocalDate,
+    ): Promise {
+        // 파사드가 확인한 참여에 공약을 생성하고, 입력 날짜의 검증과 첫 주 보정을 함께 적용한다.
+        val promise = Promise.create(
+            groupMemberId = groupMemberId,
+            title = command.title,
+            weeklyTargetDays = command.weeklyTargetDays,
+            dailyTargetCount = command.dailyTargetCount,
+            startsOn = command.startsOn,
+            endsOn = command.endsOn,
+            today = today,
+            verificationMethods = command.verificationMethods,
+        )
+
+        return promiseRepository.save(promise)
+    }
+
+    @Transactional
+    fun updatePromise(
+        command: UpdatePromiseCommand,
+        today: LocalDate,
+    ): Promise {
+        // 공약 한 행을 잠가 동시에 들어온 수정이 남은 횟수를 함께 소비하지 않게 한다.
+        val promise = promiseRepository.findByIdForUpdate(command.promiseId)
+            ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+
+        // 시작일 고정과 종료일 범위를 검증한 뒤 설정과 수정 횟수를 한 번에 변경한다.
+        promise.revise(
+            title = command.title,
+            weeklyTargetDays = command.weeklyTargetDays,
+            dailyTargetCount = command.dailyTargetCount,
+            startsOn = command.startsOn,
+            endsOn = command.endsOn,
+            today = today,
+            verificationMethods = command.verificationMethods,
+        )
+
+        return promise
+    }
+
+    @Transactional
+    fun deletePromise(
+        promiseId: String,
+    ) {
+        // 동시 수정과 삭제를 같은 공약 행에서 순서대로 처리한다.
+        val promise = promiseRepository.findByIdForUpdate(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+
+        // 경과 시간과 무관하게 연결된 인증과 응원을 모두 숨긴다. 공약 삭제와 함께 롤백된다.
+        promiseRepository.deleteVerificationsAndCheersByPromiseId(promiseId, clock.instant())
+
+        // JPA 삭제를 호출하면 엔티티의 @SQLDelete가 소프트 삭제와 버전 검증을 처리한다.
+        promiseRepository.delete(promise)
+    }
+
+    fun getGroupIdForPromiseAuthor(
+        userId: String,
+        promiseId: String,
+    ): String {
+        val groupId = promiseRepository.findGroupIdByPromiseIdAndAuthorId(promiseId, userId)
+
+        // 정상 요청은 모임 ID 한 값만 읽는다. 오류인 경우에만 없는 공약과 타인 공약을 구분한다.
+        if (groupId != null) {
+            return groupId
+        }
+
+        // 다른 회원의 공약이면 권한 오류로, 삭제되었거나 없는 공약이면 조회 오류로 구분한다.
+        if (!promiseRepository.existsById(promiseId)) {
+            throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+        }
+
+        throw CustomException(ErrorCode.FORBIDDEN)
+    }
+
+    fun getPromiseGroupId(
+        promiseId: String,
+    ): String {
+        return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+}
