@@ -18,7 +18,6 @@ data class CreatePromiseRequest(
 
     val weeklyTargetDays: Int,
     val dailyTargetCount: Int,
-
     val startsOn: LocalDate,
     val endsOn: LocalDate,
 
@@ -26,6 +25,14 @@ data class CreatePromiseRequest(
     val verificationMethods: Set<VerificationMethod>,
 ) {
     fun toCommand(): CreatePromiseCommand {
-        return CreatePromiseCommand.of(groupId, title, weeklyTargetDays, dailyTargetCount, startsOn, endsOn, verificationMethods)
+        return CreatePromiseCommand.of(
+            groupId,
+            title,
+            weeklyTargetDays,
+            dailyTargetCount,
+            startsOn,
+            endsOn,
+            verificationMethods,
+        )
     }
 }

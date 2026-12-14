@@ -71,7 +71,10 @@ class GroupService(
 
         // 입장 거절 세 경우 모두 기존 공통 예외 처리에 같은 카드 정보를 전달한다. 새 초대 코드는 공개하지 않는다.
         if (joinErrorCode != null) {
-            throw CustomException(joinErrorCode, data = GroupJoinRejectedResponse(InviteCodeInfoResponse.from(inviteCodeInfo)))
+            throw CustomException(
+                joinErrorCode,
+                data = GroupJoinRejectedResponse(InviteCodeInfoResponse.from(inviteCodeInfo)),
+            )
         }
 
         groupMemberRepository.save(

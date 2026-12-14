@@ -18,7 +18,10 @@ import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.facade.PromiseFacade
 import proov.global.common.response.ApiResponse
 
-@Tag(name = "Promise", description = "공약 API")
+@Tag(
+    name = "Promise",
+    description = "공약 API",
+)
 @RestController
 @RequestMapping("/api/v1/promises")
 class PromiseController(

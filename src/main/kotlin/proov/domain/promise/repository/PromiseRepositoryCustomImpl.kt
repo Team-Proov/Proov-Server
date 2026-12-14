@@ -48,13 +48,19 @@ class PromiseRepositoryCustomImpl(
         queryFactory.update(verification)
             .set(verification.deletedAt, deletedAt)
             .set(verification.updatedAt, deletedAt)
-            .where(verification.promiseId.eq(promiseId), verification.deletedAt.isNull)
+            .where(
+                verification.promiseId.eq(promiseId),
+                verification.deletedAt.isNull,
+            )
             .execute()
 
         queryFactory.update(cheer)
             .set(cheer.deletedAt, deletedAt)
             .set(cheer.updatedAt, deletedAt)
-            .where(cheer.promiseId.eq(promiseId), cheer.deletedAt.isNull)
+            .where(
+                cheer.promiseId.eq(promiseId),
+                cheer.deletedAt.isNull,
+            )
             .execute()
     }
 }

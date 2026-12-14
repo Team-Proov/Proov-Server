@@ -14,7 +14,10 @@ import proov.domain.user.dto.request.NicknameAvailabilityRequest
 import proov.domain.user.service.UserService
 import proov.global.common.response.ApiResponse
 
-@Tag(name = "User", description = "내 정보와 닉네임")
+@Tag(
+    name = "User",
+    description = "내 정보와 닉네임",
+)
 @RestController
 class UserController(
     private val userService: UserService,
