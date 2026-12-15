@@ -24,6 +24,8 @@ import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
+import proov.domain.s3.entity.StoredPhoto
+import proov.domain.s3.enums.PhotoContentType
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.dto.request.CreateVerificationRequest
@@ -238,6 +240,65 @@ class VerificationControllerTest(
                 }
                 storedVerificationCount() shouldBe 0L
                 onboardingCompleted(owner.id) shouldBe false
+            }
+
+            test("사진만 선택한 공약은 사진만 보내 인증하고 내용 없이 저장하며 사진을 그 인증에 연결한다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+                val photoId = photo(owner.id)
+
+                val response = register(owner.id, promiseId, null, photoId)
+                response.status shouldBe 201
+                val verificationId = data(response).path("verificationId").asString()
+                data(response).path("verifiedOn").asString() shouldBe "2026-12-12"
+                database.queryForObject("select content from verifications where id = ?", String::class.java, verificationId) shouldBe null
+                database.queryForObject("select verified_on from verifications where id = ?", LocalDate::class.java, verificationId) shouldBe today
+                database.queryForObject("select target_type from stored_photos where id = ?", String::class.java, photoId) shouldBe "VERIFICATION"
+                database.queryForObject("select target_id from stored_photos where id = ?", String::class.java, photoId) shouldBe verificationId
+                onboardingCompleted(owner.id) shouldBe true
+            }
+
+            test("글과 사진을 모두 선택한 공약은 둘 다 보내야 하고 글만 선택한 공약에는 사진을 함께 보낼 수 없다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+                val bothPromiseId = promise(groupId, owner.id, today, verificationMethods = VerificationMethod.entries.toSet())
+                val textPromiseId = promise(groupId, owner.id, today)
+                val photoId = photo(owner.id)
+
+                for ((promiseId, content) in listOf(bothPromiseId to null, textPromiseId to content)) {
+                    val response = register(owner.id, promiseId, content, photoId)
+                    response.status shouldBe 400
+                    code(response) shouldBe "VERIFICATION_METHOD_MISMATCH"
+                }
+                storedVerificationCount() shouldBe 0L
+                database.queryForObject("select target_id from stored_photos where id = ?", String::class.java, photoId) shouldBe null
+
+                register(owner.id, bothPromiseId, content, photoId).status shouldBe 201
+                database.queryForObject("select content from verifications", String::class.java) shouldBe content
+            }
+
+            test("연결할 수 없는 사진이면 인증 저장과 온보딩 완료를 함께 되돌리고 같은 사진을 두 인증에 쓸 수 없다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val promiseId = promise(group(owner, friend), owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+                val rejectedPhotos = listOf(
+                    photo(friend.id) to "PHOTO_NOT_FOUND",
+                    "missing-photo" to "PHOTO_NOT_FOUND",
+                    photo(owner.id, uploaded = false) to "PHOTO_NOT_UPLOADED",
+                )
+
+                for ((photoId, errorCode) in rejectedPhotos) {
+                    code(register(owner.id, promiseId, null, photoId)) shouldBe errorCode
+                }
+                storedVerificationCount() shouldBe 0L
+                onboardingCompleted(owner.id) shouldBe false
+
+                val photoId = photo(owner.id)
+                register(owner.id, promiseId, null, photoId).status shouldBe 201
+                val response = register(owner.id, promiseId, null, photoId)
+                response.status shouldBe 409
+                code(response) shouldBe "PHOTO_ALREADY_ATTACHED"
+                storedVerificationCount() shouldBe 1L
             }
 
             test("다른 회원의 공약에는 같은 모임 참여자도 인증할 수 없다") {
@@ -512,9 +573,25 @@ class VerificationControllerTest(
     private fun register(
         userId: String?,
         promiseId: String,
-        content: String = this.content,
+        content: String? = this.content,
+        photoId: String? = null,
     ): MockHttpServletResponse {
-        return call(HttpMethod.POST, verificationPath(promiseId), userId, CreateVerificationRequest(content))
+        return call(HttpMethod.POST, verificationPath(promiseId), userId, CreateVerificationRequest(content, photoId))
+    }
+
+    // 업로드까지 끝난 사진 기록을 사진 API를 거치지 않고 만든다.
+    private fun photo(
+        uploaderUserId: String,
+        uploaded: Boolean = true,
+    ): String {
+        return transaction.execute {
+            val storedPhoto = StoredPhoto.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
+            if (uploaded) {
+                storedPhoto.markUploaded()
+            }
+            entityManager.persist(storedPhoto)
+            storedPhoto.id
+        }
     }
 
     private fun verificationPath(
