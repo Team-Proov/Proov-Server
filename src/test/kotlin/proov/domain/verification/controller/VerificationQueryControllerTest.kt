@@ -330,6 +330,122 @@ class VerificationQueryControllerTest(
             }
         }
 
+        context("인증 상세 조회 API") {
+            test("인증 내용과 공약, 모임, 작성자, 받은 응원을 반환하고 작성자에게만 isMine이 true다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val groupId = group(owner, friend)
+                val promiseId = promise(groupId, owner.id, "아침 달리기")
+                val verificationId = verification(promiseId)
+                cheer(friend.id, verificationId, CheerType.CHEER_UP)
+                cheer(friend.id, verificationId, CheerType.GREAT_JOB)
+
+                val response = getVerification(verificationId, owner.id)
+                response.status shouldBe 200
+                val detail = data(response)
+                detail.properties().map { it.key }.toSet() shouldBe setOf(
+                    "verificationId", "promiseId", "promiseTitle", "groupId", "groupName", "ownerNickname", "isMine",
+                    "content", "verifiedAt", "verifiedOn", "cheers",
+                )
+                detail.path("verificationId").asString() shouldBe verificationId
+                detail.path("promiseId").asString() shouldBe promiseId
+                detail.path("promiseTitle").asString() shouldBe "아침 달리기"
+                detail.path("groupId").asString() shouldBe groupId
+                detail.path("groupName").asString() shouldBe "책 읽는 모임"
+                detail.path("ownerNickname").asString() shouldBe "owner"
+                detail.path("isMine").asBoolean() shouldBe true
+                detail.path("content").asString() shouldBe content
+                detail.path("verifiedAt").asString() shouldBe "2026-12-12T03:00:00Z"
+                detail.path("verifiedOn").asString() shouldBe "2026-12-12"
+                detail.path("cheers").values().map { it.path("cheerType").asString() } shouldBe listOf("GREAT_JOB", "CHEER_UP")
+                detail.path("cheers").values().map { it.path("count").asLong() } shouldBe listOf(1L, 1L)
+
+                val friendView = data(getVerification(verificationId, friend.id))
+                friendView.path("isMine").asBoolean() shouldBe false
+                friendView.path("ownerNickname").asString() shouldBe "owner"
+            }
+
+            test("삭제된 응원과 공약에 보낸 응원은 세지 않고 인증 날짜는 작성자가 시간대를 옮겨도 등록할 때 정한 값 그대로다") {
+                clock.reset(Instant.parse("2026-12-12T22:59:59Z"))
+                val owner = user("owner", ZoneId.of("Europe/Rome"))
+                val friend = user("friend")
+                val promiseId = promise(group(owner, friend), owner.id)
+                register(owner.id, promiseId)
+                val verificationId = recordIds(data(getPage(promiseVerificationsPath(promiseId), owner.id))).single()
+                cheer(friend.id, verificationId, CheerType.KEEP_GOING)
+                val deletedCheerId = cheer(friend.id, verificationId, CheerType.KEEP_GOING)
+                transaction.executeWithoutResult {
+                    entityManager.remove(entityManager.find(Cheer::class.java, deletedCheerId))
+                    entityManager.persist(Cheer.createForPromise(friend.id, promiseId, CheerType.CONGRATULATIONS))
+                }
+
+                val detail = data(getVerification(verificationId, friend.id))
+                detail.path("cheers").single().path("cheerType").asString() shouldBe "KEEP_GOING"
+                detail.path("cheers").single().path("count").asLong() shouldBe 1L
+
+                // 작성자가 있던 로마는 12일 밤이고 조회한 친구가 있는 서울은 13일 아침이다.
+                detail.path("verifiedOn").asString() shouldBe "2026-12-12"
+                transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("Asia/Seoul")) }
+                data(getVerification(verificationId, friend.id)).path("verifiedOn").asString() shouldBe "2026-12-12"
+            }
+
+            test("모임 밖 회원과 없는 인증은 같은 404로 응답하고 참여가 끝난 회원에게도 인증을 숨긴다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val outsider = user("outsider")
+                val groupId = group(owner, friend)
+                val verificationId = verification(promise(groupId, owner.id))
+
+                for ((userId, targetVerificationId) in listOf(outsider.id to verificationId, owner.id to "not-tsid")) {
+                    val response = getVerification(targetVerificationId, userId)
+                    response.status shouldBe 404
+                    code(response) shouldBe "VERIFICATION_NOT_FOUND"
+                }
+                removeMembership(groupId, friend.id)
+                code(getVerification(verificationId, friend.id)) shouldBe "VERIFICATION_NOT_FOUND"
+
+                // 작성자가 모임을 나가면 남은 참여자와 작성자 모두 그 인증을 볼 수 없다.
+                val remainingMember = user("remaining")
+                transaction.executeWithoutResult { entityManager.persist(GroupMember.create(groupId, remainingMember.id)) }
+                removeMembership(groupId, owner.id)
+                code(getVerification(verificationId, remainingMember.id)) shouldBe "VERIFICATION_NOT_FOUND"
+                code(getVerification(verificationId, owner.id)) shouldBe "VERIFICATION_NOT_FOUND"
+            }
+
+            test("종료된 모임의 인증은 계속 조회할 수 있고 삭제된 인증과 공약, 모임의 인증은 조회할 수 없다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+                val promiseId = promise(groupId, owner.id)
+                val verificationId = verification(promiseId)
+                val deletedVerificationId = verification(promiseId)
+                val deletedPromiseId = promise(groupId, owner.id)
+                val deletedPromiseVerificationId = verification(deletedPromiseId)
+                val deletedGroupId = group(owner)
+                val deletedGroupVerificationId = verification(promise(deletedGroupId, owner.id))
+                transaction.executeWithoutResult {
+                    entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant())
+                    entityManager.remove(entityManager.find(Verification::class.java, deletedVerificationId))
+                    entityManager.remove(entityManager.find(Promise::class.java, deletedPromiseId))
+                    entityManager.remove(entityManager.find(Group::class.java, deletedGroupId))
+                }
+
+                getVerification(verificationId, owner.id).status shouldBe 200
+                for (hiddenVerificationId in listOf(deletedVerificationId, deletedPromiseVerificationId, deletedGroupVerificationId)) {
+                    val response = getVerification(hiddenVerificationId, owner.id)
+                    response.status shouldBe 404
+                    code(response) shouldBe "VERIFICATION_NOT_FOUND"
+                }
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                val owner = user("owner")
+                val verificationId = verification(promise(group(owner), owner.id))
+
+                getVerification(verificationId, null).status shouldBe 401
+                getVerification(verificationId, "missing-user").status shouldBe 401
+            }
+        }
+
         context("인증 기록 조회 요청 검증") {
             test("size가 1부터 100 사이가 아니거나 서버가 내려준 형식이 아닌 커서는 400으로 응답한다") {
                 val owner = user("owner")
@@ -376,6 +492,13 @@ class VerificationQueryControllerTest(
         promiseId: String,
     ): String {
         return "/api/v1/promises/$promiseId/verifications"
+    }
+
+    private fun getVerification(
+        verificationId: String,
+        userId: String?,
+    ): MockHttpServletResponse {
+        return getPage("/api/v1/verifications/$verificationId", userId)
     }
 
     // 커서의 시각에는 URL에서 따로 인코딩해야 하는 문자가 있어 조회 조건을 요청 파라미터로 직접 넣는다.

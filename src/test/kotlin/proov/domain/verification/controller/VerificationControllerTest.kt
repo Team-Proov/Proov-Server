@@ -61,13 +61,18 @@ class VerificationControllerTest(
             test("인증 ID와 공약, 요청 시각, 작성자 시간대 날짜를 반환하고 앞뒤 공백을 뺀 내용을 저장한다") {
                 clock.reset(Instant.parse("2026-12-12T03:00:00.123456789Z"))
                 val owner = user("owner")
-                val promiseId = promise(group(owner), owner.id, today)
+                val groupId = group(owner)
+                val promiseId = promise(groupId, owner.id, today)
 
                 val response = register(owner.id, promiseId, "  $content\n")
                 response.status shouldBe 201
                 val created = data(response)
-                created.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "promiseId", "verifiedAt", "verifiedOn")
+                created.properties().map { it.key }.toSet() shouldBe setOf(
+                    "verificationId", "promiseId", "groupId", "verifiedAt", "verifiedOn",
+                    "todayVerificationCount", "dailyTargetCount", "previousAchievementRate", "achievementRate",
+                )
                 created.path("promiseId").asString() shouldBe promiseId
+                created.path("groupId").asString() shouldBe groupId
                 created.path("verifiedAt").asString() shouldBe "2026-12-12T03:00:00.123456Z"
                 created.path("verifiedOn").asString() shouldBe "2026-12-12"
 
@@ -100,6 +105,70 @@ class VerificationControllerTest(
 
                 repeat(3) { register(owner.id, promiseId).status shouldBe 201 }
                 storedVerificationCount() shouldBe 3L
+            }
+
+            test("완료 화면에 표시할 오늘 인증 수와 하루 목표, 등록 전후 달성률을 반환하고 달성률은 100에서 멈춘다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today.minusDays(1), today.plusDays(1))
+                verification(promiseId, clock.instant().minus(Duration.ofDays(1)))
+
+                val first = data(register(owner.id, promiseId))
+                first.path("todayVerificationCount").asLong() shouldBe 1L
+                first.path("dailyTargetCount").asInt() shouldBe 1
+                first.path("previousAchievementRate").asInt() shouldBe 33
+                first.path("achievementRate").asInt() shouldBe 67
+
+                val second = data(register(owner.id, promiseId))
+                second.path("todayVerificationCount").asLong() shouldBe 2L
+                second.path("previousAchievementRate").asInt() shouldBe 67
+                second.path("achievementRate").asInt() shouldBe 100
+
+                val third = data(register(owner.id, promiseId))
+                third.path("todayVerificationCount").asLong() shouldBe 3L
+                third.path("previousAchievementRate").asInt() shouldBe 100
+                third.path("achievementRate").asInt() shouldBe 100
+            }
+
+            test("오늘 인증 수는 인증할 때 저장한 날짜로 세어 회원이 시간대를 옮겨도 지난 인증이 섞이지 않고 삭제한 인증은 뺀다") {
+                clock.reset(Instant.parse("2026-12-12T22:59:59Z"))
+                val owner = user("owner", ZoneId.of("Europe/Rome"))
+                val promiseId = promise(group(owner), owner.id, today.minusDays(2), today.plusDays(2))
+
+                // 로마의 12일 23:59:59에 두 건을 남기고 한 건을 지운다. 1초 뒤 로마는 13일이 되어 오늘 횟수가 다시 1부터 시작한다.
+                data(register(owner.id, promiseId)).path("todayVerificationCount").asLong() shouldBe 1L
+                val deletedVerificationId = data(register(owner.id, promiseId)).path("verificationId").asString()
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Verification::class.java, deletedVerificationId)) }
+                clock.advance(Duration.ofSeconds(1))
+                val nextDay = data(register(owner.id, promiseId))
+                nextDay.path("verifiedOn").asString() shouldBe "2026-12-13"
+                nextDay.path("todayVerificationCount").asLong() shouldBe 1L
+                nextDay.path("previousAchievementRate").asInt() shouldBe 20
+                nextDay.path("achievementRate").asInt() shouldBe 40
+
+                // 로스앤젤레스로 옮기면 같은 시각이 12일 오후다. 시각 범위로 세면 앞의 인증이 모두 이날에 들어오지만 저장한 날짜가 12일인 한 건만 더한다.
+                transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("America/Los_Angeles")) }
+                val moved = data(register(owner.id, promiseId))
+                moved.path("verifiedOn").asString() shouldBe "2026-12-12"
+                moved.path("todayVerificationCount").asLong() shouldBe 2L
+                moved.path("previousAchievementRate").asInt() shouldBe 40
+                moved.path("achievementRate").asInt() shouldBe 60
+            }
+
+            test("같은 공약에 동시에 등록해도 오늘 인증 수와 달성률이 서로 이어진다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today, today.plusDays(2))
+                val executor = Executors.newFixedThreadPool(2)
+                try {
+                    val responses = executor.invokeAll((1..2).map { Callable { register(owner.id, promiseId) } }).map { it.get(15, TimeUnit.SECONDS) }
+                    responses.map { it.status } shouldBe listOf(201, 201)
+                    val results = responses.map { data(it) }
+                    results.map { it.path("todayVerificationCount").asLong() }.sorted() shouldBe listOf(1L, 2L)
+                    results.map { it.path("previousAchievementRate").asInt() }.sorted() shouldBe listOf(0, 33)
+                    results.map { it.path("achievementRate").asInt() }.sorted() shouldBe listOf(33, 67)
+                    storedVerificationCount() shouldBe 2L
+                } finally {
+                    executor.shutdownNow()
+                }
             }
 
             test("공약 시작 전과 종료 후에는 인증할 수 없고 시작일과 종료일 당일에는 인증할 수 있다") {
@@ -551,9 +620,9 @@ class VerificationControllerTest(
 
     private fun verification(
         promiseId: String,
+        verifiedAt: Instant = Instant.now(),
     ): String {
         return transaction.execute {
-            val verifiedAt = Instant.now()
             val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
             val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 내용입니다.", verifiedAt, verifiedOn)
             entityManager.persist(verification)
