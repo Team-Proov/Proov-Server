@@ -4,6 +4,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
+import proov.domain.verification.dto.VerificationCounts
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.entity.Verification
 import proov.domain.verification.repository.VerificationRepository
@@ -44,5 +45,17 @@ class VerificationService(
         promiseId: String,
     ): Long {
         return verificationRepository.countByPromiseId(promiseId)
+    }
+
+    // 파사드가 공약 행을 잠근 뒤 호출한다. 같은 공약의 등록이 차례로 읽으므로 동시에 등록해도 서로의 인증을 빠뜨리지 않는다.
+    fun getVerificationCounts(
+        promiseId: String,
+        verifiedOn: LocalDate,
+    ): VerificationCounts {
+        // 하루는 인증할 때 저장한 작성자의 달력 날짜로 센다. 작성자가 시간대를 옮겨도 이미 남긴 인증의 날짜는 바뀌지 않는다.
+        return VerificationCounts(
+            verificationRepository.countByPromiseId(promiseId),
+            verificationRepository.countByPromiseIdAndVerifiedOn(promiseId, verifiedOn),
+        )
     }
 }

@@ -6,7 +6,7 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import proov.domain.promise.entity.Promise
 
-interface PromiseRepository : JpaRepository<Promise, String>, PromiseRepositoryCustom {
+interface PromiseRepository : JpaRepository<Promise, String>, PromiseRepositoryCustom, PromiseDetailRepository {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Promise p where p.id = :promiseId")
     fun findByIdForUpdate(

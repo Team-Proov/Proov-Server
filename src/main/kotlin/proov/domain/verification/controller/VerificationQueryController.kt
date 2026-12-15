@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.verification.dto.request.GetVerificationsRequest
 import proov.domain.verification.dto.response.MyVerificationPageResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.facade.VerificationQueryFacade
 import proov.global.common.response.ApiResponse
@@ -51,5 +52,17 @@ class VerificationQueryController(
         val getVerificationsCommand = request.toCommand()
 
         return ApiResponse.ok(verificationQueryFacade.getMyVerifications(userId, getVerificationsCommand))
+    }
+
+    @Operation(
+        summary = "인증 상세 조회 API",
+        description = "같은 모임의 현재 참여자가 인증 한 건을 조회합니다. 인증 내용과 공약, 모임, 작성자, 받은 응원의 유형별 건수를 반환하며 isMine으로 내 인증인지 구분합니다.",
+    )
+    @GetMapping("/api/v1/verifications/{verificationId}")
+    fun getVerificationDetail(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable verificationId: String,
+    ): ResponseEntity<ApiResponse<VerificationDetailResponse>> {
+        return ApiResponse.ok(verificationQueryFacade.getVerificationDetail(userId, verificationId))
     }
 }

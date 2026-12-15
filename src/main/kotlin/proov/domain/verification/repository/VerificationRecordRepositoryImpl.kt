@@ -9,11 +9,14 @@ import com.querydsl.jpa.JPQLQuery
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
+import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
+import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.dto.PromiseVerificationSummary
 import proov.domain.verification.dto.VerificationCheerCount
 import proov.domain.verification.dto.VerificationCursor
+import proov.domain.verification.dto.VerificationDetail
 import proov.domain.verification.dto.VerificationRecord
 import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
@@ -23,6 +26,41 @@ class VerificationRecordRepositoryImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : VerificationRecordRepository {
     private val latestVerification = QVerification("latestVerification")
+    private val viewerMember = QGroupMember("viewerMember")
+
+    // 인증 한 건을 공약, 모임, 작성자와 함께 읽는다. 조회한 회원의 참여가 같은 모임에 있을 때만 결과가 있다.
+    override fun findVisibleDetail(
+        verificationId: String,
+        viewerId: String,
+    ): VerificationDetail? {
+        return queryFactory
+            .select(
+                Projections.constructor(
+                    VerificationDetail::class.java,
+                    verification.id,
+                    promise.id,
+                    promise.title,
+                    group.id,
+                    group.name,
+                    user.id,
+                    user.nickname,
+                    verification.content,
+                    verification.verifiedAt,
+                    verification.verifiedOn,
+                ),
+            )
+            .from(verification)
+            .join(promise).on(promise.id.eq(verification.promiseId))
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(user).on(user.id.eq(groupMember.userId))
+            .join(viewerMember).on(
+                viewerMember.groupId.eq(group.id),
+                viewerMember.userId.eq(viewerId),
+            )
+            .where(verification.id.eq(verificationId))
+            .fetchOne()
+    }
 
     // 공약 하나의 인증을 최근에 남긴 순서로 읽는다. 커서가 있으면 그 인증 다음부터 읽는다.
     override fun findPromiseRecords(

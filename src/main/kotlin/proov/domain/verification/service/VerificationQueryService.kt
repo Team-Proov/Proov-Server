@@ -9,9 +9,12 @@ import proov.domain.verification.dto.VerificationRecord
 import proov.domain.verification.dto.command.GetVerificationsCommand
 import proov.domain.verification.dto.response.MyVerificationPageResponse
 import proov.domain.verification.dto.response.PromiseVerificationsResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.dto.response.VerificationRecordResponse
 import proov.domain.verification.repository.VerificationRepository
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
 
 // 인증 기록을 페이지 단위로 읽어 화면 응답으로 묶는다. 회원과 조회 권한은 파사드가 먼저 확인한다.
 @Service
@@ -31,7 +34,7 @@ class VerificationQueryService(
             command.size + 1,
         )
         val records = fetchedRecords.take(command.size)
-        val cheerCounts = countCheersByVerificationId(records)
+        val cheerCounts = countCheersByVerificationId(records.map { it.verificationId })
 
         return VerificationPageResponse.of(
             toRecordResponses(records, cheerCounts),
@@ -54,7 +57,7 @@ class VerificationQueryService(
         val summaries = fetchedSummaries.take(command.size)
         val fetchedRecords = findLatestRecords(summaries)
         val fetchedRecordsByPromiseId = fetchedRecords.groupBy { it.promiseId }
-        val cheerCounts = countCheersByVerificationId(fetchedRecords)
+        val cheerCounts = countCheersByVerificationId(fetchedRecords.map { it.verificationId })
 
         // 공약마다 보여 줄 건수만 남기고, 한 건 더 읽힌 공약에만 이어 읽을 커서를 붙인다.
         val promiseVerifications = summaries.map { summary ->
@@ -74,6 +77,20 @@ class VerificationQueryService(
         )
     }
 
+    // 인증 한 건을 공약, 모임, 작성자, 받은 응원과 함께 읽는다.
+    @Transactional(readOnly = true)
+    fun getVerificationDetail(
+        viewerId: String,
+        verificationId: String,
+    ): VerificationDetailResponse {
+        // 같은 모임의 현재 참여자가 아니거나 삭제된 인증이면 결과가 없다. 없는 인증과 같은 오류로 응답해 존재를 드러내지 않는다.
+        val detail = verificationRepository.findVisibleDetail(verificationId, viewerId)
+            ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+        val cheerCounts = countCheersByVerificationId(listOf(verificationId))[verificationId].orEmpty()
+
+        return VerificationDetailResponse.from(detail, cheerCounts, viewerId)
+    }
+
     // 한 페이지에 담긴 공약 전체의 최신 인증을 한 번에 읽는다. 보여 줄 건수보다 한 건 더 읽어 이어 읽을 인증이 남았는지 확인한다.
     private fun findLatestRecords(
         summaries: List<PromiseVerificationSummary>,
@@ -91,14 +108,14 @@ class VerificationQueryService(
 
     // 인증마다 따로 조회하지 않고 읽은 인증 전체의 응원을 한 번에 센다. 같은 인증 안에서는 응원 카드 순서로 정렬한다.
     private fun countCheersByVerificationId(
-        records: List<VerificationRecord>,
+        verificationIds: List<String>,
     ): Map<String, List<VerificationCheerCount>> {
         // 인증이 없는 페이지는 응원 조회를 보내지 않는다.
-        if (records.isEmpty()) {
+        if (verificationIds.isEmpty()) {
             return emptyMap()
         }
 
-        return verificationRepository.countCheersByVerificationIds(records.map { it.verificationId })
+        return verificationRepository.countCheersByVerificationIds(verificationIds)
             .sortedBy { it.cheerType }
             .groupBy { it.verificationId }
     }

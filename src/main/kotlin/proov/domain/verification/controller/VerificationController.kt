@@ -25,7 +25,7 @@ class VerificationController(
 ) {
     @Operation(
         summary = "공약 인증 등록 API",
-        description = "내 공약에 글 인증을 남깁니다. 공약 기간은 회원 시간대의 오늘 날짜로 확인하고, 기간 밖이면 409 VERIFICATION_OUTSIDE_PROMISE_PERIOD로 응답합니다. 같은 날 여러 번 인증할 수 있으며 첫 인증이면 온보딩을 완료합니다.",
+        description = "내 공약에 글 인증을 남깁니다. 공약 기간은 회원 시간대의 오늘 날짜로 확인하고, 기간 밖이면 409 VERIFICATION_OUTSIDE_PROMISE_PERIOD로 응답합니다. 같은 날 여러 번 인증할 수 있으며 첫 인증이면 온보딩을 완료합니다. 완료 화면에 표시할 오늘 인증 수와 하루 목표, 등록 직전과 직후의 달성률을 함께 반환합니다.",
     )
     @PostMapping
     fun createVerification(

@@ -41,6 +41,9 @@ class VerificationFacade(
 
         // 공약 수정과 삭제, 응원과 같은 모임 다음 공약 순서로 잠근다. 기간과 인증 방식은 잠근 뒤의 값으로 검증한다.
         val promise = promiseService.getPromiseForUpdate(command.promiseId)
+
+        // 공약 잠금을 쥔 채 이번 등록 직전의 누적 인증 수와 오늘 인증 수를 읽는다. 같은 공약의 동시 등록은 이 잠금에서 차례를 기다려 완료 화면의 값이 서로 어긋나지 않는다.
+        val previousCounts = verificationService.getVerificationCounts(promise.id, verifiedOn)
         val verification = verificationService.createVerification(command, promise, verifiedAt, verifiedOn)
 
         // 첫 인증이면 모임, 공약, 인증까지 온보딩을 모두 마친 회원으로 남긴다. 이미 마친 회원은 회원 행을 다시 쓰지 않는다.
@@ -48,7 +51,7 @@ class VerificationFacade(
             userService.completeOnboarding(userId)
         }
 
-        return VerificationCreatedResponse.from(verification, verifiedOn)
+        return VerificationCreatedResponse.from(verification, verifiedOn, group.id, promise, previousCounts)
     }
 
     // 회원과 공약 조회 권한을 확인하고 인증 수만 반환한다. 삭제 화면에 한정된 판단은 하지 않는다.

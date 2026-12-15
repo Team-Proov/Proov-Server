@@ -7,6 +7,7 @@ import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
 import proov.domain.verification.dto.command.GetVerificationsCommand
 import proov.domain.verification.dto.response.MyVerificationPageResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.service.VerificationQueryService
 import proov.global.exception.CustomException
@@ -45,5 +46,16 @@ class VerificationQueryFacade(
         userService.getById(userId)
 
         return verificationQueryService.getMyVerifications(userId, command)
+    }
+
+    @Transactional(readOnly = true)
+    fun getVerificationDetail(
+        userId: String,
+        verificationId: String,
+    ): VerificationDetailResponse {
+        userService.getById(userId)
+
+        // 같은 모임 참여 여부는 인증을 읽는 조회가 함께 확인한다. 종료된 모임의 인증도 현재 참여자는 볼 수 있다.
+        return verificationQueryService.getVerificationDetail(userId, verificationId)
     }
 }
