@@ -10,6 +10,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import org.springframework.boot.health.application.DiskSpaceHealthIndicator
 import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.context.support.WebApplicationContextUtils
@@ -114,6 +115,21 @@ class LambdaHandlerTest : FunSpec() {
 
             health.details["path"] shouldBe "/tmp"
             health.status.code shouldBe "UP"
+        }
+
+        test("Swagger 정적 파일의 UTF-8 문자를 변환하지 않고 원본 바이트 그대로 전달한다") {
+            val resources = PathMatchingResourcePatternResolver(javaClass.classLoader)
+
+            listOf("swagger-ui-bundle.js", "swagger-ui-standalone-preset.js", "swagger-ui.css").forEach { filename ->
+                val resource = resources.getResources("classpath*:META-INF/resources/webjars/swagger-ui/*/$filename").single()
+                val original = resource.inputStream.use { it.readBytes() }
+                val response = invoke("GET", "/swagger-ui/$filename")
+                val responseBody = response.path("body").asString()
+                val bytes = if (response.path("isBase64Encoded").asBoolean()) Base64.getDecoder().decode(responseBody) else responseBody.toByteArray(Charsets.UTF_8)
+
+                response.path("statusCode").asInt() shouldBe 200
+                bytes.contentEquals(original) shouldBe true
+            }
         }
 
         test("인증 없는 회원 조회는 기존 보안 필터에서 거절한다") {

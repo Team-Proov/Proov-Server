@@ -1,5 +1,6 @@
 package proov.lambda
 
+import com.amazonaws.serverless.proxy.internal.LambdaContainerHandler
 import com.amazonaws.serverless.proxy.model.AwsProxyResponse
 import com.amazonaws.serverless.proxy.model.HttpApiV2ProxyRequest
 import com.amazonaws.serverless.proxy.spring.SpringBootLambdaContainerHandler
@@ -26,6 +27,9 @@ class LambdaHandler : RequestStreamHandler {
         fun createContainer(
             application: Class<*>,
         ): SpringBootLambdaContainerHandler<HttpApiV2ProxyRequest, AwsProxyResponse> {
+            // charset이 없는 정적 텍스트도 UTF-8로 읽어 JavaScript와 CSS의 원문을 보존한다.
+            LambdaContainerHandler.getContainerConfig().defaultContentCharset = Charsets.UTF_8.name()
+
             return SpringBootProxyHandlerBuilder<HttpApiV2ProxyRequest>()
                 .defaultHttpApiV2Proxy()
                 .springBootApplication(application)
