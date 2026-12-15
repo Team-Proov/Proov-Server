@@ -12,7 +12,7 @@ data class VerificationDetail(
     val groupName: String,
     val ownerId: String,
     val ownerNickname: String,
-    val content: String,
+    val content: String?,
     val verifiedAt: Instant,
     val verifiedOn: LocalDate,
 )

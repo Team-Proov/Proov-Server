@@ -2,6 +2,9 @@ package proov.domain.verification.service
 
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.service.PhotoAttachmentService
 import proov.domain.verification.dto.PromiseVerificationSummary
 import proov.domain.verification.dto.VerificationCheerCount
 import proov.domain.verification.dto.VerificationCursor
@@ -20,6 +23,7 @@ import proov.global.exception.ErrorCode
 @Service
 class VerificationQueryService(
     private val verificationRepository: VerificationRepository,
+    private val photoAttachmentService: PhotoAttachmentService,
 ) {
     // 공약 하나의 인증 내역을 최근에 남긴 순서로 한 페이지 읽는다.
     @Transactional(readOnly = true)
@@ -34,10 +38,12 @@ class VerificationQueryService(
             command.size + 1,
         )
         val records = fetchedRecords.take(command.size)
-        val cheerCounts = countCheersByVerificationId(records.map { it.verificationId })
+        val verificationIds = records.map { it.verificationId }
+        val cheerCounts = countCheersByVerificationId(verificationIds)
+        val photos = readPhotoByVerificationId(verificationIds)
 
         return VerificationPageResponse.of(
-            toRecordResponses(records, cheerCounts),
+            toRecordResponses(records, cheerCounts, photos),
             nextRecordCursor(fetchedRecords, records),
         )
     }
@@ -57,7 +63,9 @@ class VerificationQueryService(
         val summaries = fetchedSummaries.take(command.size)
         val fetchedRecords = findLatestRecords(summaries)
         val fetchedRecordsByPromiseId = fetchedRecords.groupBy { it.promiseId }
-        val cheerCounts = countCheersByVerificationId(fetchedRecords.map { it.verificationId })
+        val verificationIds = fetchedRecords.map { it.verificationId }
+        val cheerCounts = countCheersByVerificationId(verificationIds)
+        val photos = readPhotoByVerificationId(verificationIds)
 
         // 공약마다 보여 줄 건수만 남기고, 한 건 더 읽힌 공약에만 이어 읽을 커서를 붙인다.
         val promiseVerifications = summaries.map { summary ->
@@ -66,7 +74,7 @@ class VerificationQueryService(
 
             PromiseVerificationsResponse.of(
                 summary,
-                toRecordResponses(records, cheerCounts),
+                toRecordResponses(records, cheerCounts, photos),
                 nextRecordCursor(fetchedPromiseRecords, records),
             )
         }
@@ -86,9 +94,11 @@ class VerificationQueryService(
         // 같은 모임의 현재 참여자가 아니거나 삭제된 인증이면 결과가 없다. 없는 인증과 같은 오류로 응답해 존재를 드러내지 않는다.
         val detail = verificationRepository.findVisibleDetail(verificationId, viewerId)
             ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
-        val cheerCounts = countCheersByVerificationId(listOf(verificationId))[verificationId].orEmpty()
+        val verificationIds = listOf(verificationId)
+        val cheerCounts = countCheersByVerificationId(verificationIds)[verificationId].orEmpty()
+        val photo = readPhotoByVerificationId(verificationIds)[verificationId]
 
-        return VerificationDetailResponse.from(detail, cheerCounts, viewerId)
+        return VerificationDetailResponse.from(detail, cheerCounts, photo, viewerId)
     }
 
     // 한 페이지에 담긴 공약 전체의 최신 인증을 한 번에 읽는다. 보여 줄 건수보다 한 건 더 읽어 이어 읽을 인증이 남았는지 확인한다.
@@ -120,14 +130,24 @@ class VerificationQueryService(
             .groupBy { it.verificationId }
     }
 
+    // 인증 한 건에 연결한 사진은 한 장이다. 인증마다 따로 조회하지 않고 읽은 인증 전체의 사진을 한 번에 읽는다.
+    private fun readPhotoByVerificationId(
+        verificationIds: List<String>,
+    ): Map<String, PhotoResponse> {
+        return photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, verificationIds)
+            .mapValues { it.value.first() }
+    }
+
     private fun toRecordResponses(
         records: List<VerificationRecord>,
         cheerCounts: Map<String, List<VerificationCheerCount>>,
+        photos: Map<String, PhotoResponse>,
     ): List<VerificationRecordResponse> {
         return records.map { record ->
             VerificationRecordResponse.from(
                 record,
                 cheerCounts[record.verificationId].orEmpty(),
+                photos[record.verificationId],
             )
         }
     }

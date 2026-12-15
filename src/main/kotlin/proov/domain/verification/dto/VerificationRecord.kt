@@ -7,7 +7,7 @@ import java.time.LocalDate
 data class VerificationRecord(
     val verificationId: String,
     val promiseId: String,
-    val content: String,
+    val content: String?,
     val verifiedAt: Instant,
     val verifiedOn: LocalDate,
 )

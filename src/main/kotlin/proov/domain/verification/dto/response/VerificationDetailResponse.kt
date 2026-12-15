@@ -1,6 +1,7 @@
 package proov.domain.verification.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
+import proov.domain.s3.dto.response.PhotoResponse
 import proov.domain.verification.dto.VerificationCheerCount
 import proov.domain.verification.dto.VerificationDetail
 import java.time.Instant
@@ -18,7 +19,12 @@ class VerificationDetailResponse private constructor(
     @field:Schema(description = "요청한 회원이 이 인증의 작성자인지 여부. 친구의 인증이면 응원 보내기 버튼을 표시")
     val isMine: Boolean,
 
-    val content: String,
+    @field:Schema(description = "글 인증 내용. 사진만 선택한 공약의 인증이면 null")
+    val content: String?,
+
+    @field:Schema(description = "인증 사진. 글만 선택한 공약의 인증이면 null")
+    val photo: PhotoResponse?,
+
     val verifiedAt: Instant,
 
     @field:Schema(description = "인증한 순간 작성자의 시간대로 정해 저장한 날짜")
@@ -31,6 +37,7 @@ class VerificationDetailResponse private constructor(
         fun from(
             detail: VerificationDetail,
             cheerCounts: List<VerificationCheerCount>,
+            photo: PhotoResponse?,
             viewerId: String,
         ): VerificationDetailResponse {
             return VerificationDetailResponse(
@@ -42,6 +49,7 @@ class VerificationDetailResponse private constructor(
                 ownerNickname = detail.ownerNickname,
                 isMine = detail.ownerId == viewerId,
                 content = detail.content,
+                photo = photo,
                 verifiedAt = detail.verifiedAt,
                 verifiedOn = detail.verifiedOn,
                 cheers = cheerCounts.map { VerificationCheerResponse.from(it) },
