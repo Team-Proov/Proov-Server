@@ -1,0 +1,51 @@
+name: Server CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: server-check-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Run checks and PostgreSQL integration tests
+        run: ./gradlew check prepareLambda
+      - name: Check secret-free Lambda packaging and deployment safeguards
+        run: |
+          python -m pip install --disable-pip-version-check -r lambda/requirements.txt
+          python -m unittest discover -s lambda -p 'test_*.py'
+          python lambda/package.py --output "$RUNNER_TEMP/lambda-check"
+      - name: Verify the application image
+        if: github.event_name == 'pull_request'
+        run: docker build --tag proov-server:check .
+
+  deploy-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: check
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-dev.yml
+    with:
+      mode: deploy
+    secrets:
+      APPLICATION_LAMBDA_YML: ${{ secrets.APPLICATION_LAMBDA_YML }}

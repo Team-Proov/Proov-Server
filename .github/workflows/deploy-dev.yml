@@ -1,0 +1,153 @@
+name: Deploy dev Lambda
+
+on:
+  workflow_call:
+    secrets:
+      APPLICATION_LAMBDA_YML:
+        required: true
+    inputs:
+      mode:
+        type: string
+        default: validate
+      rollback_version:
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Validate only by default; deploy and rollback explicitly modify dev AWS resources
+        type: choice
+        options: [validate, deploy, rollback]
+        default: validate
+        required: true
+      rollback_version:
+        description: Published Lambda version (required only for rollback)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  dev:
+    if: github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-server-dev
+      cancel-in-progress: false
+    env:
+      MODE: ${{ inputs.mode }}
+      ROLLBACK_VERSION: ${{ inputs.mode == 'rollback' && inputs.rollback_version || '' }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      LAMBDA_FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME }}
+      DEV_API_BASE_URL: ${{ vars.DEV_API_BASE_URL }}
+      LAMBDA_MEMORY_MB: ${{ vars.LAMBDA_MEMORY_MB || '3008' }}
+      LAMBDA_TIMEOUT_SECONDS: ${{ vars.LAMBDA_TIMEOUT_SECONDS || '28' }}
+      AWS_RETRY_MODE: standard
+      AWS_MAX_ATTEMPTS: '5'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate deployment inputs
+        run: |
+          set -euo pipefail
+          # 검증만 실행하는 경우에는 AWS 연결 정보를 요구하지 않는다.
+          [[ "$MODE" == validate || "$MODE" == deploy || "$MODE" == rollback ]]
+          if [[ "$MODE" != validate ]]; then
+            for variable in AWS_REGION AWS_ROLE_ARN LAMBDA_FUNCTION_NAME DEV_API_BASE_URL; do
+              if [[ -z "${!variable}" ]]; then
+                printf 'Missing dev environment variable: %s\n' "$variable" >&2
+                exit 1
+              fi
+            done
+            [[ "$AWS_REGION" =~ ^[a-z]{2}-[a-z]+-[0-9]+$ ]]
+            [[ "$AWS_ROLE_ARN" =~ ^arn:aws:iam::[0-9]{12}:role/[a-zA-Z0-9/+=,.@_-]+$ ]]
+            [[ "$LAMBDA_FUNCTION_NAME" =~ ^proov-dev-[a-z0-9-]+$ && -n "$DEV_API_BASE_URL" ]]
+          fi
+          if [[ "$MODE" == rollback ]]; then
+            [[ "$ROLLBACK_VERSION" =~ ^[1-9][0-9]*$ ]]
+          fi
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: inputs.mode != 'rollback'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install deployment dependencies
+        run: python -m pip install --disable-pip-version-check -r lambda/requirements.txt
+      - name: Check manually selected commits
+        if: inputs.mode != 'rollback' && github.event_name == 'workflow_dispatch'
+        run: |
+          ./gradlew check
+          python -m unittest discover -s lambda -p 'test_*.py'
+      - name: Build the checked Lambda revision
+        if: inputs.mode != 'rollback'
+        run: ./gradlew prepareLambda
+      - name: Package private dev configuration
+        if: inputs.mode != 'rollback'
+        env:
+          APPLICATION_LAMBDA_YML: ${{ secrets.APPLICATION_LAMBDA_YML }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # dev Environment의 전체 YML을 사용한다. 내용은 출력하거나 Artifact로 보관하지 않는다.
+          if [[ -z "$APPLICATION_LAMBDA_YML" ]]; then
+            printf 'Missing APPLICATION_LAMBDA_YML in GitHub Environment dev.\n' >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --tlsv1.2 --max-time 30 --retry 3 \
+            https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
+            --output "$RUNNER_TEMP/rds-ca.pem"
+          python lambda/package.py --with-config --certificate "$RUNNER_TEMP/rds-ca.pem" \
+            --output "$RUNNER_TEMP/lambda-deployment"
+      - name: Skip superseded develop commits
+        if: inputs.mode == 'deploy'
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # 대기하는 동안 develop이 바뀌었다면 오래된 커밋으로 다시 배포하지 않는다.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq '.object.sha')
+          if [[ "$current" == "$EXPECTED_REVISION" ]]; then
+            printf 'current=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'current=false\n' >> "$GITHUB_OUTPUT"
+            printf 'Skipped dev deployment: a newer develop revision exists.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        if: inputs.mode == 'rollback' || (inputs.mode == 'deploy' && steps.revision.outputs.current == 'true')
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: proov-dev-${{ github.run_id }}
+          role-duration-seconds: 1800
+          mask-aws-account-id: true
+          unset-current-credentials: true
+      - name: Deploy the checked dev revision or restore a selected version
+        if: inputs.mode == 'rollback' || (inputs.mode == 'deploy' && steps.revision.outputs.current == 'true')
+        env:
+          APPLICATION_LAMBDA_YML: ${{ secrets.APPLICATION_LAMBDA_YML }}
+        run: |
+          python lambda/deploy.py --function-name "$LAMBDA_FUNCTION_NAME" --api-url "$DEV_API_BASE_URL" --revision "$GITHUB_SHA" \
+            --directory "$RUNNER_TEMP/lambda-deployment" --rollback-version "$ROLLBACK_VERSION" \
+            --memory-mb "$LAMBDA_MEMORY_MB" --timeout-seconds "$LAMBDA_TIMEOUT_SECONDS"
+      - name: Remove private deployment files
+        if: always()
+        run: |
+          # 성공과 실패에 관계없이 비밀 설정이 든 임시 배포 파일을 삭제한다.
+          rm -rf -- "$RUNNER_TEMP/lambda-deployment"
+          rm -f -- "$RUNNER_TEMP/rds-ca.pem"
