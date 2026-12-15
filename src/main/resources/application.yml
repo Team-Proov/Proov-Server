@@ -51,6 +51,9 @@ proov:
     bucket: ${S3_BUCKET:}
     region: ${S3_REGION:ap-northeast-2}
     upload-url-ttl: ${S3_UPLOAD_URL_TTL:10m}
+    view-url-ttl: ${S3_VIEW_URL_TTL:5m}
+    cleanup-delay: ${S3_CLEANUP_DELAY:10m}
+    cleanup-batch-size: ${S3_CLEANUP_BATCH_SIZE:100}
 
 springdoc:
   paths-to-exclude: /api/v1/auth/signup

@@ -18,6 +18,7 @@ enum class ErrorCode(
     NICKNAME_INVALID_CHAR(HttpStatus.BAD_REQUEST, "닉네임에 사용할 수 없는 문자가 있습니다."),
     NICKNAME_EMOJI_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "닉네임에는 이모지를 사용할 수 없습니다."),
     PHOTO_FILE_DAMAGED(HttpStatus.BAD_REQUEST, "사진 파일이 손상되어 올릴 수 없어요. 다른 사진을 골라 주세요."),
+    PHOTO_UPLOAD_INVALID(HttpStatus.BAD_REQUEST, "올린 파일이 요청한 사진 정보와 달라요. 사진을 다시 올려 주세요."),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
@@ -35,6 +36,7 @@ enum class ErrorCode(
     PROMISE_NOT_FOUND(HttpStatus.NOT_FOUND, "공약을 찾을 수 없거나 참여 중인 모임의 공약이 아니에요."),
     GROUP_NOT_FOUND(HttpStatus.NOT_FOUND, "모임을 찾을 수 없어요. 초대 코드를 다시 확인해 주세요."),
     INVITE_CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "사용할 수 있는 초대 코드를 찾지 못했어요. 코드를 다시 확인하거나 모임장에게 새 코드를 받아 주세요."),
+    PHOTO_NOT_FOUND(HttpStatus.NOT_FOUND, "사진을 찾을 수 없어요. 사진을 다시 올려 주세요."),
 
     // 405 Method Not Allowed
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
@@ -51,6 +53,8 @@ enum class ErrorCode(
     GROUP_ENDED(HttpStatus.CONFLICT, "종료된 모임에서는 요청을 처리할 수 없어요."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
+    PHOTO_NOT_UPLOADED(HttpStatus.CONFLICT, "사진 업로드가 아직 끝나지 않았어요. 업로드를 마친 뒤 다시 시도해 주세요."),
+    PHOTO_ALREADY_ATTACHED(HttpStatus.CONFLICT, "이미 다른 곳에 사용한 사진이에요. 사진을 새로 올려 주세요."),
 
     // 413 Payload Too Large
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "요청 크기가 너무 큽니다."),
