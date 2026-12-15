@@ -6,6 +6,7 @@ import jakarta.validation.Valid
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.multipart.MultipartHttpServletRequest
 import proov.domain.s3.dto.request.IssuePhotoUploadUrlRequest
+import proov.domain.s3.dto.response.PhotoUploadCompletedResponse
 import proov.domain.s3.dto.response.PhotoUploadResponse
 import proov.domain.s3.dto.response.PhotoUploadUrlResponse
 import proov.domain.s3.facade.PhotoFacade
@@ -60,5 +62,17 @@ class PhotoController(
         val issuePhotoUploadUrlCommand = request.toCommand()
 
         return ApiResponse.created(photoFacade.issueUploadUrl(userId, issuePhotoUploadUrlCommand))
+    }
+
+    @Operation(
+        summary = "사진 업로드 완료 확인 API",
+        description = "업로드 주소로 PUT을 마친 뒤 호출합니다. 서버가 S3에서 객체를 확인하면 그 사진 ID를 프로필, 모임, 인증 API에 전달할 수 있습니다. 같은 요청을 다시 보내도 200으로 응답합니다. 서버로 직접 올린 사진은 이미 완료 상태이므로 호출하지 않아도 됩니다.",
+    )
+    @PostMapping("/{photoId}/complete")
+    fun completePhotoUpload(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable photoId: String,
+    ): ResponseEntity<ApiResponse<PhotoUploadCompletedResponse>> {
+        return ApiResponse.ok(photoFacade.completeUpload(userId, photoId))
     }
 }

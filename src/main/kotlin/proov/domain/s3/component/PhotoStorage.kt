@@ -11,8 +11,15 @@ import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.http.ContentStreamProvider
 import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.Delete
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -90,6 +97,64 @@ class PhotoStorage(
         val expiresAt = requestedAt.truncatedTo(ChronoUnit.SECONDS).plus(properties.uploadUrlTtl)
 
         return PresignedPhotoUpload.of(uploadUrl, uploadHeaders, expiresAt)
+    }
+
+    // 앱이 올렸다고 알린 객체가 실제로 있는지 S3에 확인하고 저장된 크기를 반환한다. 객체가 없으면 null이다.
+    fun findObjectSize(
+        objectKey: String,
+    ): Long? {
+        val headObjectRequest = HeadObjectRequest.builder().bucket(requireBucket()).key(objectKey).build()
+
+        return try {
+            s3Client.headObject(headObjectRequest).contentLength()
+        } catch (exception: NoSuchKeyException) {
+            null
+        } catch (exception: SdkException) {
+            throw CustomException(
+                ErrorCode.PHOTO_STORAGE_UNAVAILABLE,
+                cause = exception,
+            )
+        }
+    }
+
+    // 비공개 버킷의 사진을 앱이 잠시 내려받을 수 있는 GET 주소에 서명한다. S3로 요청을 보내지 않는다.
+    fun presignView(
+        objectKey: String,
+    ): String {
+        val getObjectRequest = GetObjectRequest.builder().bucket(requireBucket()).key(objectKey).build()
+        val presignRequest = GetObjectPresignRequest.builder()
+            .signatureDuration(properties.viewUrlTtl)
+            .getObjectRequest(getObjectRequest)
+            .build()
+
+        return try {
+            s3Presigner.presignGetObject(presignRequest).url().toString()
+        } catch (exception: SdkException) {
+            throw CustomException(
+                ErrorCode.PHOTO_STORAGE_UNAVAILABLE,
+                cause = exception,
+            )
+        }
+    }
+
+    // 여러 객체를 요청 한 번으로 지우고 실제로 지워진 키만 반환한다. 이미 없는 객체도 S3는 지워진 것으로 응답한다.
+    fun deleteObjects(
+        objectKeys: List<String>,
+    ): Set<String> {
+        val objectIdentifiers = objectKeys.map { ObjectIdentifier.builder().key(it).build() }
+        val deleteObjectsRequest = DeleteObjectsRequest.builder()
+            .bucket(requireBucket())
+            .delete(Delete.builder().objects(objectIdentifiers).build())
+            .build()
+
+        return try {
+            s3Client.deleteObjects(deleteObjectsRequest).deleted().map { it.key() }.toSet()
+        } catch (exception: SdkException) {
+            throw CustomException(
+                ErrorCode.PHOTO_STORAGE_UNAVAILABLE,
+                cause = exception,
+            )
+        }
     }
 
     // 버킷을 설정하지 않은 환경에서는 S3를 호출하거나 쓸 수 없는 주소를 만들지 않는다.
