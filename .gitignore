@@ -44,3 +44,8 @@ bin/
 ### Logs · Dumps ###
 *.log
 *.hprof
+
+### Lambda deployment ###
+__pycache__/
+.venv/
+application-lambda.yml

@@ -23,6 +23,26 @@ repositories {
 	mavenCentral()
 }
 
+val lambda = sourceSets.create("lambda") {
+	compileClasspath += sourceSets.main.get().output
+	runtimeClasspath += sourceSets.main.get().output
+}
+
+val lambdaTest = sourceSets.create("lambdaTest") {
+	compileClasspath += lambda.output + sourceSets.main.get().output
+	runtimeClasspath += lambda.output + sourceSets.main.get().output
+	resources.srcDir("src/test/resources")
+}
+
+configurations[lambda.implementationConfigurationName].extendsFrom(configurations.implementation.get())
+configurations[lambda.runtimeOnlyConfigurationName].extendsFrom(configurations.runtimeOnly.get())
+configurations[lambdaTest.implementationConfigurationName].extendsFrom(
+	configurations.testImplementation.get(), configurations[lambda.implementationConfigurationName],
+)
+configurations[lambdaTest.runtimeOnlyConfigurationName].extendsFrom(
+	configurations.testRuntimeOnly.get(), configurations[lambda.runtimeOnlyConfigurationName],
+)
+
 dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
@@ -51,6 +71,8 @@ dependencies {
 	testImplementation("com.ninja-squad:springmockk:5.0.1")
 	testImplementation("com.navercorp.fixturemonkey:fixture-monkey-starter-kotlin:1.2.3")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+	// Lambda 어댑터는 별도 배포물에만 넣어 기존 서버 이미지의 의존성을 바꾸지 않는다.
+	add(lambda.implementationConfigurationName, "com.amazonaws.serverless:aws-serverless-java-container-springboot4:3.0.4")
 }
 
 kotlin {
@@ -73,13 +95,40 @@ tasks.bootJar {
 	archiveFileName = "app.jar"
 }
 
+tasks.processResources {
+	// 실제 Lambda 설정은 GitHub Secret에서 배포 직전에 넣는다. 로컬 파일이 JAR에 섞이지 않게 한다.
+	// application-prod.yml은 비밀값 없이 문서 비활성화와 로그 형식만 담으므로 서버 이미지에 그대로 포함한다.
+	exclude("**/application-lambda.yml")
+}
+
 tasks.withType<Test> {
 	useJUnitPlatform()
 	doFirst {
-		environment("SPRING_PROFILES_ACTIVE", "test")
+		environment("SPRING_PROFILES_ACTIVE", if (name == "lambdaTest") "test,lambda" else "test")
 		environment("PROOV_CONFIG_IMPORT", "optional:file:.env.test[.properties]")
 		val randomBytes = ByteArray(48)
 		SecureRandom().nextBytes(randomBytes)
 		environment("TEST_JWT_SECRET_FALLBACK", Base64.getEncoder().encodeToString(randomBytes))
+	}
+}
+
+val lambdaTestTask = tasks.register<Test>("lambdaTest") {
+	testClassesDirs = lambdaTest.output.classesDirs
+	classpath = lambdaTest.runtimeClasspath
+	shouldRunAfter(tasks.test)
+}
+
+tasks.check {
+	dependsOn(lambdaTestTask)
+}
+
+tasks.register<Sync>("prepareLambda") {
+	dependsOn(tasks.named(lambda.classesTaskName))
+	into(layout.buildDirectory.dir("lambda/staging"))
+	from(files(sourceSets.main.get().output, lambda.output)) {
+		into("application")
+	}
+	from(configurations[lambda.runtimeClasspathConfigurationName]) {
+		into("lib")
 	}
 }
