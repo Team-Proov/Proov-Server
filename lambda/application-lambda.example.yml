@@ -1,0 +1,36 @@
+# 실제 application-lambda.yml 전체를 GitHub Environment dev의 APPLICATION_LAMBDA_YML Secret에 저장한다.
+# 이 파일은 작성 예시다. 실제 접속 정보와 비밀값을 넣은 파일은 Git에 추가하지 않는다.
+spring:
+  datasource:
+    url: jdbc:postgresql://YOUR_DEV_RDS_ENDPOINT:5432/proov?sslmode=verify-full&sslrootcert=/var/task/config/rds-ca.pem&connectTimeout=3&socketTimeout=10&tcpKeepAlive=true
+    username: YOUR_DEV_DB_USERNAME
+    password: 'YOUR_DEV_DB_PASSWORD'
+    hikari:
+      # Lambda 실행 환경 하나가 사용하는 연결 수다. 동시 실행 수를 고려해 RDS 한도 안에서 조절한다.
+      maximum-pool-size: 2
+      minimum-idle: 0
+      idle-timeout: 30000
+      max-lifetime: 600000
+  jpa:
+    hibernate:
+      # 빈 RDS의 초기 스키마는 별도로 준비한다. 배포 중 스키마를 자동 변경하거나 삭제하지 않는다.
+      ddl-auto: validate
+  main:
+    banner-mode: "off"
+
+management:
+  endpoint:
+    health:
+      # 공개 상태 확인 API에는 DB 주소나 오류 상세를 노출하지 않는다.
+      show-details: never
+
+proov:
+  jwt:
+    secret: 'REPLACE_WITH_A_RANDOM_SECRET_AT_LEAST_32_BYTES'
+  oauth:
+    apple:
+      client-ids: [YOUR_APPLE_CLIENT_ID]
+    kakao:
+      client-ids: [YOUR_KAKAO_CLIENT_ID]
+    google:
+      client-ids: [YOUR_GOOGLE_CLIENT_ID]
