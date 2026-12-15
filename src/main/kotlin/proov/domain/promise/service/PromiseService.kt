@@ -61,6 +61,14 @@ class PromiseService(
     }
 
     @Transactional
+    fun getPromiseForUpdate(
+        promiseId: String,
+    ): Promise {
+        // 파사드가 먼저 모임 행을 잠근 뒤 호출한다. 수정과 삭제, 응원 저장에서 같은 공약 행을 보호한다.
+        return promiseRepository.findByIdForUpdate(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
+    @Transactional
     fun deletePromise(
         promiseId: String,
     ) {

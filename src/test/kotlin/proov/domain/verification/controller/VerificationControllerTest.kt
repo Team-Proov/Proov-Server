@@ -20,6 +20,7 @@ import proov.domain.verification.entity.Verification
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 @ApplyExtension(SpringExtension::class)
@@ -193,7 +194,9 @@ class VerificationControllerTest(
         promiseId: String,
     ): String {
         return transaction.execute {
-            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 내용입니다.", Instant.now())
+            val verifiedAt = Instant.now()
+            val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 내용입니다.", verifiedAt, verifiedOn)
             entityManager.persist(verification)
             verification.id
         }
