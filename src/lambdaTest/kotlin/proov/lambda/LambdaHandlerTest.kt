@@ -8,6 +8,7 @@ import com.zaxxer.hikari.HikariDataSource
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
+import org.springframework.boot.health.application.DiskSpaceHealthIndicator
 import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor
 import org.springframework.transaction.support.TransactionTemplate
@@ -49,6 +50,9 @@ class LambdaHandlerTest : FunSpec() {
                   main:
                     banner-mode: "off"
                 management:
+                  health:
+                    diskspace:
+                      path: /tmp
                   endpoint:
                     health:
                       show-details: never
@@ -102,6 +106,14 @@ class LambdaHandlerTest : FunSpec() {
                 body(response).path("status").asString() shouldBe "UP"
                 body(response).has("components") shouldBe false
             }
+        }
+
+        test("디스크 상태는 읽기 전용 코드 폴더 대신 외부 YML의 임시 저장 공간을 점검한다") {
+            val context = WebApplicationContextUtils.getRequiredWebApplicationContext(container.servletContext)
+            val health = context.getBean(DiskSpaceHealthIndicator::class.java).health()
+
+            health.details["path"] shouldBe "/tmp"
+            health.status.code shouldBe "UP"
         }
 
         test("인증 없는 회원 조회는 기존 보안 필터에서 거절한다") {

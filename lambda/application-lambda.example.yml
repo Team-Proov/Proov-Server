@@ -19,6 +19,10 @@ spring:
     banner-mode: "off"
 
 management:
+  health:
+    diskspace:
+      # Lambda의 코드 폴더는 읽기 전용이므로 실제 임시 저장 공간을 점검한다.
+      path: /tmp
   endpoint:
     health:
       # 공개 상태 확인 API에는 DB 주소나 오류 상세를 노출하지 않는다.

@@ -38,6 +38,16 @@ PREVIOUS = {**ALIAS, "RevisionId": "old-alias", "FunctionVersion": "6"}
 
 
 class ConfigTest(unittest.TestCase):
+    def test_lambda_example_checks_writable_temporary_storage(self):
+        example = yaml.safe_load(
+            (Path(__file__).parent / "application-lambda.example.yml").read_text()
+        )
+
+        self.assertEqual("/tmp", example["management"]["health"]["diskspace"]["path"])
+        self.assertEqual(
+            "never", example["management"]["endpoint"]["health"]["show-details"]
+        )
+
     def test_whole_yaml_requires_tls_credentials_and_validate_schema(self):
         self.assertEqual(
             "dev_user",
