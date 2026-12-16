@@ -7,13 +7,17 @@ import java.time.ZoneId
 class UpdateProfileCommand private constructor(
     val nickname: String?,
     val timeZone: ZoneId?,
+    val photoId: String?,
+    val resetPhoto: Boolean,
 ) {
     companion object {
         fun of(
             nickname: String?,
             timeZone: ZoneId?,
+            photoId: String?,
+            resetPhoto: Boolean,
         ): UpdateProfileCommand {
-            return UpdateProfileCommand(nickname, timeZone)
+            return UpdateProfileCommand(nickname, timeZone, photoId, resetPhoto)
         }
     }
 }
