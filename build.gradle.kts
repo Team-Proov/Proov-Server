@@ -110,6 +110,9 @@ tasks.processResources {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	testLogging {
+		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+	}
 	doFirst {
 		environment("SPRING_PROFILES_ACTIVE", if (name == "lambdaTest") "test,lambda" else "test")
 		environment("PROOV_CONFIG_IMPORT", "optional:file:.env.test[.properties]")

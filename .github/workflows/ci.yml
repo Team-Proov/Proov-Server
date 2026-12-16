@@ -27,6 +27,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Configure public container image cache
+        run: |
+          config=/etc/docker/daemon.json
+          if [ ! -f "$config" ]; then
+            printf '{}\n' | sudo tee "$config" > /dev/null
+          fi
+          sudo jq '.["registry-mirrors"] = ((.["registry-mirrors"] // []) + ["https://mirror.gcr.io"] | unique)' "$config" > "$RUNNER_TEMP/docker-daemon.json"
+          sudo install -m 0644 "$RUNNER_TEMP/docker-daemon.json" "$config"
+          sudo systemctl restart docker
       - name: Run checks and PostgreSQL integration tests
         run: ./gradlew check prepareLambda
       - name: Check secret-free Lambda packaging and deployment safeguards
