@@ -46,7 +46,7 @@ class AuthFacade(
         val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken)
 
         return try {
-            authService.signUp(verifiedSocialAccount, command.nickname)
+            authService.signUp(verifiedSocialAccount, command.nickname, command.timeZone)
         } catch (exception: DataIntegrityViolationException) {
             throwRegistrationConflict(exception)
         }

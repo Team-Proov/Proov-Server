@@ -44,7 +44,10 @@ proov:
       client-ids: ${GOOGLE_CLIENT_IDS:}
 
 springdoc:
-  paths-to-exclude: /api/v1/auth/signup
+  # 회원가입은 /api/v1/users만 문서에 노출한다. 아래 두 경로는 이전 앱 버전을 위한 호환 경로다.
+  paths-to-exclude:
+    - /api/v1/auth/sign-up
+    - /api/v1/auth/signup
 
 management:
   endpoints:
