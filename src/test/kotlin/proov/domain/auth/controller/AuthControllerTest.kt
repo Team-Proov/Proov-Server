@@ -35,9 +35,11 @@ import org.springframework.http.ResponseEntity
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.CannotCreateTransactionException
 import org.springframework.transaction.TransactionSystemException
@@ -74,6 +76,7 @@ import java.sql.SQLException
 import java.sql.SQLTransientConnectionException
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.concurrent.Callable
@@ -362,9 +365,9 @@ class AuthControllerTest(
                     response.status shouldBe HttpStatus.OK.value()
                     schema.path("properties").path("provider").path("enum").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("APPLE", "KAKAO", "GOOGLE")
-                    paths.path("/api/v1/auth/sign-up").has("post") shouldBe true
+                    paths.path("/api/v1/users").has("post") shouldBe true
+                    paths.has("/api/v1/auth/sign-up") shouldBe false
                     paths.has("/api/v1/auth/signup") shouldBe false
-                    paths.has("/api/v1/users") shouldBe false
                     schema.path("required").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("provider", "idToken")
                 }
@@ -417,7 +420,7 @@ class AuthControllerTest(
             }
         }
 
-        context("POST /api/v1/auth/sign-up") {
+        context("POST /api/v1/users") {
             test("토큰 발급이 실패하면 회원과 재발급 토큰을 함께 롤백한다") {
                 every {
                     accessTokenGenerator.generate(
@@ -440,21 +443,40 @@ class AuthControllerTest(
                 userRepository.count() shouldBe 1L
             }
 
-            test("기존 회원가입 경로에서도 같은 입력을 검증하고 회원을 생성한다") {
-                val path = "/api/v1/auth/signup"
-                assertError(
-                    signUp(emptyMap<String, String>(), path = path),
-                    ErrorCode.INVALID_INPUT,
-                )
-                val response = signUp(
-                    request("legacy-signup"),
-                    authorization = "Bearer outdated-access-token",
-                    path = path,
-                )
+            listOf("/api/v1/auth/sign-up", "/api/v1/auth/signup").forEach { path ->
+                test("호환 경로 $path 에서도 같은 입력을 검증하고 회원을 생성한다") {
+                    assertError(
+                        signUp(emptyMap<String, String>(), path = path),
+                        ErrorCode.INVALID_INPUT,
+                    )
+                    val response = signUp(
+                        request("legacy-signup"),
+                        authorization = "Bearer outdated-access-token",
+                        path = path,
+                    )
 
-                response.status shouldBe 201
-                data(response).path("accessToken").asString().isNotBlank() shouldBe true
-                userRepository.count() shouldBe 1L
+                    response.status shouldBe 201
+                    data(response).path("accessToken").asString().isNotBlank() shouldBe true
+                    userRepository.count() shouldBe 1L
+                }
+            }
+
+            test("가입할 때 보낸 기기 시간대를 저장하고 생략하면 비워 둔다") {
+                val zonedSignUp = signUp(signUpBody("zoned-account", "시간대 회원", "America/New_York"))
+                val plainAccessToken = signUpAndGetAccessToken("plain-account", "기본 회원")
+
+                zonedSignUp.status shouldBe 201
+                data(me(data(zonedSignUp).path("accessToken").asString())).path("timeZone").asString() shouldBe "America/New_York"
+                val plainProfile = data(me(plainAccessToken))
+                plainProfile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "timeZone")
+                plainProfile.path("timeZone").isNull shouldBe true
+            }
+
+            listOf("Mars/Olympus", "+09:00", "").forEach { timeZone ->
+                test("가입할 때 IANA 지역 이름이 아닌 시간대 '$timeZone' 을 보내면 회원을 만들지 않는다") {
+                    assertError(signUp(signUpBody("invalid-zone-account", "시간대 회원", timeZone)), ErrorCode.INVALID_INPUT)
+                    userRepository.count() shouldBe 0L
+                }
             }
 
             test("오래된 Access Token 헤더가 남아 있어도 본문의 소셜 토큰으로 가입한다") {
@@ -836,7 +858,7 @@ class AuthControllerTest(
                 response.status shouldBe 200
             }
 
-            listOf("/api/v1/auth/login", "/api/v1/auth/sign-up", "/api/v1/auth/signup").forEach { path ->
+            listOf("/api/v1/auth/login", "/api/v1/users", "/api/v1/auth/sign-up", "/api/v1/auth/signup").forEach { path ->
                 test("GET $path 는 POST 공개 설정을 공유하지 않는다") {
                     assertError(
                         mockMvc.get(path).andReturn().response,
@@ -865,6 +887,222 @@ class AuthControllerTest(
                 mockMvc.get("/api/v1/users/me").andReturn().response,
                 ErrorCode.UNAUTHORIZED,
             )
+        }
+
+        context("PATCH /api/v1/users/me") {
+            test("공백을 정리한 닉네임으로 바꿔 ID와 닉네임을 반환하고 이전 닉네임은 바로 사용할 수 있다") {
+                val accessToken = signUpAndGetAccessToken("update-account", "기존 이름")
+                val userId = data(me(accessToken)).path("id").asString()
+
+                val response = updateNickname(accessToken, "  갱신   이름  ")
+
+                response.status shouldBe 200
+                val profile = data(response)
+                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "timeZone")
+                profile.path("id").asString() shouldBe userId
+                profile.path("nickname").asString() shouldBe "갱신 이름"
+                data(me(accessToken)).path("nickname").asString() shouldBe "갱신 이름"
+                data(availability("기존 이름")).path("available").asBoolean() shouldBe true
+                data(availability("갱신 이름")).path("available").asBoolean() shouldBe false
+            }
+
+            test("시간대만 보내면 닉네임은 그대로 두고 기기 시간대를 저장한다") {
+                val accessToken = signUpAndGetAccessToken("zone-account", "기존 이름")
+
+                val response = updateProfile(accessToken, mapOf("timeZone" to "Europe/Rome"))
+
+                response.status shouldBe 200
+                data(response).path("nickname").asString() shouldBe "기존 이름"
+                data(response).path("timeZone").asString() shouldBe "Europe/Rome"
+                data(me(accessToken)).path("timeZone").asString() shouldBe "Europe/Rome"
+                updateNickname(accessToken, "새 이름").status shouldBe 200
+                data(me(accessToken)).path("timeZone").asString() shouldBe "Europe/Rome"
+            }
+
+            test("닉네임과 시간대를 함께 보내면 둘 다 바꾸고 닉네임이 중복이면 시간대도 바꾸지 않는다") {
+                signUpAndGetAccessToken("taken-account", "쓰는 이름")
+                val accessToken = signUpAndGetAccessToken("both-account", "기존 이름")
+
+                val response = updateProfile(accessToken, mapOf("nickname" to "새 이름", "timeZone" to "Asia/Tokyo"))
+
+                response.status shouldBe 200
+                data(response).path("nickname").asString() shouldBe "새 이름"
+                data(response).path("timeZone").asString() shouldBe "Asia/Tokyo"
+                val rejected = updateProfile(accessToken, mapOf("nickname" to "쓰는 이름", "timeZone" to "Europe/Rome"))
+                assertError(rejected, ErrorCode.NICKNAME_TAKEN)
+                data(me(accessToken)).path("timeZone").asString() shouldBe "Asia/Tokyo"
+            }
+
+            test("IANA 지역 이름이 아닌 시간대는 400으로 거절하고 저장된 시간대를 유지한다") {
+                val accessToken = signUpAndGetAccessToken("invalid-zone-account", "내 이름")
+                updateProfile(accessToken, mapOf("timeZone" to "Asia/Seoul")).status shouldBe 200
+
+                for (timeZone in listOf("Mars/Olympus", "+09:00", "")) {
+                    assertError(updateProfile(accessToken, mapOf("timeZone" to timeZone)), ErrorCode.INVALID_INPUT)
+                    assertError(updateProfile(accessToken, mapOf("nickname" to "새 이름", "timeZone" to timeZone)), ErrorCode.INVALID_INPUT)
+                }
+                data(me(accessToken)).path("timeZone").asString() shouldBe "Asia/Seoul"
+                data(me(accessToken)).path("nickname").asString() shouldBe "내 이름"
+            }
+
+            test("시간대를 저장하면 그 회원의 오늘을 새 시간대로 계산해 공약 시작일을 판정한다") {
+                val accessToken = signUpAndGetAccessToken("moving-account", "이동한 회원")
+                // Access Token은 실제 시각으로 만료를 검사하므로 가입한 뒤에 서버 시각만 이틀 뒤 16:00Z로 옮긴다.
+                // 이 시각에 로스앤젤레스는 같은 날 아침이고 한국은 이미 다음 날 새벽이다.
+                val requestedAt = Instant.now().truncatedTo(ChronoUnit.DAYS).plus(Duration.ofHours(64))
+                clock.reset(requestedAt)
+                val losAngelesToday = requestedAt.atZone(ZoneId.of("America/Los_Angeles")).toLocalDate()
+                val groupResponse = postWithToken("/api/v1/groups", accessToken, mapOf("name" to "함께 실천", "capacity" to 2))
+                val promiseBody = mapOf(
+                    "groupId" to data(groupResponse).path("groupId").asString(),
+                    "title" to "책 읽기",
+                    "weeklyTargetDays" to 7,
+                    "dailyTargetCount" to 1,
+                    "startsOn" to losAngelesToday.toString(),
+                    "endsOn" to losAngelesToday.plusDays(6).toString(),
+                    "verificationMethods" to listOf("TEXT"),
+                )
+
+                // 시간대를 저장하기 전에는 한국 날짜가 기준이라 로스앤젤레스의 오늘은 이미 지난 시작일이다.
+                assertError(postWithToken("/api/v1/promises", accessToken, promiseBody), ErrorCode.PROMISE_START_DATE_INVALID)
+                updateProfile(accessToken, mapOf("timeZone" to "America/Los_Angeles")).status shouldBe 200
+
+                postWithToken("/api/v1/promises", accessToken, promiseBody).status shouldBe 201
+            }
+
+            test("현재 닉네임을 다시 보내거나 표기만 바꿔도 성공한다") {
+                val accessToken = signUpAndGetAccessToken("same-account", "Foo")
+                updateNickname(accessToken, "Foo").status shouldBe 200
+
+                val response = updateNickname(accessToken, "ＦＯＯ")
+
+                response.status shouldBe 200
+                data(response).path("nickname").asString() shouldBe "ＦＯＯ"
+                userRepository.findAll().single().nicknameKey shouldBe "foo"
+            }
+
+            test("다른 회원이 사용 중인 닉네임으로는 바꿀 수 없고 기존 닉네임을 유지한다") {
+                signUpAndGetAccessToken("taken-account", "ＦＯＯ")
+                val accessToken = signUpAndGetAccessToken("update-account", "내 이름")
+
+                assertError(updateNickname(accessToken, "foo"), ErrorCode.NICKNAME_TAKEN)
+                data(me(accessToken)).path("nickname").asString() shouldBe "내 이름"
+                updateNickname(accessToken, "다른 이름").status shouldBe 200
+            }
+
+            test("두 회원이 같은 닉네임으로 동시에 바꾸면 한 회원만 저장한다") {
+                val firstAccessToken = signUpAndGetAccessToken("first-account", "첫째")
+                val secondAccessToken = signUpAndGetAccessToken("second-account", "둘째")
+
+                parallelStatuses(
+                    { updateNickname(firstAccessToken, "함께 선택") },
+                    { updateNickname(secondAccessToken, "함께 선택") },
+                ).shouldContainExactlyInAnyOrder(200, 409)
+                val nicknames = userRepository.findAll().map { it.nickname }
+                nicknames.count { it == "함께 선택" } shouldBe 1
+                nicknames.count { it in listOf("첫째", "둘째") } shouldBe 1
+            }
+
+            test("닉네임 수정과 가입이 같은 닉네임으로 동시에 들어와도 한 회원만 그 닉네임을 갖는다") {
+                val accessToken = signUpAndGetAccessToken("update-account", "기존 이름")
+                val signUpRequest = request("signup-account", "같은 이름")
+
+                parallelStatuses(
+                    { updateNickname(accessToken, "같은 이름") },
+                    { signUp(signUpRequest) },
+                ).count { it == 409 } shouldBe 1
+                userRepository.findAll().count { it.nickname == "같은 이름" } shouldBe 1
+            }
+
+            test("가입과 같은 규칙으로 검증하고 실패하면 닉네임을 바꾸지 않는다") {
+                val accessToken = signUpAndGetAccessToken("invalid-account", "내 이름")
+                val invalidNicknames = linkedMapOf(
+                    "   " to ErrorCode.INVALID_INPUT,
+                    " ".repeat(100) + "가" to ErrorCode.INVALID_INPUT,
+                    "가".repeat(16) to ErrorCode.NICKNAME_LENGTH,
+                    "수달😀" to ErrorCode.NICKNAME_EMOJI_NOT_ALLOWED,
+                    "수달​" to ErrorCode.NICKNAME_INVALID_CHAR,
+                )
+
+                invalidNicknames.forEach { (nickname, errorCode) ->
+                    assertError(updateNickname(accessToken, nickname), errorCode)
+                }
+                assertError(
+                    mockMvc.patch("/api/v1/users/me") {
+                        header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                        contentType = MediaType.APPLICATION_JSON
+                        content = "{}"
+                    }.andReturn().response,
+                    ErrorCode.INVALID_INPUT,
+                )
+                data(me(accessToken)).path("nickname").asString() shouldBe "내 이름"
+                updateNickname(accessToken, " ".repeat(99) + "가").status shouldBe 200
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                val body = jsonMapper.writeValueAsString(mapOf("nickname" to "수달"))
+
+                assertError(
+                    mockMvc.patch("/api/v1/users/me") {
+                        contentType = MediaType.APPLICATION_JSON
+                        content = body
+                    }.andReturn().response,
+                    ErrorCode.UNAUTHORIZED,
+                )
+                assertError(
+                    mockMvc.patch("/api/v1/users/me") {
+                        with(jwt().jwt { it.subject("missing-user") })
+                        contentType = MediaType.APPLICATION_JSON
+                        content = body
+                    }.andReturn().response,
+                    ErrorCode.UNAUTHORIZED,
+                )
+            }
+        }
+
+        context("GET /api/v1/users/me/nickname/availability") {
+            test("본인의 현재 닉네임은 표기가 달라도 사용 가능이고 다른 회원의 닉네임은 사용할 수 없다") {
+                signUpAndGetAccessToken("other-account", "다른 회원")
+                val accessToken = signUpAndGetAccessToken("my-account", "Foo 이름")
+
+                listOf("Foo 이름", "  foo   이름 ", "ＦＯＯ 이름", "새 이름").forEach { nickname ->
+                    val response = myNicknameAvailability(accessToken, nickname)
+                    response.status shouldBe 200
+                    data(response).properties().map { it.key }.toSet() shouldBe setOf("available")
+                    data(response).path("available").asBoolean() shouldBe true
+                }
+                data(myNicknameAvailability(accessToken, "다른 회원")).path("available").asBoolean() shouldBe false
+                data(availability("Foo 이름")).path("available").asBoolean() shouldBe false
+            }
+
+            test("가입용 조회와 같은 검증 오류를 반환한다") {
+                val accessToken = signUpAndGetAccessToken("invalid-account", "내 이름")
+                val invalidNicknames = linkedMapOf(
+                    "   " to ErrorCode.INVALID_INPUT,
+                    " ".repeat(100) + "가" to ErrorCode.INVALID_INPUT,
+                    "가".repeat(16) to ErrorCode.NICKNAME_LENGTH,
+                    "수달😀" to ErrorCode.NICKNAME_EMOJI_NOT_ALLOWED,
+                    "수달​" to ErrorCode.NICKNAME_INVALID_CHAR,
+                )
+
+                invalidNicknames.forEach { (nickname, errorCode) ->
+                    assertError(myNicknameAvailability(accessToken, nickname), errorCode)
+                }
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                assertError(
+                    mockMvc.get("/api/v1/users/me/nickname/availability") { param("value", "수달") }.andReturn().response,
+                    ErrorCode.UNAUTHORIZED,
+                )
+                assertError(
+                    mockMvc.get("/api/v1/users/me/nickname/availability") {
+                        with(jwt().jwt { it.subject("missing-user") })
+                        param("value", "수달")
+                    }.andReturn().response,
+                    ErrorCode.UNAUTHORIZED,
+                )
+            }
         }
 
         context("인증 저장소 장애 응답") {
@@ -1288,7 +1526,7 @@ class AuthControllerTest(
     private fun signUp(
         request: Any,
         authorization: String? = null,
-        path: String = "/api/v1/auth/sign-up",
+        path: String = "/api/v1/users",
     ): MockHttpServletResponse {
         return mockMvc.post(path) {
             authorization?.let {
@@ -1319,6 +1557,60 @@ class AuthControllerTest(
                 HttpHeaders.AUTHORIZATION,
                 "Bearer " + accessToken,
             )
+        }.andReturn().response
+    }
+
+    private fun updateNickname(
+        accessToken: String,
+        nickname: String,
+    ): MockHttpServletResponse {
+        return updateProfile(accessToken, mapOf("nickname" to nickname))
+    }
+
+    private fun updateProfile(
+        accessToken: String,
+        body: Any,
+    ): MockHttpServletResponse {
+        return mockMvc.patch("/api/v1/users/me") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(body)
+        }.andReturn().response
+    }
+
+    private fun postWithToken(
+        path: String,
+        accessToken: String,
+        body: Any,
+    ): MockHttpServletResponse {
+        return mockMvc.post(path) {
+            header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(body)
+        }.andReturn().response
+    }
+
+    // 기기 시간대를 함께 보내는 가입 요청 본문이다.
+    private fun signUpBody(
+        socialId: String,
+        nickname: String,
+        timeZone: String,
+    ): Map<String, String> {
+        return mapOf(
+            "provider" to SocialProvider.KAKAO.name,
+            "idToken" to tokens.idToken(socialId = socialId),
+            "nickname" to nickname,
+            "timeZone" to timeZone,
+        )
+    }
+
+    private fun myNicknameAvailability(
+        accessToken: String,
+        nickname: String,
+    ): MockHttpServletResponse {
+        return mockMvc.get("/api/v1/users/me/nickname/availability") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+            param("value", nickname)
         }.andReturn().response
     }
 
@@ -1389,7 +1681,7 @@ class AuthControllerTest(
         }.andReturn().response
         login.status shouldBe 200
 
-        val response = mockMvc.post("/api/v1/auth/sign-up") {
+        val response = mockMvc.post("/api/v1/users") {
             contentType = MediaType.APPLICATION_JSON
             content = jsonMapper.writeValueAsString(
                 signUpRequestFixture(loginRequest, nickname),

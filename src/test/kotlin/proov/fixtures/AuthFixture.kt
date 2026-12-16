@@ -54,6 +54,8 @@ fun signUpRequestFixture(
             SignUpRequest::nickname,
             nickname,
         )
+        // 선택 값인 기기 시간대는 임의 문자열로 채우지 않고 생략한 요청으로 만든다.
+        .setNullExp(SignUpRequest::timeZone)
         .sample()
 }
 
