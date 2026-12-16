@@ -1,10 +1,12 @@
 package proov.domain.auth.controller
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.security.SecurityRequirements
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -13,9 +15,11 @@ import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.dto.request.LoginStartRequest
 import proov.domain.auth.dto.request.RefreshTokenRequest
 import proov.domain.auth.dto.request.SignUpRequest
+import proov.domain.auth.dto.request.WithdrawalRequest
 import proov.domain.auth.dto.response.LoginResponse
 import proov.domain.auth.dto.response.LoginStartResponse
 import proov.domain.auth.dto.response.TokenResponse
+import proov.domain.auth.dto.response.WithdrawalResponse
 import proov.domain.auth.facade.AuthFacade
 import proov.global.common.response.ApiResponse
 
@@ -96,5 +100,23 @@ class AuthController(
         authFacade.logout(request.refreshToken)
 
         return ApiResponse.ok()
+    }
+
+    // 이 컨트롤러의 다른 API와 달리 로그인이 필요하다. Security가 Access Token을 검증한 뒤 JWT의 sub에서 회원 ID만 주입한다.
+    @Operation(
+        summary = "회원탈퇴 API",
+        description = "회원을 삭제하고 모든 기기의 로그인 세션을 폐기합니다. 탈퇴는 이 응답으로 완료되며 되돌릴 수 없습니다. " +
+            "revocationStatus는 소셜 계정 연결 해제의 진행 상태입니다. PENDING이면 서버가 이어서 재시도하고, " +
+            "해제가 끝날 때까지 같은 소셜 계정의 로그인과 재가입은 409로 거절됩니다.",
+    )
+    @SecurityRequirement(name = "bearer")
+    @PostMapping("/withdrawal")
+    fun withdraw(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @Valid @RequestBody request: WithdrawalRequest,
+    ): ResponseEntity<ApiResponse<WithdrawalResponse>> {
+        val withdrawalCommand = request.toCommand()
+
+        return ApiResponse.ok(authFacade.withdraw(userId, withdrawalCommand))
     }
 }

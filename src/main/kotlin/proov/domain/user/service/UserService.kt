@@ -3,16 +3,20 @@ package proov.domain.user.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.user.entity.User
+import proov.domain.user.entity.UserWithdrawal
 import proov.domain.user.enums.SocialProvider
+import proov.domain.user.enums.WithdrawalReason
 import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
 import proov.domain.user.entity.User.Companion.normalizeAndValidateNickname
 import proov.domain.user.repository.UserRepository
+import proov.domain.user.repository.UserWithdrawalRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 
 @Service
 class UserService(
     private val userRepository: UserRepository,
+    private val userWithdrawalRepository: UserWithdrawalRepository,
 ) {
     @Transactional
     fun register(
@@ -62,5 +66,31 @@ class UserService(
         nickname: String,
     ): Boolean {
         return !userRepository.existsByNicknameKey(createNicknameComparisonKey(normalizeAndValidateNickname(nickname)))
+    }
+
+    // 회원 한 행을 잠근다. 기본 REQUIRED 전파로 호출한 서비스의 트랜잭션에 참여하고 그 트랜잭션이 끝날 때 잠금이 풀린다.
+    // 토큰 재발급과 로그아웃도 같은 회원 행을 먼저 잠그므로, 탈퇴가 세션을 폐기하는 동안 새 토큰이 발급되지 않는다.
+    @Transactional
+    fun getByIdForUpdate(
+        userId: String,
+    ): User {
+        return userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
+    }
+
+    // 탈퇴 이유 저장과 회원 삭제를 호출한 서비스의 트랜잭션에서 함께 처리해 한쪽만 반영되지 않게 한다.
+    @Transactional
+    fun withdraw(
+        user: User,
+        reason: WithdrawalReason,
+        detail: String?,
+    ) {
+        userWithdrawalRepository.save(
+            UserWithdrawal.create(user.id, reason, detail),
+        )
+
+        // JPA 삭제를 호출하면 User의 @SQLDelete가 삭제 일시를 남기고 소셜 계정 ID와 닉네임 정보를 지운다.
+        // 뒤이은 로직이 삭제된 회원을 다시 조회하지 않도록 UPDATE를 바로 보낸다.
+        userRepository.delete(user)
+        userRepository.flush()
     }
 }
