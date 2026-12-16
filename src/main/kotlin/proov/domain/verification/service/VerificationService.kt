@@ -5,8 +5,13 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.verification.dto.command.CreateVerificationCommand
+import proov.domain.verification.dto.command.GetMyVerificationsCommand
+import proov.domain.verification.dto.command.GetVerificationsCommand
+import proov.domain.verification.dto.projection.PromiseVerificationsProjection
+import proov.domain.verification.dto.projection.VerificationRecordProjection
 import proov.domain.verification.entity.Verification
 import proov.domain.verification.repository.VerificationRepository
+import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Instant
@@ -20,26 +25,36 @@ class VerificationService(
     fun createVerification(
         command: CreateVerificationCommand,
         promise: Promise,
-        verifiedAt: Instant,
-        verifiedOn: LocalDate,
+        recordedAt: Instant,
+        verificationDate: LocalDate,
     ): Verification {
-        // 파사드가 잠근 공약의 현재 기간으로 판정한다. 시작일과 종료일 당일에도 인증할 수 있다.
-        if (verifiedOn !in promise.startsOn..promise.endsOn) {
+        // 파사드에서 회원 시간대로 계산한 날짜를 잠근 공약의 기간과 비교한다. 양 끝 날짜 모두 포함한다.
+        if (verificationDate !in promise.startsOn..promise.endsOn) {
             throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
         }
 
-        // 이 API는 글 인증만 받는다. 사진을 선택한 공약은 사진을 함께 받는 인증에서 처리한다.
-        if (promise.verificationMethods != setOf(VerificationMethod.TEXT)) {
+        // 글 인증을 선택한 공약에 등록한다. 글과 사진을 함께 허용한 공약도 글을 남길 수 있다.
+        if (VerificationMethod.TEXT !in promise.verificationMethods) {
             throw CustomException(ErrorCode.VERIFICATION_METHOD_MISMATCH)
         }
 
-        // 기간 판정에 쓴 요청 시각과 작성자 시간대의 날짜를 그대로 저장한다. 하루에 남길 수 있는 인증 횟수는 제한하지 않는다.
-        return verificationRepository.save(
-            Verification.create(promise.id, command.content, verifiedAt, verifiedOn),
-        )
+        return verificationRepository.save(Verification.create(promise.id, command.content, recordedAt, verificationDate))
     }
 
-    // 단일 COUNT 조회이므로 서비스 트랜잭션을 별도로 열지 않는다.
+    fun getPromiseVerifications(
+        promiseId: String,
+        command: GetVerificationsCommand,
+    ): CursorPage<VerificationRecordProjection> {
+        return verificationRepository.findPromiseRecords(promiseId, command.cursor, command.size)
+    }
+
+    fun getMyVerifications(
+        userId: String,
+        command: GetMyVerificationsCommand,
+    ): CursorPage<PromiseVerificationsProjection> {
+        return verificationRepository.findMyPromiseRecords(userId, command.cursor, command.size, command.recordSize)
+    }
+
     fun countByPromiseId(
         promiseId: String,
     ): Long {

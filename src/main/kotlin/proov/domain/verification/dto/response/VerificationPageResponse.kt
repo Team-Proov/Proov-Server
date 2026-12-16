@@ -1,23 +1,19 @@
 package proov.domain.verification.dto.response
 
-import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.verification.dto.VerificationCursor
+import proov.domain.verification.dto.projection.VerificationRecordProjection
+import proov.global.common.pagination.CursorPage
 
 class VerificationPageResponse private constructor(
-    @field:Schema(description = "최근에 남긴 인증부터 정렬한 한 페이지")
     val records: List<VerificationRecordResponse>,
-
-    @field:Schema(description = "다음 페이지를 요청할 때 cursor로 그대로 보내는 값. 더 읽을 인증이 없으면 null")
     val nextCursor: String?,
 ) {
     companion object {
-        fun of(
-            records: List<VerificationRecordResponse>,
-            nextCursor: VerificationCursor?,
+        fun from(
+            page: CursorPage<VerificationRecordProjection>,
         ): VerificationPageResponse {
             return VerificationPageResponse(
-                records = records,
-                nextCursor = nextCursor?.encode(),
+                records = page.items.map(VerificationRecordResponse::from),
+                nextCursor = page.nextCursor?.encode(),
             )
         }
     }

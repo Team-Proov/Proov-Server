@@ -8,10 +8,11 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
+import proov.domain.verification.dto.request.GetMyVerificationsRequest
 import proov.domain.verification.dto.request.GetVerificationsRequest
 import proov.domain.verification.dto.response.MyVerificationPageResponse
 import proov.domain.verification.dto.response.VerificationPageResponse
-import proov.domain.verification.facade.VerificationQueryFacade
+import proov.domain.verification.facade.VerificationFacade
 import proov.global.common.response.ApiResponse
 
 @Tag(
@@ -20,7 +21,7 @@ import proov.global.common.response.ApiResponse
 )
 @RestController
 class VerificationQueryController(
-    private val verificationQueryFacade: VerificationQueryFacade,
+    private val verificationFacade: VerificationFacade,
 ) {
     @Operation(
         summary = "공약 인증 내역 조회 API",
@@ -34,22 +35,20 @@ class VerificationQueryController(
     ): ResponseEntity<ApiResponse<VerificationPageResponse>> {
         val getVerificationsCommand = request.toCommand()
 
-        return ApiResponse.ok(
-            verificationQueryFacade.getPromiseVerifications(userId, promiseId, getVerificationsCommand),
-        )
+        return ApiResponse.ok(verificationFacade.getPromiseVerifications(userId, promiseId, getVerificationsCommand))
     }
 
     @Operation(
         summary = "나의 인증 기록 조회 API",
-        description = "내가 인증을 남긴 공약을 최근에 인증한 순서로 묶어 조회합니다. 공약마다 전체 인증 수와 최신 인증 3건을 반환합니다. 다음 공약 묶음은 nextCursor로, 한 공약의 네 번째 인증부터는 nextRecordsCursor를 공약 인증 내역 조회 API의 cursor로 보내 이어 읽습니다.",
+        description = "내가 인증을 남긴 공약을 최근에 인증한 순서로 묶어 조회합니다. 공약마다 전체 인증 수와 recordSize만큼의 최신 인증을 반환합니다. 다음 공약 묶음은 nextCursor로, 공약별 다음 인증은 nextRecordsCursor를 공약 인증 내역 조회 API의 cursor로 보내 이어 읽습니다.",
     )
     @GetMapping("/api/v1/users/me/verifications")
     fun getMyVerifications(
         @AuthenticationPrincipal(expression = "subject") userId: String,
-        @Valid request: GetVerificationsRequest,
+        @Valid request: GetMyVerificationsRequest,
     ): ResponseEntity<ApiResponse<MyVerificationPageResponse>> {
-        val getVerificationsCommand = request.toCommand()
+        val getMyVerificationsCommand = request.toCommand()
 
-        return ApiResponse.ok(verificationQueryFacade.getMyVerifications(userId, getVerificationsCommand))
+        return ApiResponse.ok(verificationFacade.getMyVerifications(userId, getMyVerificationsCommand))
     }
 }
