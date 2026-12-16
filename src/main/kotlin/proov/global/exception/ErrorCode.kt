@@ -20,6 +20,7 @@ enum class ErrorCode(
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
+    LOGIN_ATTEMPT_INVALID(HttpStatus.UNAUTHORIZED, "로그인 유효 시간이 지났거나 이미 사용한 로그인 요청이에요. 소셜 로그인을 처음부터 다시 진행해 주세요."),
     EXPIRED_TOKEN(HttpStatus.UNAUTHORIZED, "토큰이 만료되었습니다."),
     INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 토큰입니다."),
     INVALID_ID_TOKEN(HttpStatus.UNAUTHORIZED, "소셜 로그인 정보가 올바르지 않습니다."),
