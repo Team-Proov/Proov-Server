@@ -18,6 +18,7 @@ import proov.domain.user.dto.response.UserProfileResponse
 import proov.domain.user.dto.response.NicknameAvailabilityResponse
 import proov.domain.user.dto.request.NicknameAvailabilityRequest
 import proov.domain.user.dto.request.UpdateProfileRequest
+import proov.domain.user.facade.UserFacade
 import proov.domain.user.service.UserService
 import proov.global.common.response.ApiResponse
 
@@ -26,6 +27,7 @@ import proov.global.common.response.ApiResponse
 class UserController(
     private val userService: UserService,
     private val authFacade: AuthFacade,
+    private val userFacade: UserFacade,
 ) {
     // 이전 앱 버전이 호출하는 /api/v1/auth 아래 두 경로도 같은 핸들러가 받는다. API 문서에는 /api/v1/users만 노출한다.
     @Operation(
@@ -51,12 +53,15 @@ class UserController(
         return ApiResponse.ok(NicknameAvailabilityResponse.of(userService.isNicknameAvailable(request.value)))
     }
 
-    @Operation(summary = "내 기본 정보 조회 API")
+    @Operation(
+        summary = "내 기본 정보 조회 API",
+        description = "내 닉네임과 시간대, 프로필 사진을 반환합니다. 프로필 사진을 설정하지 않았으면 profilePhoto가 null이며 앱이 기본 이미지를 표시합니다.",
+    )
     @GetMapping("/api/v1/users/me")
     fun me(
         @AuthenticationPrincipal(expression = "subject") userId: String,
     ): ResponseEntity<ApiResponse<UserProfileResponse>> {
-        return ApiResponse.ok(UserProfileResponse.from(userService.getById(userId)))
+        return ApiResponse.ok(userFacade.getProfile(userId))
     }
 
     @Operation(
@@ -76,7 +81,8 @@ class UserController(
     @Operation(
         summary = "내 프로필 수정 API",
         description = "이번에 바꿀 항목만 보냅니다. nickname은 프로필 수정 화면의 닉네임을, timeZone은 앱이 확인한 기기 시간대를 저장합니다. " +
-            "생략한 항목은 유지하며, 다른 회원이 사용 중인 닉네임으로는 바꿀 수 없습니다.",
+            "photoId로 프로필 사진을 바꾸고 resetPhoto가 true면 기본 이미지로 되돌립니다. " +
+            "생략한 항목은 유지하며, 한 항목이라도 실패하면 아무것도 바꾸지 않습니다.",
     )
     @PatchMapping("/api/v1/users/me")
     fun updateProfile(
@@ -85,6 +91,6 @@ class UserController(
     ): ResponseEntity<ApiResponse<UserProfileResponse>> {
         val updateProfileCommand = request.toCommand()
 
-        return ApiResponse.ok(UserProfileResponse.from(userService.updateProfile(userId, updateProfileCommand)))
+        return ApiResponse.ok(userFacade.updateProfile(userId, updateProfileCommand))
     }
 }
