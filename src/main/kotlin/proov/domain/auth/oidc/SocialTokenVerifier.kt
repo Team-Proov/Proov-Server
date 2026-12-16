@@ -1,6 +1,6 @@
 package proov.domain.auth.oidc
 
-import org.slf4j.LoggerFactory
+import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.jwt.BadJwtException
 import org.springframework.security.oauth2.jwt.JwtClaimNames
@@ -18,14 +18,14 @@ import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Instant
 
+private val log = KotlinLogging.logger {}
+
 // 소셜 로그인에서만 쓰는 제공자별 검증기다. 공통 API 인증과 달리 외부 ID 토큰에서 계정 식별자를 얻는다.
 // 공개키 조회와 서명 검증은 Nimbus에 맡기고, 제공자별 검증 기준과 오류 분류를 담당한다.
 class SocialTokenVerifier(
     properties: OAuthProperties,
     restOperations: RestOperations,
 ) {
-    private val log = LoggerFactory.getLogger(javaClass)
-
     private val decoders: Map<SocialProvider, JwtDecoder> = OidcProvider.entries.associate { provider ->
         provider.socialProvider to createDecoder(provider, provider.clientIds(properties), restOperations)
     }
@@ -58,7 +58,7 @@ class SocialTokenVerifier(
         restOperations: RestOperations,
     ): JwtDecoder {
         if (clientIds.isEmpty()) {
-            log.warn("{} client ID가 설정되지 않아 이 제공자의 ID 토큰은 모두 거절합니다.", provider.name)
+            log.warn { "${provider.name} client ID가 설정되지 않아 이 제공자의 ID 토큰은 모두 거절합니다." }
         }
 
         val claimConverter = MappedJwtClaimSetConverter.withDefaults(emptyMap())

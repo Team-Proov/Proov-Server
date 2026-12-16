@@ -1,0 +1,287 @@
+{
+  "uid": "proov-server",
+  "title": "Proov 서버",
+  "tags": ["proov"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "instance",
+        "label": "인스턴스",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+        "query": { "query": "label_values(up{job=\"proov-server\"}, instance)", "refId": "instance" },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": { "selected": true, "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "인스턴스 상태",
+      "description": "Prometheus가 서버의 지표 경로를 긁어 오는 데 성공했는지 보여 준다. 서버가 내려갔거나 수집 계정이 틀리면 DOWN이 된다.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "targets": [
+        { "refId": "A", "expr": "up{job=\"proov-server\", instance=~\"$instance\"}", "legendFormat": "{{instance}}" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
+          ],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 2,
+      "title": "초당 요청 수",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 4, "y": 0, "w": 5, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(http_server_requests_seconds_count{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\"}[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "decimals": 2 }, "overrides": [] },
+      "options": { "colorMode": "none", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 3,
+      "title": "5xx 비율",
+      "description": "전체 요청 중 서버 오류(5xx)로 끝난 요청의 비율이다.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 9, "y": 0, "w": 5, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(http_server_requests_seconds_count{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\", status=~\"5..\"}[$__rate_interval])) or vector(0)) / sum(rate(http_server_requests_seconds_count{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\"}[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 0.01 }] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 4,
+      "title": "4xx 비율",
+      "description": "전체 요청 중 클라이언트 오류(4xx)로 끝난 요청의 비율이다. 만료 토큰 같은 정상 흐름도 포함된다.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 14, "y": 0, "w": 5, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(http_server_requests_seconds_count{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\", status=~\"4..\"}[$__rate_interval])) or vector(0)) / sum(rate(http_server_requests_seconds_count{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\"}[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 2 }, "overrides": [] },
+      "options": { "colorMode": "none", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 5,
+      "title": "전체 p95 지연 시간",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 19, "y": 0, "w": 5, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\"}[$__rate_interval])))"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "decimals": 3 }, "overrides": [] },
+      "options": { "colorMode": "none", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 6,
+      "title": "상태 코드별 초당 요청 수",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (rate(http_server_requests_seconds_count{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\"}[$__rate_interval]))",
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 7,
+      "title": "오류 코드별 실패 수",
+      "description": "공통 예외 처리기가 센 실패 횟수(proov_api_errors_total)의 구간별 증가량이다. 서버가 뜬 뒤 어떤 코드가 처음 발생한 한 번은 증가량으로 잡히지 않으니 아래 누적 패널과 함께 본다.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (code, status) (increase(proov_api_errors_total{application=\"proov-server\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{status}} {{code}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal" } } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["sum"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 8,
+      "title": "경로별 p95 지연 시간",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 9 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, method, uri) (rate(http_server_requests_seconds_bucket{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\"}[$__rate_interval])))",
+          "legendFormat": "{{method}} {{uri}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["max", "lastNotNull"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 9,
+      "title": "경로별 p99 지연 시간",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 9 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99, sum by (le, method, uri) (rate(http_server_requests_seconds_bucket{application=\"proov-server\", instance=~\"$instance\", uri!~\"/actuator.*\"}[$__rate_interval])))",
+          "legendFormat": "{{method}} {{uri}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["max", "lastNotNull"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 10,
+      "title": "오류 코드별 누적 실패 수 (서버 기동 이후)",
+      "type": "bargauge",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 0, "y": 21, "w": 8, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sort_desc(sum by (code, status) (proov_api_errors_total{application=\"proov-server\", instance=~\"$instance\"}))",
+          "legendFormat": "{{status}} {{code}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "options": { "orientation": "horizontal", "displayMode": "basic", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 11,
+      "title": "JVM 힙 사용량",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 8, "y": 21, "w": 8, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (id) (jvm_memory_used_bytes{application=\"proov-server\", instance=~\"$instance\", area=\"heap\"})",
+          "legendFormat": "{{id}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(jvm_memory_max_bytes{application=\"proov-server\", instance=~\"$instance\", area=\"heap\"} > 0)",
+          "legendFormat": "최대 힙"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "bytes", "min": 0, "custom": { "fillOpacity": 20, "showPoints": "never", "stacking": { "mode": "normal" } } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "최대 힙" },
+            "properties": [
+              { "id": "custom.stacking", "value": { "mode": "none" } },
+              { "id": "custom.fillOpacity", "value": 0 },
+              { "id": "custom.lineStyle", "value": { "fill": "dash", "dash": [8, 8] } }
+            ]
+          }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 12,
+      "title": "HikariCP 커넥션",
+      "description": "대기(pending)가 0보다 큰 상태가 이어지면 커넥션 풀이 부족하다는 뜻이다.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 16, "y": 21, "w": 8, "h": 8 },
+      "targets": [
+        { "refId": "A", "expr": "sum(hikaricp_connections_active{application=\"proov-server\", instance=~\"$instance\"})", "legendFormat": "사용 중" },
+        { "refId": "B", "expr": "sum(hikaricp_connections_idle{application=\"proov-server\", instance=~\"$instance\"})", "legendFormat": "유휴" },
+        { "refId": "C", "expr": "sum(hikaricp_connections_pending{application=\"proov-server\", instance=~\"$instance\"})", "legendFormat": "대기" },
+        { "refId": "D", "expr": "sum(hikaricp_connections_max{application=\"proov-server\", instance=~\"$instance\"})", "legendFormat": "최대" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0, "decimals": 0, "custom": { "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 13,
+      "title": "GC 횟수 (분당)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 0, "y": 29, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (action, cause) (rate(jvm_gc_pause_seconds_count{application=\"proov-server\", instance=~\"$instance\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{action}} ({{cause}})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 14,
+      "title": "GC 정지 시간 비율",
+      "description": "1초 중 GC로 멈춘 시간의 비율이다.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "proov-prometheus" },
+      "gridPos": { "x": 12, "y": 29, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (action) (rate(jvm_gc_pause_seconds_sum{application=\"proov-server\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{action}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "custom": { "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    }
+  ]
+}

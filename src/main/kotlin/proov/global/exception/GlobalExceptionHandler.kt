@@ -1,7 +1,9 @@
 package proov.global.exception
 
+import io.github.oshai.kotlinlogging.KotlinLogging
+import io.github.oshai.kotlinlogging.Level
+import io.micrometer.core.instrument.Metrics
 import org.hibernate.exception.JDBCConnectionException
-import org.slf4j.LoggerFactory
 import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
@@ -14,19 +16,22 @@ import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.context.request.RequestContextHolder
+import org.springframework.web.context.request.ServletRequestAttributes
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.servlet.HandlerMapping
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import java.sql.SQLException
 import java.sql.SQLNonTransientConnectionException
 import java.sql.SQLTransientConnectionException
 import org.springframework.web.ErrorResponse as SpringErrorResponse
 
+private val log = KotlinLogging.logger {}
+
 // MVC와 Security에서 전달한 예외를 같은 오류 응답으로 변환한다.
 @RestControllerAdvice
 class GlobalExceptionHandler {
-    private val log = LoggerFactory.getLogger(javaClass)
-
     // 도메인에서 던진 커스텀 예외
     @ExceptionHandler(CustomException::class)
     fun handleCustomException(
@@ -136,7 +141,7 @@ class GlobalExceptionHandler {
     fun handleNotAcceptable(
         exception: HttpMediaTypeNotAcceptableException,
     ): ResponseEntity<Void> {
-        log.warn("[{}] {}", ErrorCode.NOT_ACCEPTABLE.code, exception.javaClass.simpleName)
+        recordFailure(exception, ErrorCode.NOT_ACCEPTABLE)
 
         return ResponseEntity.status(exception.statusCode).headers(exception.headers).build()
     }
@@ -170,17 +175,75 @@ class GlobalExceptionHandler {
         errors: Map<String, String> = emptyMap(),
         headers: HttpHeaders = HttpHeaders(),
     ): ResponseEntity<ErrorResponse> {
-        when {
-            errorCode.status.is5xxServerError -> log.error("[{}] {}", errorCode.code, exception.message, exception)
-
-            exception is CustomException -> log.warn("[{}] {}", errorCode.code, exception.message)
-
-            else -> log.warn("[{}] {} {}", errorCode.code, exception.javaClass.simpleName, errors.keys)
-        }
+        recordFailure(exception, errorCode)
 
         return ResponseEntity.status(errorCode.status).headers(headers).body(
             ErrorResponse.from(errorCode, errors, data = (exception as? CustomException)?.data),
         )
+    }
+
+    // 실패는 응답을 만드는 이 경계에서 한 번만 기록하고 센다. 예외 메시지에는 토큰, 요청 입력값, DB 오류 상세가 섞일 수 있어
+    // 오류 코드와 예외 타입, HTTP 메서드와 매핑 경로만 남긴다.
+    private fun recordFailure(
+        exception: Exception,
+        errorCode: BaseErrorCode,
+    ) {
+        val request = (RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes)?.request
+        val statusCode = errorCode.status.value()
+        val method = request?.method ?: "unknown"
+
+        // 실제 URI 대신 매핑 패턴을 남겨 경로 변수의 ID나 쿼리 값이 로그에 섞이지 않게 한다.
+        // 인증 필터에서 거절된 요청은 컨트롤러가 정해지기 전이라 패턴이 없다.
+        val route = request?.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)?.toString() ?: UNMAPPED_ROUTE
+
+        val level = when {
+            errorCode.status.is5xxServerError -> Level.ERROR
+
+            // Access Token 만료는 앱이 재발급으로 이어 가는 정상 흐름이라 경고로 올리지 않는다.
+            errorCode == ErrorCode.EXPIRED_TOKEN -> Level.INFO
+
+            else -> Level.WARN
+        }
+
+        log.at(level) {
+            // 구조화 필드를 출력하지 않는 local과 테스트 콘솔에서도 어떤 실패인지 보이도록 메시지에 요약을 넣는다.
+            val summary = "API 요청 실패: $statusCode ${errorCode.code} $method $route"
+
+            // 서버 오류만 발생 위치를 찾을 수 있게 호출 스택을 붙인다. 예외 객체를 로그에 그대로 넘기지 않는 이유는 두 가지다.
+            // 예외 메시지가 함께 출력되고, ECS 형식에서는 Spring Boot가 예외로 만드는 error 필드가 아래의 error.code,
+            // error.type과 겹쳐 그 로그 한 건이 통째로 출력되지 않는다.
+            message = if (level == Level.ERROR) {
+                summary + "\n" + stackTraceWithoutMessages(exception)
+            } else {
+                summary
+            }
+            payload = mapOf(
+                "event.action" to "api.request.failed",
+                "error.code" to errorCode.code,
+                "error.type" to exception.javaClass.name,
+                "http.response.status_code" to statusCode,
+                "http.request.method" to method,
+                "http.route" to route,
+            )
+        }
+
+        // 태그 값은 ErrorCode enum의 이름과 상태 코드에서만 온다. enum에 없는 프레임워크 상태는 한 값으로 묶어
+        // 요청 내용에 따라 시계열 종류가 늘어나지 않게 한다.
+        val codeTag = (errorCode as? ErrorCode)?.name ?: UNLISTED_ERROR_CODE
+        val statusTag = statusCode.toString()
+        Metrics.counter(API_ERRORS_METRIC, "code", codeTag, "status", statusTag).increment()
+    }
+
+    // 예외와 원인 예외의 타입 이름과 호출 스택만 이어 붙인다. 원인 체인과 호출 스택이 길어도 로그 한 건이 끝없이 커지지 않게 개수를 제한한다.
+    private fun stackTraceWithoutMessages(
+        exception: Throwable,
+    ): String {
+        return generateSequence(exception) { it.cause }
+            .take(MAX_LOGGED_CAUSES)
+            .joinToString("\nCaused by: ") { cause ->
+                val frames = cause.stackTrace.take(MAX_LOGGED_FRAMES).joinToString("") { "\n\tat $it" }
+                cause.javaClass.name + frames
+            }
     }
 
     // 인증·트랜잭션 예외로 감싸져 있어도 실제 DB 연결 장애이면 재시도 가능한 503으로 구분한다.
@@ -200,5 +263,14 @@ class GlobalExceptionHandler {
                 else -> false
             }
         }
+    }
+
+    companion object {
+        // Prometheus에는 proov_api_errors_total로 노출된다.
+        private const val API_ERRORS_METRIC = "proov.api.errors"
+        private const val UNLISTED_ERROR_CODE = "UNLISTED"
+        private const val UNMAPPED_ROUTE = "unmapped"
+        private const val MAX_LOGGED_CAUSES = 5
+        private const val MAX_LOGGED_FRAMES = 100
     }
 }

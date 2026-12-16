@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: proov
+    folder: Proov
+    type: file
+    # 대시보드는 저장소의 JSON이 기준이다. 화면에서 고친 내용은 JSON으로 내보내 커밋해야 유지된다.
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
