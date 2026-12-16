@@ -1,8 +1,8 @@
 package proov.domain.promise.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
+import proov.domain.promise.dto.projection.VisiblePromiseProjection
 import proov.domain.promise.dto.PromiseActivity
-import proov.domain.promise.dto.VisiblePromise
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import java.time.LocalDate
@@ -38,7 +38,7 @@ class PromiseDetailResponse private constructor(
 ) {
     companion object {
         fun from(
-            detail: VisiblePromise,
+            detail: VisiblePromiseProjection,
             activity: PromiseActivity,
             viewerId: String,
         ): PromiseDetailResponse {

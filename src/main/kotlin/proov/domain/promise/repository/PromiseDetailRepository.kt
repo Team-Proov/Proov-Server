@@ -1,15 +1,15 @@
 package proov.domain.promise.repository
 
-import proov.domain.promise.dto.VisiblePromise
+import proov.domain.promise.dto.projection.VisiblePromiseProjection
 import java.time.LocalDate
 
 interface PromiseDetailRepository {
     fun findVisibleDetail(
         promiseId: String,
         viewerId: String,
-    ): VisiblePromise?
+    ): VisiblePromiseProjection?
 
-    fun countVerificationsByVerifiedOn(
+    fun countVerificationsByDate(
         promiseId: String,
     ): Map<LocalDate, Long>
 }

@@ -3,7 +3,9 @@ package proov.domain.promise.repository
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
-import proov.domain.promise.dto.VisiblePromise
+import proov.domain.promise.dto.projection.QVerificationDayCountProjection
+import proov.domain.promise.dto.projection.QVisiblePromiseProjection
+import proov.domain.promise.dto.projection.VisiblePromiseProjection
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.entity.QVerification.Companion.verification
@@ -16,10 +18,10 @@ class PromiseDetailRepositoryImpl(
     override fun findVisibleDetail(
         promiseId: String,
         viewerId: String,
-    ): VisiblePromise? {
+    ): VisiblePromiseProjection? {
         val ownerMembership = QGroupMember("ownerMembership")
         val viewerMembership = QGroupMember("viewerMembership")
-        val result = queryFactory.select(promise, group, user)
+        return queryFactory.select(QVisiblePromiseProjection(promise, group.id, group.name, user.id, user.nickname, user.timeZone))
             .from(promise)
             .join(ownerMembership).on(ownerMembership.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(ownerMembership.groupId))
@@ -29,27 +31,21 @@ class PromiseDetailRepositoryImpl(
                 viewerMembership.userId.eq(viewerId),
             )
             .where(promise.id.eq(promiseId))
-            .fetchOne() ?: return null
-
-        return VisiblePromise.from(
-            result.get(promise)!!,
-            result.get(group)!!,
-            result.get(user)!!,
-        )
+            .fetchOne()
     }
 
     // 공약에 남긴 인증을 인증할 때 저장한 날짜별로 센다. 날짜를 시간대로 다시 계산하지 않으므로 작성자가 시간대를 옮겨도 결과가 같다.
-    override fun countVerificationsByVerifiedOn(
+    override fun countVerificationsByDate(
         promiseId: String,
     ): Map<LocalDate, Long> {
         val verificationCount = verification.id.count()
 
         return queryFactory
-            .select(verification.verifiedOn, verificationCount)
+            .select(QVerificationDayCountProjection(verification.verificationDate, verificationCount))
             .from(verification)
             .where(verification.promiseId.eq(promiseId))
-            .groupBy(verification.verifiedOn)
+            .groupBy(verification.verificationDate)
             .fetch()
-            .associate { it.get(verification.verifiedOn)!! to it.get(verificationCount)!! }
+            .associate { it.verificationDate to it.count }
     }
 }

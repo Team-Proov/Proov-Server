@@ -8,8 +8,8 @@ import proov.domain.promise.dto.command.UpdatePromiseCommand
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
+import proov.global.common.time.TimeZones
 import java.time.Clock
-import java.time.ZoneId
 
 // 회원 확인, 모임 조회와 공약 저장을 연결하고 마지막에 응답을 만든다.
 @Component
@@ -27,7 +27,7 @@ class PromiseFacade(
         // DB 조회나 잠금을 기다리는 사이 자정이 지나도 이 요청의 날짜 기준은 바꾸지 않는다.
         val requestedAt = clock.instant()
         val user = userService.getById(userId)
-        val today = requestedAt.atZone(user.timeZone ?: DEFAULT_TIME_ZONE).toLocalDate()
+        val today = requestedAt.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
         // 모임 한 행을 잠근 뒤 현재 참여를 확인해 종료나 참여 변경과 공약 저장이 겹치지 않게 한다.
         val group = groupService.getOngoingGroupForUpdate(command.groupId)
@@ -47,7 +47,7 @@ class PromiseFacade(
         // 종료일의 과거 여부도 요청에 진입한 시각과 회원 시간대를 기준으로 한 번만 판단한다.
         val requestedAt = clock.instant()
         val user = userService.getById(userId)
-        val today = requestedAt.atZone(user.timeZone ?: DEFAULT_TIME_ZONE).toLocalDate()
+        val today = requestedAt.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
         // 작성자 확인 후 모임 한 행을 잠근다. 모임 잠금은 아래 공약 수정이 끝날 때까지 유지한다.
         val groupId = promiseService.getGroupIdForPromiseAuthor(userId, command.promiseId)
@@ -74,9 +74,5 @@ class PromiseFacade(
 
         // 모임 잠금을 유지한 같은 트랜잭션에서 공약과 연결 기록을 모두 삭제한다.
         promiseService.deletePromise(promiseId)
-    }
-
-    companion object {
-        private val DEFAULT_TIME_ZONE = ZoneId.of("Asia/Seoul")
     }
 }

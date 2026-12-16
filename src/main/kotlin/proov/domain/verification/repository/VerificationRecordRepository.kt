@@ -1,35 +1,34 @@
 package proov.domain.verification.repository
 
-import proov.domain.verification.dto.PromiseVerificationSummary
-import proov.domain.verification.dto.VerificationCheerCount
-import proov.domain.verification.dto.VerificationCursor
-import proov.domain.verification.dto.VerificationDetail
-import proov.domain.verification.dto.VerificationRecord
+import proov.domain.verification.dto.projection.PromiseVerificationsProjection
+import proov.domain.verification.dto.projection.VerificationCountsProjection
+import proov.domain.verification.dto.projection.VerificationDetailProjection
+import proov.domain.verification.dto.projection.VerificationRecordProjection
+import proov.global.common.pagination.CursorPage
+import proov.global.common.pagination.TimeCursor
+import java.time.LocalDate
 
 interface VerificationRecordRepository {
     fun findVisibleDetail(
         verificationId: String,
         viewerId: String,
-    ): VerificationDetail?
+    ): VerificationDetailProjection?
+
+    fun countForPromise(
+        promiseId: String,
+        verificationDate: LocalDate,
+    ): VerificationCountsProjection
 
     fun findPromiseRecords(
         promiseId: String,
-        cursor: VerificationCursor?,
-        limit: Int,
-    ): List<VerificationRecord>
+        cursor: TimeCursor?,
+        size: Int,
+    ): CursorPage<VerificationRecordProjection>
 
-    fun findLatestRecordsByPromiseIds(
-        promiseIds: Collection<String>,
-        limitPerPromise: Int,
-    ): List<VerificationRecord>
-
-    fun countCheersByVerificationIds(
-        verificationIds: Collection<String>,
-    ): List<VerificationCheerCount>
-
-    fun findPromiseSummariesByAuthorId(
+    fun findMyPromiseRecords(
         authorId: String,
-        cursor: VerificationCursor?,
-        limit: Int,
-    ): List<PromiseVerificationSummary>
+        cursor: TimeCursor?,
+        size: Int,
+        recordSize: Int,
+    ): CursorPage<PromiseVerificationsProjection>
 }

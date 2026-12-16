@@ -101,6 +101,17 @@ class PromiseService(
         throw CustomException(ErrorCode.FORBIDDEN)
     }
 
+    // 공약 작성자의 참여와 요청자의 현재 모임 참여를 한 조회로 확인한다. 모임이 종료되어도 읽기는 허용한다.
+    fun validatePromiseViewer(
+        userId: String,
+        promiseId: String,
+    ) {
+        // 없는 공약과 모임 외부 접근은 같은 오류로 응답해 공약의 존재를 노출하지 않는다.
+        if (!promiseRepository.existsByIdAndViewerId(promiseId, userId)) {
+            throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+        }
+    }
+
     fun getPromiseGroupId(
         promiseId: String,
     ): String {

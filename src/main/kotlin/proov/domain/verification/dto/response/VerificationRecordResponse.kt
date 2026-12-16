@@ -1,43 +1,35 @@
 package proov.domain.verification.dto.response
 
-import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.s3.dto.response.PhotoResponse
-import proov.domain.verification.dto.VerificationCheerCount
-import proov.domain.verification.dto.VerificationRecord
+import proov.domain.verification.dto.projection.VerificationRecordProjection
 import java.time.Instant
 import java.time.LocalDate
 
-// 공약 인증 내역과 나의 인증 기록이 같은 모양으로 보여 주는 인증 한 건이다.
 class VerificationRecordResponse private constructor(
     val verificationId: String,
-
-    @field:Schema(description = "글 인증 내용. 사진만 선택한 공약의 인증이면 null")
     val content: String?,
-
-    @field:Schema(description = "인증 사진. 글만 선택한 공약의 인증이면 null")
     val photo: PhotoResponse?,
 
-    val verifiedAt: Instant,
+    // 인증 등록 요청을 받은 UTC 시각이다.
+    val recordedAt: Instant,
 
-    @field:Schema(description = "인증한 순간 작성자의 시간대로 정해 저장한 날짜")
-    val verifiedOn: LocalDate,
+    // 등록 당시 작성자의 시간대로 확정한 날짜다. 조회자의 시간대나 이후 회원 설정으로 다시 계산하지 않는다.
+    val verificationDate: LocalDate,
 
-    @field:Schema(description = "이 인증이 받은 응원의 유형별 건수. 받은 응원이 없으면 빈 목록")
     val cheers: List<VerificationCheerResponse>,
 ) {
     companion object {
         fun from(
-            record: VerificationRecord,
-            cheerCounts: List<VerificationCheerCount>,
+            projection: VerificationRecordProjection,
             photo: PhotoResponse?,
         ): VerificationRecordResponse {
             return VerificationRecordResponse(
-                verificationId = record.verificationId,
-                content = record.content,
+                verificationId = projection.verificationId,
+                content = projection.content,
                 photo = photo,
-                verifiedAt = record.verifiedAt,
-                verifiedOn = record.verifiedOn,
-                cheers = cheerCounts.map { VerificationCheerResponse.from(it) },
+                recordedAt = projection.recordedAt,
+                verificationDate = projection.verificationDate,
+                cheers = VerificationCheerResponse.from(projection.cheers),
             )
         }
     }
