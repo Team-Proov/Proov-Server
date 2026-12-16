@@ -55,6 +55,13 @@ dependencies {
 	implementation("io.hypersistence:hypersistence-utils-hibernate-73:3.16.0")
 	implementation("tools.jackson.module:jackson-module-kotlin")
 	implementation("org.jetbrains.kotlin:kotlin-reflect")
+	// S3 모듈이 기본으로 끌어오는 HTTP 클라이언트 두 개 대신 가벼운 URLConnection 구현 하나만 배포물에 넣는다.
+	implementation(platform("software.amazon.awssdk:bom:2.60.1"))
+	implementation("software.amazon.awssdk:s3") {
+		exclude(group = "software.amazon.awssdk", module = "apache5-client")
+		exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+	}
+	runtimeOnly("software.amazon.awssdk:url-connection-client")
 	implementation("io.github.openfeign.querydsl:querydsl-jpa:7.7")
 	// Kotlin 엔티티의 Q 타입은 KSP로만 생성한다. kapt나 Java APT를 중복 등록하지 않는다.
 	ksp("io.github.openfeign.querydsl:querydsl-ksp-codegen:7.7")
