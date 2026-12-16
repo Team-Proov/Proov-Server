@@ -25,6 +25,11 @@ spring:
   web:
     locale: ko_KR
     locale-resolver: fixed
+  servlet:
+    multipart:
+      # 사진 한 장의 상한과 같다. 요청 전체에는 multipart 경계와 헤더 몫의 여유를 둔다.
+      max-file-size: 10000000B
+      max-request-size: 11MB
 
 proov:
   auth:
@@ -42,6 +47,13 @@ proov:
       client-ids: ${KAKAO_CLIENT_IDS:}
     google:
       client-ids: ${GOOGLE_CLIENT_IDS:}
+  s3:
+    bucket: ${S3_BUCKET:}
+    region: ${S3_REGION:ap-northeast-2}
+    upload-url-ttl: ${S3_UPLOAD_URL_TTL:10m}
+    view-url-ttl: ${S3_VIEW_URL_TTL:5m}
+    cleanup-delay: ${S3_CLEANUP_DELAY:10m}
+    cleanup-batch-size: ${S3_CLEANUP_BATCH_SIZE:100}
 
 springdoc:
   # 회원가입은 /api/v1/users만 문서에 노출한다. 아래 두 경로는 이전 앱 버전을 위한 호환 경로다.
