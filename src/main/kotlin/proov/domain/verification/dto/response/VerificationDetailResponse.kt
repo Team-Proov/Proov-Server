@@ -1,8 +1,7 @@
 package proov.domain.verification.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.verification.dto.VerificationCheerCount
-import proov.domain.verification.dto.VerificationDetail
+import proov.domain.verification.dto.projection.VerificationDetailProjection
 import java.time.Instant
 import java.time.LocalDate
 
@@ -19,18 +18,17 @@ class VerificationDetailResponse private constructor(
     val isMine: Boolean,
 
     val content: String,
-    val verifiedAt: Instant,
+    val recordedAt: Instant,
 
     @field:Schema(description = "인증한 순간 작성자의 시간대로 정해 저장한 날짜")
-    val verifiedOn: LocalDate,
+    val verificationDate: LocalDate,
 
     @field:Schema(description = "이 인증이 받은 응원의 유형별 건수. 받은 응원이 없으면 빈 목록")
     val cheers: List<VerificationCheerResponse>,
 ) {
     companion object {
         fun from(
-            detail: VerificationDetail,
-            cheerCounts: List<VerificationCheerCount>,
+            detail: VerificationDetailProjection,
             viewerId: String,
         ): VerificationDetailResponse {
             return VerificationDetailResponse(
@@ -42,9 +40,9 @@ class VerificationDetailResponse private constructor(
                 ownerNickname = detail.ownerNickname,
                 isMine = detail.ownerId == viewerId,
                 content = detail.content,
-                verifiedAt = detail.verifiedAt,
-                verifiedOn = detail.verifiedOn,
-                cheers = cheerCounts.map { VerificationCheerResponse.from(it) },
+                recordedAt = detail.recordedAt,
+                verificationDate = detail.verificationDate,
+                cheers = VerificationCheerResponse.from(detail.cheers),
             )
         }
     }

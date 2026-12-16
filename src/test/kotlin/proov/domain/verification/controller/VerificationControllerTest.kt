@@ -28,8 +28,8 @@ import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.dto.request.CreateVerificationRequest
 import proov.domain.verification.entity.Verification
-import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.JsonNode
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -68,20 +68,20 @@ class VerificationControllerTest(
                 response.status shouldBe 201
                 val created = data(response)
                 created.properties().map { it.key }.toSet() shouldBe setOf(
-                    "verificationId", "promiseId", "groupId", "verifiedAt", "verifiedOn",
+                    "verificationId", "promiseId", "groupId", "recordedAt", "verificationDate",
                     "todayVerificationCount", "dailyTargetCount", "previousAchievementRate", "achievementRate",
                 )
                 created.path("promiseId").asString() shouldBe promiseId
                 created.path("groupId").asString() shouldBe groupId
-                created.path("verifiedAt").asString() shouldBe "2026-12-12T03:00:00.123456Z"
-                created.path("verifiedOn").asString() shouldBe "2026-12-12"
+                created.path("recordedAt").asString() shouldBe "2026-12-12T03:00:00.123456Z"
+                created.path("verificationDate").asString() shouldBe "2026-12-12"
 
                 transaction.executeWithoutResult {
                     val verification = entityManager.find(Verification::class.java, created.path("verificationId").asString())
                     verification.promiseId shouldBe promiseId
                     verification.content shouldBe content
-                    verification.verifiedAt shouldBe Instant.parse("2026-12-12T03:00:00.123456Z")
-                    verification.verifiedOn shouldBe today
+                    verification.recordedAt shouldBe Instant.parse("2026-12-12T03:00:00.123456Z")
+                    verification.verificationDate shouldBe today
                 }
             }
 
@@ -140,7 +140,7 @@ class VerificationControllerTest(
                 transaction.executeWithoutResult { entityManager.remove(entityManager.find(Verification::class.java, deletedVerificationId)) }
                 clock.advance(Duration.ofSeconds(1))
                 val nextDay = data(register(owner.id, promiseId))
-                nextDay.path("verifiedOn").asString() shouldBe "2026-12-13"
+                nextDay.path("verificationDate").asString() shouldBe "2026-12-13"
                 nextDay.path("todayVerificationCount").asLong() shouldBe 1L
                 nextDay.path("previousAchievementRate").asInt() shouldBe 20
                 nextDay.path("achievementRate").asInt() shouldBe 40
@@ -148,7 +148,7 @@ class VerificationControllerTest(
                 // 로스앤젤레스로 옮기면 같은 시각이 12일 오후다. 시각 범위로 세면 앞의 인증이 모두 이날에 들어오지만 저장한 날짜가 12일인 한 건만 더한다.
                 transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("America/Los_Angeles")) }
                 val moved = data(register(owner.id, promiseId))
-                moved.path("verifiedOn").asString() shouldBe "2026-12-12"
+                moved.path("verificationDate").asString() shouldBe "2026-12-12"
                 moved.path("todayVerificationCount").asLong() shouldBe 2L
                 moved.path("previousAchievementRate").asInt() shouldBe 40
                 moved.path("achievementRate").asInt() shouldBe 60
@@ -196,12 +196,12 @@ class VerificationControllerTest(
                 val seoulPromiseId = promise(groupId, seoulMember.id, today.minusDays(2), today)
                 val westernPromiseId = promise(groupId, westernMember.id, today.minusDays(2), today)
 
-                data(register(seoulMember.id, seoulPromiseId)).path("verifiedOn").asString() shouldBe "2026-12-12"
+                data(register(seoulMember.id, seoulPromiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
                 clock.advance(Duration.ofSeconds(1))
                 code(register(seoulMember.id, seoulPromiseId)) shouldBe "VERIFICATION_OUTSIDE_PROMISE_PERIOD"
 
                 // 서울이 13일이 된 같은 시각에도 로스앤젤레스는 12일 아침이라 종료일 당일로 인증된다.
-                data(register(westernMember.id, westernPromiseId)).path("verifiedOn").asString() shouldBe "2026-12-12"
+                data(register(westernMember.id, westernPromiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
                 clock.reset(Instant.parse("2026-12-13T07:59:59Z"))
                 register(westernMember.id, westernPromiseId).status shouldBe 201
                 clock.advance(Duration.ofSeconds(1))
@@ -214,13 +214,13 @@ class VerificationControllerTest(
                 val promiseId = promise(group(owner), owner.id, today)
 
                 // 로마의 12일 23:59:59와 13일 0시다. 서울 날짜로는 두 시각 모두 13일이다.
-                data(register(owner.id, promiseId)).path("verifiedOn").asString() shouldBe "2026-12-12"
+                data(register(owner.id, promiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
                 clock.advance(Duration.ofSeconds(1))
-                data(register(owner.id, promiseId)).path("verifiedOn").asString() shouldBe "2026-12-13"
+                data(register(owner.id, promiseId)).path("verificationDate").asString() shouldBe "2026-12-13"
 
                 // 시간대를 옮긴 뒤의 인증만 새 시간대의 날짜로 저장한다. 로스앤젤레스는 같은 시각이 12일 오후다.
                 transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("America/Los_Angeles")) }
-                data(register(owner.id, promiseId)).path("verifiedOn").asString() shouldBe "2026-12-12"
+                data(register(owner.id, promiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
                 database.queryForList("select verified_on from verifications order by verified_at, id", LocalDate::class.java) shouldBe listOf(
                     LocalDate.of(2026, 12, 12),
                     LocalDate.of(2026, 12, 13),
@@ -228,16 +228,28 @@ class VerificationControllerTest(
                 )
             }
 
-            test("글 인증만 선택한 공약이 아니면 인증 방식 불일치로 거절한다") {
+            test("글 인증을 허용하지 않은 공약은 인증 방식 불일치로 거절한다") {
                 val owner = user("owner")
                 val groupId = group(owner)
-                for (verificationMethods in listOf(setOf(VerificationMethod.PHOTO), VerificationMethod.entries.toSet())) {
-                    val response = register(owner.id, promise(groupId, owner.id, today, verificationMethods = verificationMethods))
-                    response.status shouldBe 400
-                    code(response) shouldBe "VERIFICATION_METHOD_MISMATCH"
-                }
+                val promiseId = promise(groupId, owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+
+                val response = register(owner.id, promiseId)
+
+                response.status shouldBe 400
+                code(response) shouldBe "VERIFICATION_METHOD_MISMATCH"
                 storedVerificationCount() shouldBe 0L
                 onboardingCompleted(owner.id) shouldBe false
+            }
+
+            test("글과 사진을 함께 허용한 공약에도 글 인증을 등록할 수 있다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today, verificationMethods = VerificationMethod.entries.toSet())
+
+                val response = register(owner.id, promiseId)
+
+                response.status shouldBe 201
+                data(response).path("promiseId").asString() shouldBe promiseId
+                storedVerificationCount() shouldBe 1L
             }
 
             test("다른 회원의 공약에는 같은 모임 참여자도 인증할 수 없다") {
@@ -345,7 +357,7 @@ class VerificationControllerTest(
                     }
                     val response = waitingRequest.get(10, TimeUnit.SECONDS)
                     response.status shouldBe 201
-                    data(response).path("verifiedOn").asString() shouldBe "2026-12-12"
+                    data(response).path("verificationDate").asString() shouldBe "2026-12-12"
                     database.queryForObject("select verified_at from verifications", Instant::class.java) shouldBe Instant.parse("2026-12-12T14:59:59.999999Z")
                     code(register(owner.id, promiseId)) shouldBe "VERIFICATION_OUTSIDE_PROMISE_PERIOD"
                 } finally {
@@ -620,11 +632,11 @@ class VerificationControllerTest(
 
     private fun verification(
         promiseId: String,
-        verifiedAt: Instant = Instant.now(),
+        recordedAt: Instant = Instant.now(),
     ): String {
         return transaction.execute {
-            val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 내용입니다.", verifiedAt, verifiedOn)
+            val verificationDate = recordedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 내용입니다.", recordedAt, verificationDate)
             entityManager.persist(verification)
             verification.id
         }

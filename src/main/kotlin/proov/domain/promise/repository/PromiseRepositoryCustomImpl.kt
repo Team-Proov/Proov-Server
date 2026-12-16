@@ -3,6 +3,7 @@ package proov.domain.promise.repository
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
+import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
@@ -11,6 +12,21 @@ import java.time.Instant
 class PromiseRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : PromiseRepositoryCustom {
+    override fun existsByIdAndViewerId(
+        promiseId: String,
+        viewerId: String,
+    ): Boolean {
+        val viewerMembership = QGroupMember("viewerMembership")
+
+        return queryFactory.selectOne()
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerId))
+            .where(promise.id.eq(promiseId))
+            .fetchFirst() != null
+    }
+
     // 공약 작성자의 참여를 확인하고 해당 모임 ID만 읽는다.
     override fun findGroupIdByPromiseIdAndAuthorId(
         promiseId: String,

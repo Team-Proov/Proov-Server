@@ -4,6 +4,8 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManager
+import jakarta.persistence.EntityManagerFactory
+import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
@@ -25,12 +27,15 @@ import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.dto.request.CreateVerificationRequest
 import proov.domain.verification.entity.Verification
-import tools.jackson.databind.JsonNode
+import proov.global.common.pagination.TimeCursor
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.JsonNode
+import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Base64
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -39,6 +44,7 @@ class VerificationQueryControllerTest(
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val transaction: TransactionTemplate,
     @Autowired private val entityManager: EntityManager,
+    @Autowired private val entityManagerFactory: EntityManagerFactory,
     @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
     private val today = LocalDate.of(2026, 12, 12)
@@ -69,10 +75,10 @@ class VerificationQueryControllerTest(
                 recordIds(page) shouldBe listOf(newerVerificationId, olderVerificationId)
 
                 val record = page.path("records")[0]
-                record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "verifiedAt", "verifiedOn", "cheers")
+                record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAt", "verificationDate", "cheers")
                 record.path("content").asString() shouldBe content
-                record.path("verifiedAt").asString() shouldBe "2026-12-12T03:00:00Z"
-                record.path("verifiedOn").asString() shouldBe "2026-12-12"
+                record.path("recordedAt").asString() shouldBe "2026-12-12T03:00:00Z"
+                record.path("verificationDate").asString() shouldBe "2026-12-12"
                 record.path("cheers").single().properties().map { it.key }.toSet() shouldBe setOf("cheerType", "count")
             }
 
@@ -192,7 +198,7 @@ class VerificationQueryControllerTest(
         }
 
         context("나의 인증 기록 조회 API") {
-            test("인증을 남긴 내 공약을 최근에 인증한 순서로 묶고 공약마다 전체 건수와 최신 세 건을 반환한다") {
+            test("인증을 남긴 내 공약을 최근에 인증한 순서로 묶고 공약마다 전체 건수와 요청한 최신 세 건을 반환한다") {
                 val owner = user("owner")
                 val friend = user("friend")
                 val groupId = group(owner, friend)
@@ -204,7 +210,7 @@ class VerificationQueryControllerTest(
                 verification(promise(groupId, friend.id, "친구 공약"))
                 cheer(friend.id, activeVerificationIds.first(), CheerType.GREAT_JOB)
 
-                val response = getPage(myVerificationsPath, owner.id)
+                val response = getPage(myVerificationsPath, owner.id, recordSize = "3")
                 response.status shouldBe 200
                 val page = data(response)
                 page.properties().map { it.key }.toSet() shouldBe setOf("promises", "nextCursor")
@@ -213,19 +219,19 @@ class VerificationQueryControllerTest(
 
                 val activeGroup = page.path("promises")[0]
                 activeGroup.properties().map { it.key }.toSet() shouldBe setOf(
-                    "promiseId", "promiseTitle", "groupId", "groupName", "verificationCount", "latestVerifiedAt", "records", "nextRecordsCursor",
+                    "promiseId", "promiseTitle", "groupId", "groupName", "verificationCount", "latestRecordedAt", "records", "nextRecordsCursor",
                 )
                 activeGroup.path("promiseTitle").asString() shouldBe "책 읽기"
                 activeGroup.path("groupId").asString() shouldBe groupId
                 activeGroup.path("groupName").asString() shouldBe "책 읽는 모임"
                 activeGroup.path("verificationCount").asLong() shouldBe 5L
-                activeGroup.path("latestVerifiedAt").asString() shouldBe "2026-12-12T03:00:00Z"
+                activeGroup.path("latestRecordedAt").asString() shouldBe "2026-12-12T03:00:00Z"
                 recordIds(activeGroup) shouldBe activeVerificationIds.take(3)
                 activeGroup.path("nextRecordsCursor").isNull shouldBe false
 
                 val latestRecord = activeGroup.path("records")[0]
-                latestRecord.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "verifiedAt", "verifiedOn", "cheers")
-                latestRecord.path("verifiedOn").asString() shouldBe "2026-12-12"
+                latestRecord.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAt", "verificationDate", "cheers")
+                latestRecord.path("verificationDate").asString() shouldBe "2026-12-12"
                 latestRecord.path("cheers").single().path("cheerType").asString() shouldBe "GREAT_JOB"
                 latestRecord.path("cheers").single().path("count").asLong() shouldBe 1L
 
@@ -235,7 +241,7 @@ class VerificationQueryControllerTest(
                 quietGroup.path("nextRecordsCursor").isNull shouldBe true
             }
 
-            test("nextRecordsCursor를 공약 인증 내역 조회에 보내면 네 번째 인증부터 이어 읽고 세 건 이하면 커서가 없다") {
+            test("recordSize로 선택한 건수를 넘으면 nextRecordsCursor로 이어 읽고 남은 인증이 없으면 커서가 없다") {
                 val owner = user("owner")
                 val groupId = group(owner)
                 val longPromiseId = promise(groupId, owner.id)
@@ -243,7 +249,7 @@ class VerificationQueryControllerTest(
                 val longVerificationIds = (0L..4L).map { verification(longPromiseId, clock.instant().minusSeconds(it)) }
                 (10L..12L).forEach { verification(shortPromiseId, clock.instant().minusSeconds(it)) }
 
-                val page = data(getPage(myVerificationsPath, owner.id))
+                val page = data(getPage(myVerificationsPath, owner.id, recordSize = "3"))
                 promiseIds(page) shouldBe listOf(longPromiseId, shortPromiseId)
                 val promises = page.path("promises")
                 promises[1].path("records").size() shouldBe 3
@@ -284,7 +290,54 @@ class VerificationQueryControllerTest(
                 val page = data(getPage(myVerificationsPath, owner.id))
                 promiseIds(page) shouldBe listOf(endedGroupPromiseId, finishedPromiseId)
                 page.path("promises").values().map { it.path("groupId").asString() } shouldBe listOf(endedGroupId, ongoingGroupId)
+            }
 
+            test("공약별 인증 건수는 recordSize로 선택하고 생략하면 기본 20건을 반환한다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id)
+                val ids = (0L..20L).map { verification(promiseId, clock.instant().minusSeconds(it)) }
+
+                val defaultRecords = data(getPage(myVerificationsPath, owner.id)).path("promises")[0]
+                recordIds(defaultRecords) shouldBe ids.take(20)
+                defaultRecords.path("nextRecordsCursor").isNull shouldBe false
+
+                val smallerRecords = data(getPage(myVerificationsPath, owner.id, recordSize = "1")).path("promises")[0]
+                recordIds(smallerRecords) shouldBe ids.take(1)
+                val nextCursor = smallerRecords.path("nextRecordsCursor").asString()
+                recordIds(data(getPage(promiseVerificationsPath(promiseId), owner.id, nextCursor))) shouldBe ids.drop(1)
+
+                for (recordSize in listOf("0", "101", "-1", "abc")) {
+                    getPage(myVerificationsPath, owner.id, recordSize = recordSize).status shouldBe 400
+                }
+            }
+
+            test("인증과 응원은 한 SQL로 조회하고 나의 여러 공약은 두 SQL로 묶어 조회한다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val groupId = group(owner, friend)
+                val promiseIds = (1..4).map { promise(groupId, owner.id) }
+                promiseIds.forEach { promiseId ->
+                    (0L..5L).forEach { offset ->
+                        val verificationId = verification(promiseId, clock.instant().minusSeconds(offset))
+                        CheerType.entries.forEach { cheer(friend.id, verificationId, it) }
+                    }
+                }
+
+                // 회원 확인 1회와 접근 권한 확인 1회 외에 인증과 응원 조회는 1회다.
+                val promisePage = withQueryCount(3) { getPage(promiseVerificationsPath(promiseIds.first()), owner.id, size = "2") }
+                promisePage.status shouldBe 200
+                val records = data(promisePage).path("records")
+                records.size() shouldBe 2
+                records.values().forEach { it.path("cheers").size() shouldBe 4 }
+
+                // 회원 확인 1회 외에 공약 요약 1회와 모든 공약의 인증 및 응원 1회다. 공약 수에 따라 증가하지 않는다.
+                val myPage = withQueryCount(3) { getPage(myVerificationsPath, owner.id, recordSize = "2") }
+                myPage.status shouldBe 200
+                data(myPage).path("promises").size() shouldBe 4
+                data(myPage).path("promises").values().forEach {
+                    it.path("records").size() shouldBe 2
+                    it.path("verificationCount").asLong() shouldBe 6L
+                }
             }
 
             test("나간 모임과 삭제된 모임, 삭제된 공약, 삭제된 인증의 기록은 제외한다") {
@@ -312,7 +365,7 @@ class VerificationQueryControllerTest(
                 val promiseVerifications = data(getPage(myVerificationsPath, owner.id)).path("promises").single()
                 promiseVerifications.path("promiseId").asString() shouldBe keptPromiseId
                 promiseVerifications.path("verificationCount").asLong() shouldBe 1L
-                promiseVerifications.path("latestVerifiedAt").asString() shouldBe "2026-12-12T02:59:59Z"
+                promiseVerifications.path("latestRecordedAt").asString() shouldBe "2026-12-12T02:59:59Z"
                 recordIds(promiseVerifications) shouldBe listOf(keptVerificationId)
             }
 
@@ -345,7 +398,7 @@ class VerificationQueryControllerTest(
                 val detail = data(response)
                 detail.properties().map { it.key }.toSet() shouldBe setOf(
                     "verificationId", "promiseId", "promiseTitle", "groupId", "groupName", "ownerNickname", "isMine",
-                    "content", "verifiedAt", "verifiedOn", "cheers",
+                    "content", "recordedAt", "verificationDate", "cheers",
                 )
                 detail.path("verificationId").asString() shouldBe verificationId
                 detail.path("promiseId").asString() shouldBe promiseId
@@ -355,8 +408,8 @@ class VerificationQueryControllerTest(
                 detail.path("ownerNickname").asString() shouldBe "owner"
                 detail.path("isMine").asBoolean() shouldBe true
                 detail.path("content").asString() shouldBe content
-                detail.path("verifiedAt").asString() shouldBe "2026-12-12T03:00:00Z"
-                detail.path("verifiedOn").asString() shouldBe "2026-12-12"
+                detail.path("recordedAt").asString() shouldBe "2026-12-12T03:00:00Z"
+                detail.path("verificationDate").asString() shouldBe "2026-12-12"
                 detail.path("cheers").values().map { it.path("cheerType").asString() } shouldBe listOf("GREAT_JOB", "CHEER_UP")
                 detail.path("cheers").values().map { it.path("count").asLong() } shouldBe listOf(1L, 1L)
 
@@ -384,9 +437,9 @@ class VerificationQueryControllerTest(
                 detail.path("cheers").single().path("count").asLong() shouldBe 1L
 
                 // 작성자가 있던 로마는 12일 밤이고 조회한 친구가 있는 서울은 13일 아침이다.
-                detail.path("verifiedOn").asString() shouldBe "2026-12-12"
+                detail.path("verificationDate").asString() shouldBe "2026-12-12"
                 transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("Asia/Seoul")) }
-                data(getVerification(verificationId, friend.id)).path("verifiedOn").asString() shouldBe "2026-12-12"
+                data(getVerification(verificationId, friend.id)).path("verificationDate").asString() shouldBe "2026-12-12"
             }
 
             test("모임 밖 회원과 없는 인증은 같은 404로 응답하고 참여가 끝난 회원에게도 인증을 숨긴다") {
@@ -460,6 +513,10 @@ class VerificationQueryControllerTest(
                     "_0KZ8Q3V7R2M4T",
                     "1969-12-31T23:59:59Z_0KZ8Q3V7R2M4T",
                     "+10000-01-01T00:00:00Z_0KZ8Q3V7R2M4T",
+                    encodedCursor(-1L, "any-id".toByteArray()),
+                    encodedCursor(0L, byteArrayOf()),
+                    encodedCursor(0L, byteArrayOf(0xC3.toByte())),
+                    encodedCursor(0L, byteArrayOf(0)),
                 )
 
                 for (path in listOf(promiseVerificationsPath(promiseId), myVerificationsPath)) {
@@ -476,6 +533,27 @@ class VerificationQueryControllerTest(
                 }
             }
 
+            test("공통 커서는 TSID가 아닌 ID와 마이크로초 시각도 잃지 않고 이어 읽는다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id)
+                val timestamp = clock.instant().plusNanos(123456000)
+                val ids = listOf(verification(promiseId, timestamp), verification(promiseId, timestamp.minusNanos(1000)))
+
+                val first = data(getPage(promiseVerificationsPath(promiseId), owner.id, size = "1"))
+                val cursor = first.path("nextCursor").asString()
+                TimeCursor.parse(cursor).timestamp shouldBe timestamp
+                recordIds(data(getPage(promiseVerificationsPath(promiseId), owner.id, cursor))) shouldBe ids.drop(1)
+
+                val sharedCursor = TimeCursor.of(timestamp, "string-id_with-한글")
+                val decodedCursor = TimeCursor.parse(sharedCursor.encode())
+                decodedCursor.timestamp shouldBe timestamp
+                decodedCursor.id shouldBe sharedCursor.id
+
+                // 커서의 정수 표현 범위 끝에서도 잘못된 DB timestamp 입력 오류가 나지 않는다.
+                getPage(promiseVerificationsPath(promiseId), owner.id, encodedCursor(Long.MAX_VALUE, "arbitrary-id".toByteArray())).status shouldBe 200
+                getPage(myVerificationsPath, owner.id, encodedCursor(Long.MAX_VALUE, "arbitrary-id".toByteArray())).status shouldBe 200
+            }
+
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
                 val owner = user("owner")
                 val promiseId = promise(group(owner), owner.id)
@@ -486,6 +564,31 @@ class VerificationQueryControllerTest(
                 }
             }
         }
+    }
+
+    private fun withQueryCount(
+        expected: Long,
+        request: () -> MockHttpServletResponse,
+    ): MockHttpServletResponse {
+        val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+        statistics.isStatisticsEnabled = true
+        statistics.clear()
+
+        try {
+            val response = request()
+            statistics.prepareStatementCount shouldBe expected
+
+            return response
+        } finally {
+            statistics.isStatisticsEnabled = false
+        }
+    }
+
+    private fun encodedCursor(
+        epochMicros: Long,
+        idBytes: ByteArray,
+    ): String {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(ByteBuffer.allocate(Long.SIZE_BYTES + idBytes.size).putLong(epochMicros).put(idBytes).array())
     }
 
     private fun promiseVerificationsPath(
@@ -501,12 +604,13 @@ class VerificationQueryControllerTest(
         return getPage("/api/v1/verifications/$verificationId", userId)
     }
 
-    // 커서의 시각에는 URL에서 따로 인코딩해야 하는 문자가 있어 조회 조건을 요청 파라미터로 직접 넣는다.
+    // 서버가 내려준 커서를 그대로 돌려보내 이어 읽는다.
     private fun getPage(
         path: String,
         userId: String?,
         cursor: String? = null,
         size: String? = null,
+        recordSize: String? = null,
     ): MockHttpServletResponse {
         val builder = get(path)
         if (userId != null) {
@@ -518,6 +622,8 @@ class VerificationQueryControllerTest(
         if (size != null) {
             builder.param("size", size)
         }
+
+        recordSize?.let { builder.param("recordSize", it) }
 
         return mockMvc.perform(builder).andReturn().response
     }
@@ -547,7 +653,7 @@ class VerificationQueryControllerTest(
     private fun verifiedDates(
         recordsHolder: JsonNode,
     ): List<String> {
-        return recordsHolder.path("records").values().map { it.path("verifiedOn").asString() }
+        return recordsHolder.path("records").values().map { it.path("verificationDate").asString() }
     }
 
     private fun recordIds(
@@ -601,11 +707,11 @@ class VerificationQueryControllerTest(
 
     private fun verification(
         promiseId: String,
-        verifiedAt: Instant = clock.instant(),
+        recordedAt: Instant = clock.instant(),
     ): String {
         return transaction.execute {
-            val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = Verification.create(promiseId, content, verifiedAt, verifiedOn)
+            val verificationDate = recordedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+            val verification = Verification.create(promiseId, content, recordedAt, verificationDate)
             entityManager.persist(verification)
             verification.id
         }
