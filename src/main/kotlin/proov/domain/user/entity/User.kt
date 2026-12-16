@@ -113,6 +113,18 @@ class User(
         ): String {
             return Normalizer.normalize(nickname, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
         }
+
+        // 앱이 보낸 기기 시간대는 Asia/Seoul 같은 IANA 지역 이름만 받는다.
+        // +09:00 같은 고정 오프셋은 일광 절약 시간을 따라가지 못해 날짜 계산이 어긋나므로 거절한다.
+        internal fun parseTimeZone(
+            timeZone: String,
+        ): ZoneId {
+            if (timeZone !in ZoneId.getAvailableZoneIds()) {
+                throw CustomException(ErrorCode.INVALID_INPUT)
+            }
+
+            return ZoneId.of(timeZone)
+        }
     }
 
     // 표시 닉네임과 중복 비교 키를 함께 바꾼다. 이전 이름을 별도로 예약하거나 이력에 남기지 않는다.
