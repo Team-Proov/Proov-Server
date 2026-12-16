@@ -14,7 +14,7 @@ import proov.global.exception.ErrorCode
 import java.time.Clock
 import java.time.temporal.ChronoUnit
 
-// 일회용 로그인 시도의 발급, 조회, 사용 처리를 담당한다.
+// 일회용 로그인 시도의 발급, 조회, 사용 처리와 만료 행 정리를 담당한다.
 // 소셜 토큰 검증은 외부 호출이라 AuthFacade가 트랜잭션 밖에서 하고, 그 앞뒤의 DB 작업만 여기서 짧은 트랜잭션으로 처리한다.
 // 외부 검증에 걸린 시간만큼 만료 판정이 달라져야 하므로 각 메서드가 실행 시점의 시각을 직접 읽는다.
 @Service
@@ -77,5 +77,12 @@ class LoginAttemptService(
         if (loginAttemptRepository.markAsUsedIfAvailable(loginAttemptId, usedAt) != 1) {
             throw CustomException(ErrorCode.LOGIN_ATTEMPT_INVALID)
         }
+    }
+
+    // 만료된 시도는 사용 여부와 관계없이 다시 쓸 수 없으므로 한 배치씩 삭제한다.
+    @Transactional
+    fun deleteExpiredAttempts() {
+        val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        loginAttemptRepository.deleteExpiredBatch(now, properties.cleanupBatchSize)
     }
 }
