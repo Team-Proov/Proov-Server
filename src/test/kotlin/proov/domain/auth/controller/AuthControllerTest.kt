@@ -468,7 +468,7 @@ class AuthControllerTest(
                 zonedSignUp.status shouldBe 201
                 data(me(data(zonedSignUp).path("accessToken").asString())).path("timeZone").asString() shouldBe "America/New_York"
                 val plainProfile = data(me(plainAccessToken))
-                plainProfile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "timeZone")
+                plainProfile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "timeZone", "profilePhoto")
                 plainProfile.path("timeZone").isNull shouldBe true
             }
 
@@ -898,7 +898,7 @@ class AuthControllerTest(
 
                 response.status shouldBe 200
                 val profile = data(response)
-                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "timeZone")
+                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "timeZone", "profilePhoto")
                 profile.path("id").asString() shouldBe userId
                 profile.path("nickname").asString() shouldBe "갱신 이름"
                 data(me(accessToken)).path("nickname").asString() shouldBe "갱신 이름"
