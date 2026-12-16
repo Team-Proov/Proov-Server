@@ -52,6 +52,21 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, String> {
         revokedAt: Instant,
     )
 
+    // 회원탈퇴는 모든 기기의 세션을 한 번에 끝낸다. 이미 폐기한 토큰의 폐기 시각은 바꾸지 않는다.
+    @Modifying
+    @Query(
+        """
+            update RefreshToken token
+            set token.revokedAt = :revokedAt
+            where token.userId = :userId
+              and token.revokedAt is null
+        """,
+    )
+    fun revokeAllByUserId(
+        userId: String,
+        revokedAt: Instant,
+    )
+
     // 단순한 로그인 유효성 조건은 JPQL로 표현하고 회원 존재도 함께 확인한다.
     @Query(
         """
