@@ -8,7 +8,10 @@ import io.kotest.matchers.shouldBe
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.verify
+import jakarta.persistence.EntityManager
+import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
@@ -18,24 +21,34 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
+import proov.config.AdjustableClock
+import proov.config.AdjustableClockConfig
 import proov.domain.group.component.InviteCodeGenerator
+import proov.domain.group.entity.Group
+import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.policy.InviteCodePolicy
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
+import proov.domain.promise.entity.Promise
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
+import proov.domain.verification.entity.Verification
 import proov.fixtures.createGroupRequestFixture
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 @ApplyExtension(SpringExtension::class)
+@Import(AdjustableClockConfig::class)
 class GroupControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
@@ -44,16 +57,20 @@ class GroupControllerTest(
     @Autowired private val database: JdbcTemplate,
     @Autowired private val userRepository: UserRepository,
     @Autowired private val transactions: TransactionTemplate,
+    @Autowired private val entityManager: EntityManager,
+    @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
     @field:MockkSpyBean
     private lateinit var codeGenerator: InviteCodeGenerator
 
     private var userSequence = 0
+    private val today = LocalDate.of(2026, 12, 12)
 
     init {
         beforeTest {
             userSequence = 0
             clearMocks(codeGenerator)
+            clock.reset(Instant.parse("2026-12-12T03:00:00Z"))
         }
 
         context("POST /api/v1/groups") {
@@ -857,9 +874,15 @@ class GroupControllerTest(
             memberRepository.countByGroupId(group.id()) shouldBe 1L
         }
 
-        test("생성 완료 코드와 입장 실패 정보는 별도 조회 API 없이 각각의 응답에서 받는다") {
+        test("현재 초대 코드 조회는 invite-code 경로만 제공하고 이전 경로는 제공하지 않는다") {
             val owner = createUser()
             val group = data(create(owner))
+
+            val inviteCodeResponse = mockMvc.get("/api/v1/groups/${group.id()}/invite-code") {
+                with(jwt().jwt { it.subject(owner) })
+            }.andReturn().response
+            inviteCodeResponse.status shouldBe 200
+            data(inviteCodeResponse).path("inviteCode").asString() shouldBe group.code()
 
             assertError(
                 mockMvc.get("/api/v1/groups/${group.id()}/invitation-code") {
@@ -872,12 +895,604 @@ class GroupControllerTest(
                 ErrorCode.RESOURCE_NOT_FOUND,
             )
         }
+        context("GET /api/v1/groups") {
+            test("진행 중인 모임을 내가 만들거나 참가한 최신순으로 반환한다") {
+                val viewerUserId = createUser("조회 회원")
+                val ownerUserId = createUser("다른 모임장")
+                val firstGroup = createGroup(ownerUserId, "먼저 만든 모임")
+                val secondGroup = createGroup(ownerUserId, "나중에 만든 모임")
+                createGroup(viewerUserId, "내가 만든 모임")
+                endGroup(createGroup(viewerUserId, "종료된 모임").groupId, clock.instant())
+
+                // 모임이 만들어진 순서와 반대로 참가해 정렬 기준이 내 참가 시각임을 확인한다.
+                joinGroup(secondGroup.groupId, viewerUserId)
+                joinGroup(firstGroup.groupId, viewerUserId)
+
+                val groupNames = listOf("먼저 만든 모임", "나중에 만든 모임", "내가 만든 모임")
+                groupCards(viewerUserId).texts("groupName") shouldBe groupNames
+                groupCards(viewerUserId, "ONGOING").texts("groupName") shouldBe groupNames
+            }
+
+            test("종료된 모임은 종료 최신순으로 반환하고 진행 중인 모임과 섞지 않는다") {
+                val viewerUserId = createUser("조회 회원")
+                val firstGroup = createGroup(viewerUserId, "먼저 만든 모임")
+                val secondGroup = createGroup(viewerUserId, "나중에 만든 모임")
+                createGroup(viewerUserId, "진행 중인 모임")
+
+                // 나중에 만든 모임을 먼저 종료해 정렬 기준이 참가 시각이 아닌 종료 시각임을 확인한다.
+                val earlierEndedAt = clock.instant().minusSeconds(3600)
+                endGroup(secondGroup.groupId, earlierEndedAt)
+                endGroup(firstGroup.groupId, clock.instant())
+
+                val endedGroupCards = groupCards(viewerUserId, "ENDED")
+                endedGroupCards.texts("groupName") shouldBe listOf("먼저 만든 모임", "나중에 만든 모임")
+                endedGroupCards.texts("endedAt") shouldBe listOf(clock.instant().toString(), earlierEndedAt.toString())
+                val ongoingGroupCard = groupCards(viewerUserId).single()
+                ongoingGroupCard.path("groupName").asString() shouldBe "진행 중인 모임"
+                ongoingGroupCard.path("endedAt").isNull shouldBe true
+            }
+
+            test("모임 카드에 모임장 닉네임과 모임장을 포함한 현재 인원을 담는다") {
+                val ownerUserId = createUser("성실한 모임장")
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(ownerUserId, "아침 운동 모임")
+                joinGroup(group.groupId, viewerUserId)
+                joinGroup(group.groupId, createUser("함께하는 친구"))
+
+                val groupCard = groupCards(viewerUserId).single()
+                groupCard.properties().map { it.key }.toSet() shouldBe setOf(
+                    "groupId",
+                    "groupName",
+                    "ownerNickname",
+                    "currentMemberCount",
+                    "averageAchievementRate",
+                    "endedAt",
+                )
+                groupCard.path("groupId").asString() shouldBe group.groupId
+                groupCard.path("groupName").asString() shouldBe "아침 운동 모임"
+                groupCard.path("ownerNickname").asString() shouldBe "성실한 모임장"
+                groupCard.path("currentMemberCount").asLong() shouldBe 3L
+                groupCard.path("averageAchievementRate").asInt() shouldBe 0
+                groupCard.path("endedAt").isNull shouldBe true
+                groupCards(ownerUserId).single() shouldBe groupCard
+            }
+
+            test("모임 평균 달성률은 공약별 달성률의 평균을 반올림하고 공약이 없는 모임은 0이다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId, "공약이 있는 모임")
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                createGroup(viewerUserId, "공약이 없는 모임")
+
+                // 4일 동안 매일 1회가 목표인 공약에 1회 인증해 25%다.
+                createVerification(createPromise(group.ownerGroupMemberId, "책 읽기", endsOn = today.plusDays(3)))
+
+                // 3회가 목표인 공약은 4회 인증해도 100%까지만 센다. 두 공약의 평균 62.5%를 반올림한다.
+                val friendPromiseId = createPromise(friendGroupMemberId, "아침 달리기", endsOn = today.plusDays(2))
+                repeat(4) { createVerification(friendPromiseId) }
+
+                val groupCards = groupCards(viewerUserId)
+                groupCards.texts("groupName") shouldBe listOf("공약이 없는 모임", "공약이 있는 모임")
+                groupCards.numbers("averageAchievementRate") shouldBe listOf(0, 63)
+            }
+
+            test("참여 중인 모임이 없으면 빈 목록을 반환한다") {
+                val viewerUserId = createUser("조회 회원")
+                createGroup(createUser("다른 모임장"), "참여하지 않은 모임")
+
+                groupCards(viewerUserId).isEmpty shouldBe true
+                groupCards(viewerUserId, "ENDED").isEmpty shouldBe true
+            }
+
+            test("나간 모임과 삭제된 모임은 진행 중인 목록과 종료된 목록 어디에도 없다") {
+                val viewerUserId = createUser("조회 회원")
+                val ownerUserId = createUser("다른 모임장")
+                val leftGroup = createGroup(ownerUserId, "나간 모임")
+                softDelete(GroupMember::class.java, joinGroup(leftGroup.groupId, viewerUserId))
+                val deletedGroup = createGroup(ownerUserId, "삭제된 모임")
+                joinGroup(deletedGroup.groupId, viewerUserId)
+                softDelete(Group::class.java, deletedGroup.groupId)
+                val leftEndedGroup = createGroup(ownerUserId, "나간 종료 모임")
+                softDelete(GroupMember::class.java, joinGroup(leftEndedGroup.groupId, viewerUserId))
+                endGroup(leftEndedGroup.groupId, clock.instant())
+                joinGroup(createGroup(ownerUserId, "참여 중인 모임").groupId, viewerUserId)
+
+                groupCards(viewerUserId).texts("groupName") shouldBe listOf("참여 중인 모임")
+                groupCards(viewerUserId, "ENDED").isEmpty shouldBe true
+            }
+
+            test("모임장 참여가 남아 있지 않은 모임도 목록과 상세에 남기고 모임장 닉네임만 비운다") {
+                val ownerUserId = createUser("떠난 모임장")
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(ownerUserId, "종료된 모임")
+                joinGroup(group.groupId, viewerUserId)
+                endGroup(group.groupId, clock.instant())
+                softDelete(GroupMember::class.java, group.ownerGroupMemberId)
+
+                val groupCard = groupCards(viewerUserId, "ENDED").single()
+                groupCard.path("groupId").asString() shouldBe group.groupId
+                groupCard.has("ownerNickname") shouldBe true
+                groupCard.path("ownerNickname").isNull shouldBe true
+                groupCard.path("currentMemberCount").asLong() shouldBe 1L
+                groupDetail(viewerUserId, group.groupId).path("members").texts("memberNickname") shouldBe listOf("조회 회원")
+            }
+
+            test("status 값이 올바르지 않으면 400으로 응답한다") {
+                val response = requestGroups(createUser("조회 회원"), "UNKNOWN")
+
+                assertError(response, ErrorCode.INVALID_INPUT)
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                for (response in listOf(requestGroups(null), requestGroups("0000000000000"))) {
+                    assertError(response, ErrorCode.UNAUTHORIZED)
+                }
+            }
+
+            test("모임과 공약, 인증이 늘어도 목록을 읽는 쿼리 수는 같다") {
+                val viewerUserId = createUser("조회 회원")
+                val firstGroup = createGroup(viewerUserId, "처음 모임")
+                createVerification(createPromise(firstGroup.ownerGroupMemberId, "책 읽기"))
+                val statementCount = countStatements { requestGroups(viewerUserId) }
+
+                repeat(3) { groupIndex ->
+                    val group = createGroup(viewerUserId, "추가 모임 $groupIndex")
+                    val friendGroupMemberId = joinGroup(group.groupId, createUser("친구 $groupIndex"))
+                    repeat(3) { promiseIndex ->
+                        val promiseId = createPromise(friendGroupMemberId, "공약 $promiseIndex")
+                        repeat(2) { createVerification(promiseId) }
+                    }
+                }
+
+                // 회원 확인과 모임 요약, 인증 수를 포함한 공약을 각각 한 번씩 읽는다.
+                statementCount shouldBe 3L
+                countStatements { requestGroups(viewerUserId) } shouldBe statementCount
+                groupCards(viewerUserId).size() shouldBe 4
+            }
+        }
+
+        context("GET /api/v1/groups/{groupId}") {
+            test("모임 정보와 내 역할, 내 참여 ID, 현재 초대 코드를 반환한다") {
+                val ownerUserId = createUser("성실한 모임장")
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(ownerUserId, "아침 운동 모임")
+                val viewerGroupMemberId = joinGroup(group.groupId, viewerUserId)
+
+                val detail = groupDetail(viewerUserId, group.groupId)
+                detail.properties().map { it.key }.toSet() shouldBe setOf(
+                    "groupId",
+                    "groupName",
+                    "maxMemberCount",
+                    "currentMemberCount",
+                    "averageAchievementRate",
+                    "endedAt",
+                    "myRole",
+                    "myGroupMemberId",
+                    "members",
+                    "myPromises",
+                    "friendPromises",
+                    "todayVerifications",
+                    "nextTodayVerificationsCursor",
+                )
+                detail.path("groupId").asString() shouldBe group.groupId
+                detail.path("groupName").asString() shouldBe "아침 운동 모임"
+                detail.has("inviteCode") shouldBe false
+                detail.path("nextTodayVerificationsCursor").isNull shouldBe true
+                detail.path("maxMemberCount").asInt() shouldBe 10
+                detail.path("currentMemberCount").asLong() shouldBe 2L
+                detail.path("averageAchievementRate").asInt() shouldBe 0
+                detail.path("endedAt").isNull shouldBe true
+                detail.path("myRole").asString() shouldBe "MEMBER"
+                detail.path("myGroupMemberId").asString() shouldBe viewerGroupMemberId
+                for (fieldName in listOf("myPromises", "friendPromises", "todayVerifications")) {
+                    detail.path(fieldName).isArray shouldBe true
+                    detail.path(fieldName).isEmpty shouldBe true
+                }
+
+                val ownerDetail = groupDetail(ownerUserId, group.groupId)
+                ownerDetail.path("myRole").asString() shouldBe "OWNER"
+                ownerDetail.path("myGroupMemberId").asString() shouldBe group.ownerGroupMemberId
+
+            }
+
+            test("멤버는 모임장을 맨 앞에 두고 나머지는 참여한 순서로 반환한다") {
+                val group = createGroup(createUser("하늘 모임장"))
+                val firstGroupMemberId = joinGroup(group.groupId, createUser("다람쥐"))
+                val secondGroupMemberId = joinGroup(group.groupId, createUser("가을"))
+
+                // 참여 시각만으로 정렬하지 않는지 보려고 모임장의 참여 시각을 가장 늦게 옮긴다.
+                database.update("update group_members set created_at = created_at + interval '1 day' where id = ?", group.ownerGroupMemberId)
+
+                val members = groupDetail(createUserInGroup(group.groupId, "조회 회원"), group.groupId).path("members")
+                members.first().properties().map { it.key }.toSet() shouldBe setOf("groupMemberId", "memberNickname", "memberRole")
+                members.texts("memberNickname") shouldBe listOf("하늘 모임장", "다람쥐", "가을", "조회 회원")
+                members.texts("memberRole") shouldBe listOf("OWNER", "MEMBER", "MEMBER", "MEMBER")
+                members.texts("groupMemberId").take(3) shouldBe listOf(group.ownerGroupMemberId, firstGroupMemberId, secondGroupMemberId)
+            }
+
+            test("내 공약과 친구 공약을 나누고 각각 최근에 만든 공약부터 반환한다") {
+                val viewerUserId = createUser("조회 회원")
+                val friendUserId = createUser("함께하는 친구")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, friendUserId)
+                createPromise(group.ownerGroupMemberId, "책 읽기")
+                createPromise(friendGroupMemberId, "아침 달리기")
+                createPromise(group.ownerGroupMemberId, "물 마시기")
+                createPromise(friendGroupMemberId, "일기 쓰기")
+
+                val detail = groupDetail(viewerUserId, group.groupId)
+                detail.path("myPromises").texts("promiseTitle") shouldBe listOf("물 마시기", "책 읽기")
+                detail.path("myPromises").texts("authorNickname") shouldBe listOf("조회 회원", "조회 회원")
+                detail.path("friendPromises").texts("promiseTitle") shouldBe listOf("일기 쓰기", "아침 달리기")
+                detail.path("friendPromises").texts("authorNickname") shouldBe listOf("함께하는 친구", "함께하는 친구")
+
+                // 같은 모임을 친구가 조회하면 내 공약과 친구 공약이 서로 바뀐다.
+                val friendDetail = groupDetail(friendUserId, group.groupId)
+                friendDetail.path("myPromises").texts("promiseTitle") shouldBe listOf("일기 쓰기", "아침 달리기")
+                friendDetail.path("friendPromises").texts("promiseTitle") shouldBe listOf("물 마시기", "책 읽기")
+            }
+
+            test("공약 카드에 목표와 기간, 달성률을 담고 주간 공약의 마지막 주는 포함된 날만큼만 목표로 센다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+
+                // 월요일에 시작해 다음 주 화요일에 끝나는 주 3일, 하루 2회 공약이다.
+                // 첫 주는 3일, 이틀만 포함된 마지막 주는 2일을 세어 목표는 (3 + 2) × 2 = 10회다.
+                val startsOn = LocalDate.of(2026, 12, 7)
+                val weeklyPromiseId = createPromise(group.ownerGroupMemberId, "주간 운동", 3, 2, startsOn, startsOn.plusDays(8))
+                repeat(4) { createVerification(weeklyPromiseId) }
+
+                // 3회가 목표인 공약은 4회 인증해도 100을 넘지 않고, 인증이 없는 공약은 0이다.
+                val exceededPromiseId = createPromise(friendGroupMemberId, "아침 달리기", endsOn = today.plusDays(2))
+                repeat(4) { createVerification(exceededPromiseId) }
+                createPromise(friendGroupMemberId, "일기 쓰기")
+
+                val detail = groupDetail(viewerUserId, group.groupId)
+                val weeklyPromiseCard = detail.path("myPromises").single()
+                weeklyPromiseCard.properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId",
+                    "promiseTitle",
+                    "authorNickname",
+                    "weeklyTargetDays",
+                    "dailyTargetCount",
+                    "startsOn",
+                    "endsOn",
+                    "achievementRate",
+                )
+                weeklyPromiseCard.path("promiseId").asString() shouldBe weeklyPromiseId
+                weeklyPromiseCard.path("promiseTitle").asString() shouldBe "주간 운동"
+                weeklyPromiseCard.path("authorNickname").asString() shouldBe "조회 회원"
+                weeklyPromiseCard.path("weeklyTargetDays").asInt() shouldBe 3
+                weeklyPromiseCard.path("dailyTargetCount").asInt() shouldBe 2
+                weeklyPromiseCard.path("startsOn").asString() shouldBe "2026-12-07"
+                weeklyPromiseCard.path("endsOn").asString() shouldBe "2026-12-15"
+                weeklyPromiseCard.path("achievementRate").asInt() shouldBe 40
+                detail.path("friendPromises").texts("promiseTitle") shouldBe listOf("일기 쓰기", "아침 달리기")
+                detail.path("friendPromises").numbers("achievementRate") shouldBe listOf(0, 100)
+            }
+
+            test("모임 평균 달성률과 현재 인원은 목록의 모임 카드와 같은 값이다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                createVerification(createPromise(group.ownerGroupMemberId, "책 읽기", endsOn = today.plusDays(3)))
+                val friendPromiseId = createPromise(friendGroupMemberId, "아침 달리기", endsOn = today.plusDays(2))
+                repeat(4) { createVerification(friendPromiseId) }
+
+                val detail = groupDetail(viewerUserId, group.groupId)
+                val groupCard = groupCards(viewerUserId).single()
+                detail.path("averageAchievementRate").asInt() shouldBe 63
+                groupCard.path("averageAchievementRate").asInt() shouldBe 63
+                detail.path("currentMemberCount").asLong() shouldBe 2L
+                groupCard.path("currentMemberCount").asLong() shouldBe 2L
+                detail.path("members").size() shouldBe 2
+            }
+
+            test("오늘의 인증 첫 페이지는 공통 기본 크기 20건과 다음 커서를 반환한다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val myPromiseId = createPromise(group.ownerGroupMemberId, "책 읽기")
+                val friendPromiseId = createPromise(joinGroup(group.groupId, createUser("함께하는 친구")), "아침 달리기")
+
+                // 같은 시각에 남긴 인증도 ID로 순서가 정해지고, 기본 페이지 다음을 이어 읽을 수 있다.
+                val dayStartsAt = Instant.parse("2026-12-11T15:00:00Z")
+                val verificationIds = (0L until 24L).map { index ->
+                    val promiseId = if (index % 2 == 0L) myPromiseId else friendPromiseId
+                    createVerification(promiseId, dayStartsAt.plusSeconds(60 * minOf(index, 22L)), "오늘의 실천을 기록한 ${index}번째 인증입니다.")
+                }
+
+                val todayVerifications = groupDetail(viewerUserId, group.groupId).path("todayVerifications")
+                todayVerifications.texts("verificationId") shouldBe verificationIds.reversed().take(20)
+                val latestVerification = todayVerifications.first()
+                latestVerification.properties().map { it.key }.toSet() shouldBe setOf(
+                    "verificationId",
+                    "promiseId",
+                    "promiseTitle",
+                    "authorNickname",
+                    "content",
+                    "recordedAt",
+                    "verificationDate",
+                )
+                latestVerification.path("promiseId").asString() shouldBe friendPromiseId
+                latestVerification.path("promiseTitle").asString() shouldBe "아침 달리기"
+                latestVerification.path("authorNickname").asString() shouldBe "함께하는 친구"
+                latestVerification.path("content").asString() shouldBe "오늘의 실천을 기록한 23번째 인증입니다."
+                latestVerification.path("recordedAt").asString() shouldBe "2026-12-11T15:22:00Z"
+                todayVerifications.last().path("promiseTitle").asString() shouldBe "책 읽기"
+                todayVerifications.last().path("authorNickname").asString() shouldBe "조회 회원"
+
+                val nextCursor = groupDetail(viewerUserId, group.groupId).path("nextTodayVerificationsCursor").asString()
+                nextCursor shouldBe verificationIds.reversed()[19]
+                val remainingPage = data(requestGroupVerifications(viewerUserId, group.groupId, cursor = nextCursor))
+                remainingPage.path("records").texts("verificationId") shouldBe verificationIds.reversed().drop(20)
+                remainingPage.path("nextCursor").isNull shouldBe true
+            }
+
+            test("오늘의 인증은 조회한 회원 시간대의 자정부터 다음 자정 전까지다") {
+                // 로스앤젤레스는 12월 12일 01:00, 서울은 12월 12일 18:00이다.
+                clock.reset(Instant.parse("2026-12-12T09:00:00Z"))
+                val westernUserId = createUser("서쪽 회원", ZoneId.of("America/Los_Angeles"))
+                val easternUserId = createUser("동쪽 회원")
+                val group = createGroup(westernUserId)
+                joinGroup(group.groupId, easternUserId)
+                val promiseId = createPromise(group.ownerGroupMemberId, "책 읽기")
+                val seoulDayStartsAt = Instant.parse("2026-12-11T15:00:00Z")
+                val losAngelesDayStartsAt = Instant.parse("2026-12-12T08:00:00Z")
+                val recordedAts = listOf(
+                    seoulDayStartsAt.minusSeconds(1),
+                    seoulDayStartsAt,
+                    losAngelesDayStartsAt.minusSeconds(1),
+                    losAngelesDayStartsAt,
+                    seoulDayStartsAt.plusSeconds(86_399),
+                    seoulDayStartsAt.plusSeconds(86_400),
+                    losAngelesDayStartsAt.plusSeconds(86_399),
+                    losAngelesDayStartsAt.plusSeconds(86_400),
+                )
+                recordedAts.forEach { createVerification(promiseId, it) }
+
+                // 시간대가 없는 회원은 서울 날짜로, 시간대가 있는 회원은 자기 현지 날짜로 같은 모임의 오늘을 다르게 본다.
+                val seoulRecordedAts = listOf(recordedAts[4], recordedAts[3], recordedAts[2], recordedAts[1])
+                val losAngelesRecordedAts = listOf(recordedAts[6], recordedAts[5], recordedAts[4], recordedAts[3])
+                todayRecordedAts(easternUserId, group.groupId) shouldBe seoulRecordedAts.map { it.toString() }
+                todayRecordedAts(westernUserId, group.groupId) shouldBe losAngelesRecordedAts.map { it.toString() }
+            }
+
+            test("일광 절약 시간으로 23시간인 날도 조회한 회원의 다음 자정에서 오늘이 끝난다") {
+                // 뉴욕은 2026-03-08 02:00에 시계를 한 시간 앞당긴다. 이날 자정은 05:00Z, 다음 자정은 04:00Z다.
+                clock.reset(Instant.parse("2026-03-08T12:00:00Z"))
+                val viewerUserId = createUser("뉴욕 회원", ZoneId.of("America/New_York"))
+                val group = createGroup(viewerUserId)
+                val promiseId = createPromise(group.ownerGroupMemberId, "책 읽기", startsOn = LocalDate.of(2026, 3, 8))
+                val recordedAts = listOf("2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z", "2026-03-09T03:59:59Z", "2026-03-09T04:00:00Z")
+                recordedAts.forEach { createVerification(promiseId, Instant.parse(it)) }
+
+                todayRecordedAts(viewerUserId, group.groupId) shouldBe listOf("2026-03-09T03:59:59Z", "2026-03-08T05:00:00Z")
+            }
+
+            test("삭제한 공약과 인증, 모임을 나간 멤버의 기록은 목록과 상세에서 모두 제외한다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                val leftGroupMemberId = joinGroup(group.groupId, createUser("나간 멤버"))
+
+                // 4회가 목표인 내 공약에는 삭제하지 않은 인증 2건만 남긴다.
+                val myPromiseId = createPromise(group.ownerGroupMemberId, "책 읽기", endsOn = today.plusDays(3))
+                val verificationIds = listOf(createVerification(myPromiseId), createVerification(myPromiseId))
+                softDelete(Verification::class.java, createVerification(myPromiseId))
+
+                // 삭제한 공약과 나간 멤버의 공약은 목표를 채웠더라도 화면과 평균에서 빠져야 한다.
+                val deletedPromiseId = createPromise(friendGroupMemberId, "삭제한 공약", endsOn = today.plusDays(2))
+                repeat(3) { createVerification(deletedPromiseId) }
+                softDelete(Promise::class.java, deletedPromiseId)
+                val leftMemberPromiseId = createPromise(leftGroupMemberId, "나간 멤버 공약", endsOn = today.plusDays(2))
+                repeat(3) { createVerification(leftMemberPromiseId) }
+                softDelete(GroupMember::class.java, leftGroupMemberId)
+
+                val detail = groupDetail(viewerUserId, group.groupId)
+                detail.path("currentMemberCount").asLong() shouldBe 2L
+                detail.path("members").texts("memberNickname") shouldBe listOf("조회 회원", "함께하는 친구")
+                detail.path("myPromises").texts("promiseTitle") shouldBe listOf("책 읽기")
+                detail.path("myPromises").single().path("achievementRate").asInt() shouldBe 50
+                detail.path("friendPromises").isEmpty shouldBe true
+                detail.path("averageAchievementRate").asInt() shouldBe 50
+                detail.path("todayVerifications").texts("verificationId") shouldBe verificationIds.reversed()
+                val groupCard = groupCards(viewerUserId).single()
+                groupCard.path("currentMemberCount").asLong() shouldBe 2L
+                groupCard.path("averageAchievementRate").asInt() shouldBe 50
+            }
+
+            test("종료된 모임도 현재 참여자는 기록을 조회할 수 있고 초대 코드는 받지 않는다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(createUser("성실한 모임장"))
+                val viewerGroupMemberId = joinGroup(group.groupId, viewerUserId)
+                val verificationId = createVerification(createPromise(viewerGroupMemberId, "책 읽기", endsOn = today.plusDays(3)))
+                endGroup(group.groupId, clock.instant())
+
+                val detail = groupDetail(viewerUserId, group.groupId)
+                detail.path("endedAt").asString() shouldBe clock.instant().toString()
+                detail.has("inviteCode") shouldBe false
+                detail.path("members").texts("memberNickname") shouldBe listOf("성실한 모임장", "조회 회원")
+                detail.path("myPromises").single().path("achievementRate").asInt() shouldBe 25
+                detail.path("averageAchievementRate").asInt() shouldBe 25
+                detail.path("todayVerifications").texts("verificationId") shouldBe listOf(verificationId)
+            }
+
+            test("모임 밖 회원과 나간 회원, 없는 모임과 삭제된 모임은 모두 같은 404로 응답한다") {
+                val ownerUserId = createUser("성실한 모임장")
+                val outsiderUserId = createUser("모임 밖 회원")
+                val leftUserId = createUser("나간 회원")
+                val group = createGroup(ownerUserId)
+                softDelete(GroupMember::class.java, joinGroup(group.groupId, leftUserId))
+                val deletedGroup = createGroup(ownerUserId, "삭제된 모임")
+                softDelete(Group::class.java, deletedGroup.groupId)
+
+                // ID의 형식은 따로 검증하지 않고 일치하는 모임이 없는 경우와 같은 오류로 응답한다.
+                val responses = listOf(
+                    requestGroupDetail(outsiderUserId, group.groupId),
+                    requestGroupDetail(leftUserId, group.groupId),
+                    requestGroupDetail(ownerUserId, "0000000000000"),
+                    requestGroupDetail(ownerUserId, "not-a-group-id"),
+                    requestGroupDetail(ownerUserId, deletedGroup.groupId),
+                )
+                for (response in responses) {
+                    assertError(response, ErrorCode.GROUP_NOT_FOUND)
+                }
+                requestGroupDetail(ownerUserId, group.groupId).status shouldBe 200
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                val group = createGroup(createUser("성실한 모임장"))
+
+                for (response in listOf(requestGroupDetail(null, group.groupId), requestGroupDetail("0000000000000", group.groupId))) {
+                    assertError(response, ErrorCode.UNAUTHORIZED)
+                }
+            }
+
+            test("멤버와 공약, 인증이 늘어도 상세를 읽는 쿼리 수는 같다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
+                val statementCount = countStatements { requestGroupDetail(viewerUserId, group.groupId) }
+
+                repeat(4) { memberIndex ->
+                    val friendGroupMemberId = joinGroup(group.groupId, createUser("친구 $memberIndex"))
+                    repeat(3) { promiseIndex ->
+                        val promiseId = createPromise(friendGroupMemberId, "공약 $promiseIndex")
+                        repeat(2) { createVerification(promiseId) }
+                    }
+                }
+
+                // 회원 확인과 모임 요약, 멤버, 인증 수를 포함한 공약, 오늘의 인증을 각각 한 번씩 읽는다.
+                statementCount shouldBe 5L
+                countStatements { requestGroupDetail(viewerUserId, group.groupId) } shouldBe statementCount
+                groupDetail(viewerUserId, group.groupId).path("friendPromises").size() shouldBe 12
+            }
+        }
+
+        context("GET /api/v1/groups/{groupId}/invite-code") {
+            test("모임장과 현재 멤버에게 현재 코드를 반환하고 교체된 코드도 새로 읽는다") {
+                val ownerId = createUser("모임장")
+                val memberId = createUser("멤버")
+                val group = createGroup(ownerId)
+                joinGroup(group.groupId, memberId)
+
+                for (userId in listOf(ownerId, memberId)) {
+                    val response = requestInviteCode(userId, group.groupId)
+                    response.status shouldBe 200
+                    data(response).properties().map { it.key }.toSet() shouldBe setOf("groupId", "inviteCode")
+                    data(response).path("inviteCode").asString() shouldBe group.inviteCode
+                }
+
+                transactions.executeWithoutResult { entityManager.find(Group::class.java, group.groupId).replaceInviteCode("NEWCODE1") }
+
+                data(requestInviteCode(memberId, group.groupId)).path("inviteCode").asString() shouldBe "NEWCODE1"
+                countStatements { requestInviteCode(memberId, group.groupId) } shouldBe 2L
+            }
+
+            test("종료 모임은 초대할 수 없고 상세 기록은 계속 조회할 수 있다") {
+                val ownerId = createUser("모임장")
+                val group = createGroup(ownerId)
+                endGroup(group.groupId, clock.instant())
+
+                val response = requestInviteCode(ownerId, group.groupId)
+                assertError(response, ErrorCode.GROUP_ENDED)
+                groupDetail(ownerId, group.groupId).has("inviteCode") shouldBe false
+            }
+
+            test("비참여자, 나간 회원, 삭제되거나 없는 모임에는 코드를 노출하지 않는다") {
+                val ownerId = createUser("모임장")
+                val outsiderId = createUser("외부 회원")
+                val leftUserId = createUser("나간 회원")
+                val group = createGroup(ownerId)
+                softDelete(GroupMember::class.java, joinGroup(group.groupId, leftUserId))
+                val deletedGroup = createGroup(ownerId, "삭제 모임")
+                softDelete(Group::class.java, deletedGroup.groupId)
+
+                for ((userId, groupId) in listOf(outsiderId to group.groupId, leftUserId to group.groupId, ownerId to deletedGroup.groupId, ownerId to "unknown")) {
+                    val response = requestInviteCode(userId, groupId)
+                    assertError(response, ErrorCode.GROUP_NOT_FOUND)
+                }
+            }
+
+            test("미인증 요청과 실제 회원이 없는 토큰은 401로 응답한다") {
+                val group = createGroup(createUser("모임장"))
+
+                for (userId in listOf(null, "0000000000000")) {
+                    val response = requestInviteCode(userId, group.groupId)
+                    assertError(response, ErrorCode.UNAUTHORIZED)
+                }
+            }
+        }
+
+        context("GET /api/v1/groups/{groupId}/verifications") {
+            test("같은 시각의 인증도 커서로 중복 없이 읽고 중간에 새 인증이 추가되어도 페이지가 밀리지 않는다") {
+                val ownerId = createUser("모임장")
+                val group = createGroup(ownerId)
+                val promiseId = createPromise(group.ownerGroupMemberId, "책 읽기")
+                val verificationIds = (1..5).map { createVerification(promiseId) }.reversed()
+
+                val firstPage = data(requestGroupVerifications(ownerId, group.groupId, size = "2"))
+                firstPage.path("records").texts("verificationId") shouldBe verificationIds.take(2)
+                firstPage.path("nextCursor").asString() shouldBe verificationIds[1]
+                createVerification(promiseId)
+
+                val secondPage = data(requestGroupVerifications(ownerId, group.groupId, firstPage.path("nextCursor").asString(), "2"))
+                secondPage.path("records").texts("verificationId") shouldBe verificationIds.subList(2, 4)
+                val lastPage = data(requestGroupVerifications(ownerId, group.groupId, secondPage.path("nextCursor").asString(), "2"))
+                lastPage.path("records").texts("verificationId") shouldBe verificationIds.drop(4)
+                lastPage.path("nextCursor").isNull shouldBe true
+            }
+
+            test("size 범위와 커서 길이를 검증하고 없는 커서는 빈 페이지를 반환한다") {
+                val ownerId = createUser("모임장")
+                val group = createGroup(ownerId)
+                createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
+
+                for (size in listOf("0", "101", "text")) {
+                    val response = requestGroupVerifications(ownerId, group.groupId, size = size)
+                    assertError(response, ErrorCode.INVALID_INPUT)
+                }
+                requestGroupVerifications(ownerId, group.groupId, cursor = "bad").status shouldBe 400
+                data(requestGroupVerifications(ownerId, group.groupId, cursor = "0000000000000")).path("records").isEmpty shouldBe true
+                data(requestGroupVerifications(ownerId, group.groupId, size = "100")).path("records").size() shouldBe 1
+            }
+
+            test("인증이 없어도 성공하며 종료된 모임도 조회한다") {
+                val ownerId = createUser("모임장")
+                val group = createGroup(ownerId)
+                endGroup(group.groupId, clock.instant())
+
+                val response = requestGroupVerifications(ownerId, group.groupId)
+                response.status shouldBe 200
+                data(response).path("records").isEmpty shouldBe true
+                data(response).path("nextCursor").isNull shouldBe true
+                countStatements { requestGroupVerifications(ownerId, group.groupId) } shouldBe 3L
+
+                createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
+                countStatements { requestGroupVerifications(ownerId, group.groupId) } shouldBe 3L
+            }
+
+            test("비참여자와 없는 모임은 인증 조회 전에 거절하고 미인증 요청은 401로 응답한다") {
+                val ownerId = createUser("모임장")
+                val outsiderId = createUser("외부 회원")
+                val group = createGroup(ownerId)
+
+                countStatements(404) { requestGroupDetail(outsiderId, group.groupId) } shouldBe 2L
+                countStatements(404) { requestGroupVerifications(outsiderId, group.groupId) } shouldBe 2L
+                countStatements(404) { requestGroupVerifications(ownerId, "unknown") } shouldBe 2L
+                requestGroupVerifications(null, group.groupId).status shouldBe 401
+                requestGroupVerifications("0000000000000", group.groupId).status shouldBe 401
+            }
+        }
     }
 
-    private fun createUser(): String {
+    private fun createUser(
+        nickname: String? = null,
+        timeZone: ZoneId? = null,
+    ): String {
         userSequence++
-        val nickname = "모임회원$userSequence"
-        val user = User.create(SocialProvider.GOOGLE, "group-user-$userSequence", nickname, nickname)
+        val user = User.create(SocialProvider.GOOGLE, "group-user-$userSequence", nickname ?: "모임회원$userSequence")
+        timeZone?.let(user::updateTimeZone)
 
         return userRepository.saveAndFlush(user).id
     }
@@ -1022,4 +1637,204 @@ class GroupControllerTest(
             executor.shutdownNow()
         }
     }
+
+    private fun createUserInGroup(
+        groupId: String,
+        nickname: String,
+    ): String {
+        val userId = createUser(nickname)
+        joinGroup(groupId, userId)
+
+        return userId
+    }
+
+    // 조회 테스트도 기존 생성 요청 헬퍼와 FixtureMonkey 요청값으로 실제 모임을 준비한다.
+    private fun createGroup(
+        ownerUserId: String,
+        groupName: String = "책 읽는 모임",
+    ): GroupFixture {
+        val response = create(ownerUserId, createGroupRequestFixture(name = groupName))
+        response.status shouldBe 201
+
+        val group = data(response)
+        val ownerGroupMemberId = requireNotNull(memberRepository.findByGroupIdAndUserId(group.id(), ownerUserId)).id
+
+        return GroupFixture(group.id(), group.code(), ownerGroupMemberId)
+    }
+
+    private fun joinGroup(
+        groupId: String,
+        userId: String,
+    ): String {
+        val group = groupRepository.findById(groupId).orElseThrow()
+        val response = join(userId, group.inviteCode, groupId)
+        assertJoinSuccess(response)
+
+        return requireNotNull(memberRepository.findByGroupIdAndUserId(groupId, userId)).id
+    }
+
+    private fun endGroup(
+        groupId: String,
+        endedAt: Instant,
+    ) {
+        transactions.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(endedAt) }
+    }
+
+    private fun createPromise(
+        groupMemberId: String,
+        title: String,
+        weeklyTargetDays: Int = 7,
+        dailyTargetCount: Int = 1,
+        startsOn: LocalDate = today,
+        endsOn: LocalDate = startsOn.plusDays(27),
+    ): String {
+        return transactions.execute {
+            // 시작일을 요청한 날로 넘겨 지난 날짜에 시작한 공약도 생성 규칙을 그대로 거치게 한다.
+            val promise = Promise.create(groupMemberId, title, weeklyTargetDays, dailyTargetCount, startsOn, endsOn, startsOn)
+            entityManager.persist(promise)
+
+            promise.id
+        }
+    }
+
+    private fun createVerification(
+        promiseId: String,
+        recordedAt: Instant = clock.instant(),
+        content: String = "오늘도 공약을 실천하고 인증을 남겼어요.",
+    ): String {
+        return transactions.execute {
+            val verifiedOn = recordedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+            val verification = Verification.create(promiseId, content, recordedAt, verifiedOn)
+            entityManager.persist(verification)
+
+            verification.id
+        }
+    }
+
+    // 운영 코드의 삭제와 같은 경로인 엔티티의 @SQLDelete로 소프트 삭제한다.
+    private fun softDelete(
+        entityClass: Class<*>,
+        id: String,
+    ) {
+        transactions.executeWithoutResult { entityManager.remove(entityManager.find(entityClass, id)) }
+    }
+
+    private fun requestInviteCode(
+        userId: String?,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return requestReadEndpoint(userId, "/api/v1/groups/$groupId/invite-code")
+    }
+
+    private fun requestGroupVerifications(
+        userId: String?,
+        groupId: String,
+        cursor: String? = null,
+        size: String? = null,
+    ): MockHttpServletResponse {
+        return requestReadEndpoint(userId, "/api/v1/groups/$groupId/verifications", cursor, size)
+    }
+
+    private fun requestReadEndpoint(
+        userId: String?,
+        path: String,
+        cursor: String? = null,
+        size: String? = null,
+    ): MockHttpServletResponse {
+        return mockMvc.get(path) {
+            if (userId != null) {
+                with(jwt().jwt { it.subject(userId) })
+            }
+            cursor?.let { param("cursor", it) }
+            size?.let { param("size", it) }
+        }.andReturn().response
+    }
+
+    private fun requestGroups(
+        userId: String?,
+        status: String? = null,
+    ): MockHttpServletResponse {
+        return mockMvc.get("/api/v1/groups") {
+            if (userId != null) {
+                with(jwt().jwt { it.subject(userId) })
+            }
+            status?.let { param("status", it) }
+        }.andReturn().response
+    }
+
+    private fun requestGroupDetail(
+        userId: String?,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return requestReadEndpoint(userId, "/api/v1/groups/$groupId")
+    }
+
+    private fun groupCards(
+        userId: String,
+        status: String? = null,
+    ): JsonNode {
+        val response = requestGroups(userId, status)
+        response.status shouldBe 200
+        val groupCards = data(response).path("groups")
+        groupCards.isArray shouldBe true
+
+        return groupCards
+    }
+
+    private fun groupDetail(
+        userId: String,
+        groupId: String,
+    ): JsonNode {
+        val response = requestGroupDetail(userId, groupId)
+        response.status shouldBe 200
+
+        return data(response)
+    }
+
+    private fun todayRecordedAts(
+        userId: String,
+        groupId: String,
+    ): List<String> {
+        val detailTimes = groupDetail(userId, groupId).path("todayVerifications").texts("recordedAt")
+        val verificationResponse = requestGroupVerifications(userId, groupId)
+        verificationResponse.status shouldBe 200
+        data(verificationResponse).path("records").texts("recordedAt") shouldBe detailTimes
+
+        return detailTimes
+    }
+
+    private fun JsonNode.texts(
+        fieldName: String,
+    ): List<String> {
+        return values().map { it.path(fieldName).asString() }
+    }
+
+    private fun JsonNode.numbers(
+        fieldName: String,
+    ): List<Int> {
+        return values().map { it.path(fieldName).asInt() }
+    }
+
+    // 요청 한 번에 Hibernate가 준비한 SQL 문장 수를 센다. 데이터가 늘어도 같은 수인지 비교하는 데 쓴다.
+    private fun countStatements(
+        expectedStatus: Int = 200,
+        request: () -> MockHttpServletResponse,
+    ): Long {
+        val statistics = entityManager.entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+        statistics.isStatisticsEnabled = true
+        statistics.clear()
+        try {
+            request().status shouldBe expectedStatus
+
+            return statistics.prepareStatementCount
+        } finally {
+            statistics.isStatisticsEnabled = false
+        }
+    }
+
+    private data class GroupFixture(
+        val groupId: String,
+        val inviteCode: String,
+        val ownerGroupMemberId: String,
+    )
 }
