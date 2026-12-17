@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.Query
 import proov.domain.group.entity.Group
 import proov.domain.group.enums.GroupMemberRole
 
-interface GroupRepository : JpaRepository<Group, String> {
+interface GroupRepository : JpaRepository<Group, String>, GroupRepositoryCustom {
     fun findByInviteCode(
         inviteCode: String,
     ): Group?
