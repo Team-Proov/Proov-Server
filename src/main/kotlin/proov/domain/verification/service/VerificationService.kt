@@ -1,13 +1,95 @@
 package proov.domain.verification.service
 
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.entity.Promise
+import proov.domain.promise.enums.VerificationMethod
+import proov.domain.verification.dto.command.CreateVerificationCommand
+import proov.domain.verification.dto.command.GetMyVerificationsCommand
+import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
+import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
+import proov.domain.verification.dto.projection.VerificationProjection
+import proov.domain.verification.entity.Verification
 import proov.domain.verification.repository.VerificationRepository
+import proov.global.common.pagination.CursorPage
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
+import java.time.Instant
+import java.time.LocalDate
 
 @Service
 class VerificationService(
     private val verificationRepository: VerificationRepository,
 ) {
-    // 단일 COUNT 조회이므로 서비스 트랜잭션을 별도로 열지 않는다.
+    @Transactional
+    fun createVerification(
+        command: CreateVerificationCommand,
+        promise: Promise,
+        recordedAt: Instant,
+        verificationDate: LocalDate,
+    ): Verification {
+        // 파사드에서 회원 시간대로 계산한 날짜를 잠근 공약의 기간과 비교한다. 양 끝 날짜 모두 포함한다.
+        if (verificationDate !in promise.startsOn..promise.endsOn) {
+            throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
+        }
+
+        // 공약에서 고른 인증 방식을 빠짐없이 제출해야 한다. 이 API는 글만 받으므로 글만 고른 공약에만 등록한다.
+        // 글과 사진을 함께 고른 공약은 사진 인증이 들어온 뒤 둘을 같이 보내야 한다.
+        if (promise.verificationMethods != setOf(VerificationMethod.TEXT)) {
+            throw CustomException(ErrorCode.VERIFICATION_METHOD_MISMATCH)
+        }
+
+        val verification = Verification.create(promise.id, command.content, recordedAt, verificationDate)
+
+        return verificationRepository.save(verification)
+    }
+
+    // 공약 하나의 인증 내역 한 페이지다. 조회 권한은 파사드가 먼저 확인한다.
+    fun getPromiseVerifications(
+        command: GetPromiseVerificationsCommand,
+    ): CursorPage<VerificationProjection> {
+        // 다음 페이지가 있는지 알기 위해 요청한 건수보다 한 건 더 읽는다.
+        val limit = command.size + 1
+        val fetchedVerifications = verificationRepository.findPromiseVerifications(
+            command.promiseId,
+            command.cursor,
+            limit,
+        )
+
+        return CursorPage.of(fetchedVerifications, command.size) { it.verificationId }
+    }
+
+    // 나의 인증 기록에서 공약 묶음의 머리 정보 한 페이지다. 내가 인증을 남긴 공약을 최근에 인증한 순서로 읽는다.
+    fun getMyPromiseSummaries(
+        userId: String,
+        command: GetMyVerificationsCommand,
+    ): CursorPage<MyPromiseVerificationSummaryProjection> {
+        // 다음 페이지가 있는지 알기 위해 요청한 건수보다 한 건 더 읽는다.
+        val limit = command.size + 1
+        val fetchedSummaries = verificationRepository.findMyPromiseSummaries(userId, command.cursor, limit)
+
+        // 다음 공약 묶음은 이 페이지 마지막 공약의 최신 인증 ID보다 오래된 것부터 읽는다.
+        return CursorPage.of(fetchedSummaries, command.size) { it.latestVerificationId }
+    }
+
+    // 나의 인증 기록에서 공약마다 함께 보여 줄 최신 인증이다. 공약 ID별 한 페이지씩 묶어 반환한다.
+    fun getLatestVerificationPages(
+        promiseIds: List<String>,
+        recordSize: Int,
+    ): Map<String, CursorPage<VerificationProjection>> {
+        // 인증을 남긴 공약이 없으면 조회를 보내지 않는다.
+        if (promiseIds.isEmpty()) {
+            return emptyMap()
+        }
+
+        // 공약마다 한 건 더 읽어, 그 공약에 이어 읽을 인증이 남았는지 함께 판단한다.
+        val limitPerPromise = recordSize + 1
+        val fetchedVerifications = verificationRepository.findLatestVerifications(promiseIds, limitPerPromise)
+
+        return fetchedVerifications.groupBy { it.promiseId }
+            .mapValues { CursorPage.of(it.value, recordSize) { verification -> verification.verificationId } }
+    }
+
     fun countByPromiseId(
         promiseId: String,
     ): Long {

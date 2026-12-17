@@ -46,6 +46,15 @@ class UserService(
         return userRepository.findBySocialAccountForUpdate(socialProvider, socialId)
     }
 
+    // 기본 REQUIRED 전파로 인증 등록 트랜잭션에 참여한다. 인증 저장이 롤백되면 온보딩 완료도 함께 되돌아간다.
+    @Transactional
+    fun completeOnboarding(
+        userId: String,
+    ) {
+        // 같은 트랜잭션에서 이미 읽은 회원을 다시 사용하며, 바뀐 값은 커밋할 때 한 번 저장된다.
+        getById(userId).completeOnboarding()
+    }
+
     @Transactional(readOnly = true)
     fun findBySocialAccount(
         socialProvider: SocialProvider,
