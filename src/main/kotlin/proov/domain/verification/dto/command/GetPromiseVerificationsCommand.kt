@@ -1,9 +1,8 @@
 package proov.domain.verification.dto.command
 
-import proov.global.common.pagination.TimeCursor
-
-// 요청에서 형식을 확인한 커서와 한 번에 읽을 건수로 인증 목록을 조회한다. 첫 페이지는 커서가 없다.
-class GetVerificationsCommand(
-    val cursor: TimeCursor?,
+// 공약 하나의 인증 내역을 한 페이지 읽는다. cursor는 직전 페이지 마지막 인증의 ID이고 첫 페이지는 null이다.
+class GetPromiseVerificationsCommand(
+    val promiseId: String,
+    val cursor: String?,
     val size: Int,
 )

@@ -7,11 +7,11 @@ import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
-import proov.domain.verification.dto.command.GetVerificationsCommand
-import proov.domain.verification.dto.response.MyVerificationPageResponse
+import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
+import proov.domain.verification.dto.response.MyVerificationListResponse
+import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
-import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.service.VerificationService
 import proov.global.common.time.TimeZones
 import java.time.Clock
@@ -53,27 +53,35 @@ class VerificationFacade(
         return VerificationCreatedResponse.from(verification)
     }
 
+    // 공약 인증 내역 조회다. 회원과 조회 권한을 확인한 뒤 한 페이지를 읽는다. 읽기만 하므로 행을 잠그지 않는다.
     @Transactional(readOnly = true)
     fun getPromiseVerifications(
         userId: String,
-        promiseId: String,
-        command: GetVerificationsCommand,
-    ): VerificationPageResponse {
+        command: GetPromiseVerificationsCommand,
+    ): PromiseVerificationListResponse {
         userService.getById(userId)
-        promiseService.validatePromiseViewer(userId, promiseId)
 
-        return VerificationPageResponse.from(verificationService.getPromiseVerifications(promiseId, command))
+        // 같은 모임의 현재 참여자만 볼 수 있다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
+        promiseService.validatePromiseViewer(userId, command.promiseId)
+
+        return PromiseVerificationListResponse.from(verificationService.getPromiseVerifications(command))
     }
 
+    // 나의 인증 기록 조회다. 공약 묶음의 머리 정보와 공약별 최신 인증을 한 번씩 읽어 조립한다.
+    // 읽기 경계는 여기 하나이고 행을 잠그지 않는다.
     @Transactional(readOnly = true)
     fun getMyVerifications(
         userId: String,
         command: GetMyVerificationsCommand,
-    ): MyVerificationPageResponse {
-        // 공약 요약과 인증 페이지를 조립하는 읽기 경계다. 행 잠금을 요청하지 않으며 서비스에 중복 트랜잭션을 열지 않는다.
+    ): MyVerificationListResponse {
         userService.getById(userId)
 
-        return MyVerificationPageResponse.from(verificationService.getMyVerifications(userId, command))
+        // 공약 수가 늘어도 조회는 요약 한 번과 인증 한 번이다.
+        val summaryPage = verificationService.getMyPromiseSummaries(userId, command)
+        val promiseIds = summaryPage.items.map { it.promiseId }
+        val verificationPages = verificationService.getLatestVerificationPages(promiseIds, command.recordSize)
+
+        return MyVerificationListResponse.from(summaryPage, verificationPages)
     }
 
     fun getVerificationCount(

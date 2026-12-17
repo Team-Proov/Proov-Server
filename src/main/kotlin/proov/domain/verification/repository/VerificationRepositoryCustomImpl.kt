@@ -8,106 +8,58 @@ import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
-import proov.domain.verification.dto.projection.PromiseVerificationsProjection
-import proov.domain.verification.dto.projection.PromiseVerificationSummaryProjection
-import proov.domain.verification.dto.projection.QPromiseVerificationSummaryProjection
-import proov.domain.verification.dto.projection.QVerificationCheerProjection
-import proov.domain.verification.dto.projection.QVerificationRecordProjection
-import proov.domain.verification.dto.projection.VerificationRecordProjection
+import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
+import proov.domain.verification.dto.projection.QMyPromiseVerificationSummaryProjection
+import proov.domain.verification.dto.projection.QVerificationCheerCountProjection
+import proov.domain.verification.dto.projection.QVerificationProjection
+import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
-import proov.global.common.pagination.CursorPage
-import proov.global.common.pagination.KeysetConditions.afterDescending
-import proov.global.common.pagination.TimeCursor
 
-class VerificationRecordRepositoryImpl(
+class VerificationRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
-) : VerificationRecordRepository {
-    // 바깥 인증과 공약별 최신 인증을 구별하는 하위 쿼리 전용 별칭이다.
-    private val latestVerification = QVerification("latestVerification")
+) : VerificationRepositoryCustom {
+    // 읽을 인증의 ID를 고르는 하위 쿼리 전용 별칭이다. 응원과 조인하는 바깥 조회의 verification과 구별한다.
+    private val pickedVerification = QVerification("pickedVerification")
 
-    override fun findPromiseRecords(
+    override fun findPromiseVerifications(
         promiseId: String,
-        cursor: TimeCursor?,
-        size: Int,
-    ): CursorPage<VerificationRecordProjection> {
-        // 응원과 조인하기 전에 인증 ID를 한 페이지로 제한한다. 응원 유형이 여러 개여도 페이지가 잘리지 않는다.
-        val pageIds = JPAExpressions.select(latestVerification.id)
-            .from(latestVerification)
+        cursor: String?,
+        limit: Int,
+    ): List<VerificationProjection> {
+        // 응원과 조인하기 전에 인증 ID를 먼저 limit건으로 자른다. 응원 유형이 여러 개여도 페이지가 잘리지 않는다.
+        // (promise_id, id) 인덱스를 따라 커서보다 작은 ID부터 필요한 만큼만 읽는다. 첫 페이지는 커서 조건이 없다.
+        val pageIds = JPAExpressions.select(pickedVerification.id)
+            .from(pickedVerification)
             .where(
-                latestVerification.promiseId.eq(promiseId),
-                afterDescending(latestVerification.recordedAt, latestVerification.id, cursor),
+                pickedVerification.promiseId.eq(promiseId),
+                cursor?.let { pickedVerification.id.lt(it) },
             )
-            .orderBy(
-                latestVerification.recordedAt.desc(),
-                latestVerification.id.desc(),
-            )
-            .limit(size + 1L)
-        val records = fetchRecords(verification.id.`in`(pageIds))
+            .orderBy(pickedVerification.id.desc())
+            .limit(limit.toLong())
 
-        return CursorPage.from(records, size) { TimeCursor.of(it.recordedAt, it.verificationId) }
+        return fetchVerifications(verification.id.`in`(pageIds))
     }
 
-    override fun findMyPromiseRecords(
+    override fun findMyPromiseSummaries(
         authorId: String,
-        cursor: TimeCursor?,
-        size: Int,
-        recordSize: Int,
-    ): CursorPage<PromiseVerificationsProjection> {
-        val summaries = findMyPromiseSummaries(authorId, cursor, size)
-        val summaryPage = CursorPage.from(summaries, size) { TimeCursor.of(it.latestRecordedAt, it.promiseId) }
+        cursor: String?,
+        limit: Int,
+    ): List<MyPromiseVerificationSummaryProjection> {
+        // 공약의 가장 최근 인증 ID다. ID가 만든 시각 순서로 커지므로 이 값의 역순이 최근에 인증한 공약 순서다.
+        val latestVerificationId = verification.id.max()
 
-        // 공약이 없으면 인증 조회도 생략한다.
-        if (summaryPage.items.isEmpty()) {
-            return CursorPage.empty()
-        }
-
-        // 공약마다 ID를 정해진 건수만 읽는 하위 쿼리를 하나의 SQL로 묶는다.
-        // 바깥 인증 행을 참조하지 않아 전체 인증마다 동일한 최신 목록을 다시 계산하지 않는다.
-        val latestRecordCondition = summaryPage.items.map { summary ->
-            val latestRecordIds = JPAExpressions.select(latestVerification.id)
-                .from(latestVerification)
-                .where(latestVerification.promiseId.eq(summary.promiseId))
-                .orderBy(
-                    latestVerification.recordedAt.desc(),
-                    latestVerification.id.desc(),
-                )
-                .limit(recordSize + 1L)
-
-            verification.id.`in`(latestRecordIds)
-        }.reduce { all, current -> all.or(current) }
-
-        // 하위 쿼리를 OR로만 묶으면 PostgreSQL이 인덱스를 쓰지 못하고 인증 테이블 전체를 읽는다.
-        // 바깥 조회를 이 페이지의 공약으로 먼저 좁혀 (promise_id, verified_at, id) 인덱스로 해당 공약의 인증만 읽게 한다.
-        val promiseIds = summaryPage.items.map { it.promiseId }
-        val recordCondition = verification.promiseId.`in`(promiseIds).and(latestRecordCondition)
-        val recordsByPromise = fetchRecords(recordCondition).groupBy { it.promiseId }
-
-        return summaryPage.map { summary ->
-            val promiseRecords = recordsByPromise[summary.promiseId].orEmpty()
-            val records = CursorPage.from(promiseRecords, recordSize) {
-                TimeCursor.of(it.recordedAt, it.verificationId)
-            }
-
-            PromiseVerificationsProjection(summary, records)
-        }
-    }
-
-    private fun findMyPromiseSummaries(
-        authorId: String,
-        cursor: TimeCursor?,
-        size: Int,
-    ): List<PromiseVerificationSummaryProjection> {
-        val latestRecordedAt = verification.recordedAt.max()
-
+        // 인증과 내부 조인하므로 인증이 없는 공약은 빠진다. 삭제된 공약, 나간 참여, 삭제된 모임과 인증은
+        // 각 엔티티의 삭제 조건으로 빠지고, 종료된 모임의 공약은 포함한다.
         return queryFactory.select(
-            QPromiseVerificationSummaryProjection(
+            QMyPromiseVerificationSummaryProjection(
                 promise.id,
                 promise.title,
                 group.id,
                 group.name,
                 verification.id.count(),
-                latestRecordedAt,
+                verification.recordedAt.max(),
+                latestVerificationId,
             ),
         )
             .from(promise)
@@ -116,22 +68,43 @@ class VerificationRecordRepositoryImpl(
             .join(verification).on(verification.promiseId.eq(promise.id))
             .where(groupMember.userId.eq(authorId))
             .groupBy(promise.id, promise.title, group.id, group.name)
-            .having(afterDescending(latestRecordedAt, promise.id, cursor))
-            .orderBy(
-                latestRecordedAt.desc(),
-                promise.id.desc(),
-            )
-            .limit(size + 1L)
+            .having(cursor?.let { latestVerificationId.lt(it) })
+            .orderBy(latestVerificationId.desc())
+            .limit(limit.toLong())
             .fetch()
     }
 
-    // 인증과 유형별 응원 수를 한 SQL로 읽고 projection의 인증별 목록으로 묶는다. 별도 응원 조회는 없다.
-    private fun fetchRecords(
-        recordCondition: Predicate,
-    ): List<VerificationRecordProjection> {
+    override fun findLatestVerifications(
+        promiseIds: List<String>,
+        limitPerPromise: Int,
+    ): List<VerificationProjection> {
+        // 공약마다 최신 인증 ID를 limitPerPromise건 고르는 하위 쿼리를 만들어 OR로 묶는다.
+        // 하위 쿼리는 바깥 행을 참조하지 않아 공약마다 한 번만 실행되고, 전체가 SQL 한 번으로 끝난다.
+        val isLatestOfItsPromise = promiseIds.map { promiseId ->
+            val latestIds = JPAExpressions.select(pickedVerification.id)
+                .from(pickedVerification)
+                .where(pickedVerification.promiseId.eq(promiseId))
+                .orderBy(pickedVerification.id.desc())
+                .limit(limitPerPromise.toLong())
+
+            verification.id.`in`(latestIds)
+        }.reduce { all, current -> all.or(current) }
+
+        // 하위 쿼리를 OR로만 묶으면 PostgreSQL이 인덱스를 쓰지 못하고 인증 테이블 전체를 읽는다.
+        // 바깥 조회를 이 공약들로 먼저 좁혀 (promise_id, id) 인덱스로 해당 공약의 인증만 읽게 한다.
+        val belongsToPromises = verification.promiseId.`in`(promiseIds)
+
+        return fetchVerifications(belongsToPromises.and(isLatestOfItsPromise))
+    }
+
+    // 조건에 맞는 인증과 유형별 응원 수를 SQL 한 번으로 읽어 인증별로 묶는다. 응원을 따로 조회하지 않는다.
+    // 결과는 최근 순(ID 내림차순)이고, 한 인증 안의 응원은 유형 순서다.
+    private fun fetchVerifications(
+        condition: Predicate,
+    ): List<VerificationProjection> {
         return queryFactory.from(verification)
             .leftJoin(cheer).on(cheer.verificationId.eq(verification.id))
-            .where(recordCondition)
+            .where(condition)
             .groupBy(
                 verification.id,
                 verification.promiseId,
@@ -141,20 +114,19 @@ class VerificationRecordRepositoryImpl(
                 cheer.type,
             )
             .orderBy(
-                verification.recordedAt.desc(),
                 verification.id.desc(),
                 cheer.type.asc(),
             )
             .transform(
                 GroupBy.groupBy(verification.id).list(
-                    QVerificationRecordProjection(
+                    QVerificationProjection(
                         verification.id,
                         verification.promiseId,
                         verification.content,
                         verification.recordedAt,
                         verification.verificationDate,
                         GroupBy.list(
-                            QVerificationCheerProjection(
+                            QVerificationCheerCountProjection(
                                 cheer.type,
                                 cheer.id.count(),
                             ),

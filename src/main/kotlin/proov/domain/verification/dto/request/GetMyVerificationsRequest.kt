@@ -3,27 +3,28 @@ package proov.domain.verification.dto.request
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.Size
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
 import proov.global.common.pagination.CursorPage
-import proov.global.common.pagination.TimeCursor
 
+// 나의 인증 기록 조회 API의 쿼리 파라미터다.
 data class GetMyVerificationsRequest(
+    @field:Schema(description = "직전 응답의 nextCursor. 첫 페이지는 보내지 않는다")
+    @field:Size(min = CursorPage.CURSOR_LENGTH, max = CursorPage.CURSOR_LENGTH)
     val cursor: String? = null,
 
+    @field:Schema(description = "한 번에 읽을 공약 수(1~100, 기본 20)")
     @field:Min(1)
     @field:Max(CursorPage.MAX_SIZE.toLong())
     val size: Int = CursorPage.DEFAULT_SIZE,
 
-    @field:Schema(description = "공약마다 함께 읽을 인증 건수(1~20). 다음 인증은 nextRecordsCursor로 이어 조회")
+    @field:Schema(description = "공약마다 함께 읽을 인증 수(1~20, 기본 20). 다음 인증은 nextRecordsCursor로 이어 조회")
     @field:Min(1)
     @field:Max(MAX_RECORD_SIZE.toLong())
     val recordSize: Int = MAX_RECORD_SIZE,
 ) {
     fun toCommand(): GetMyVerificationsCommand {
-        // 서버가 내려준 형식이 아닌 커서는 조회 조건으로 쓰지 않고 입력 오류로 응답한다.
-        val timeCursor = cursor?.let { TimeCursor.parse(it) }
-
-        return GetMyVerificationsCommand(timeCursor, size, recordSize)
+        return GetMyVerificationsCommand(cursor, size, recordSize)
     }
 
     companion object {

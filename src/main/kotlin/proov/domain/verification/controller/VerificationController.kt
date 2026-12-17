@@ -13,11 +13,11 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.verification.dto.request.CreateVerificationRequest
 import proov.domain.verification.dto.request.GetMyVerificationsRequest
-import proov.domain.verification.dto.request.GetVerificationsRequest
-import proov.domain.verification.dto.response.MyVerificationPageResponse
+import proov.domain.verification.dto.request.GetPromiseVerificationsRequest
+import proov.domain.verification.dto.response.MyVerificationListResponse
+import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
-import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.facade.VerificationFacade
 import proov.global.common.response.ApiResponse
 
@@ -48,17 +48,17 @@ class VerificationController(
 
     @Operation(
         summary = "공약 인증 내역 조회 API",
-        description = "같은 모임의 현재 참여자가 공약의 인증을 최근에 남긴 순서로 조회합니다. 인증마다 받은 응원의 유형별 건수를 함께 반환합니다. 다음 페이지는 응답의 nextCursor를 cursor로 보내 요청합니다.",
+        description = "같은 모임의 현재 참여자가 공약의 인증을 최근에 남긴 순서로 조회합니다. 인증마다 받은 응원의 유형별 건수를 함께 반환합니다. nextCursor는 이 페이지 마지막 인증의 ID이며, 다음 페이지는 그 값을 cursor로 보내 요청합니다.",
     )
     @GetMapping("/promises/{promiseId}/verifications")
     fun getPromiseVerifications(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @PathVariable promiseId: String,
-        @Valid request: GetVerificationsRequest,
-    ): ResponseEntity<ApiResponse<VerificationPageResponse>> {
-        val getVerificationsCommand = request.toCommand()
+        @Valid request: GetPromiseVerificationsRequest,
+    ): ResponseEntity<ApiResponse<PromiseVerificationListResponse>> {
+        val getPromiseVerificationsCommand = request.toCommand(promiseId)
 
-        return ApiResponse.ok(verificationFacade.getPromiseVerifications(userId, promiseId, getVerificationsCommand))
+        return ApiResponse.ok(verificationFacade.getPromiseVerifications(userId, getPromiseVerificationsCommand))
     }
 
     @Operation(summary = "공약 인증 수 조회 API")
@@ -78,7 +78,7 @@ class VerificationController(
     fun getMyVerifications(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @Valid request: GetMyVerificationsRequest,
-    ): ResponseEntity<ApiResponse<MyVerificationPageResponse>> {
+    ): ResponseEntity<ApiResponse<MyVerificationListResponse>> {
         val getMyVerificationsCommand = request.toCommand()
 
         return ApiResponse.ok(verificationFacade.getMyVerifications(userId, getMyVerificationsCommand))
