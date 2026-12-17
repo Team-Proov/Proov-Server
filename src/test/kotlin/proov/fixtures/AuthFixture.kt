@@ -4,7 +4,7 @@ import com.navercorp.fixturemonkey.FixtureMonkey
 import com.navercorp.fixturemonkey.kotlin.KotlinPlugin
 import com.navercorp.fixturemonkey.kotlin.giveMeKotlinBuilder
 import proov.domain.auth.dto.request.LoginRequest
-import proov.domain.auth.dto.request.SignUpRequest
+import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 

@@ -1,12 +1,9 @@
 package proov.domain.auth.facade
 
-import org.hibernate.exception.ConstraintViolationException
-import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
 import proov.domain.auth.dto.TokenRefreshResult
 import proov.domain.auth.dto.command.LoginCommand
 import proov.domain.auth.dto.command.LoginStartCommand
-import proov.domain.auth.dto.command.SignUpCommand
 import proov.domain.auth.dto.response.LoginResponse
 import proov.domain.auth.dto.response.LoginStartResponse
 import proov.domain.auth.dto.response.TokenResponse
@@ -14,7 +11,6 @@ import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.auth.service.AuthService
 import proov.domain.auth.service.LoginAttemptService
 import proov.domain.auth.service.RefreshTokenService
-import proov.domain.user.entity.User
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
@@ -65,27 +61,6 @@ class AuthFacade(
         return LoginResponse.from(tokenResponse)
     }
 
-    fun signUp(
-        command: SignUpCommand,
-    ): TokenResponse {
-        // 로그인 API에 보낸 로그인 시도를 다시 받는다. 미가입 계정의 시도는 로그인에서 사용 처리하지 않아 아직 쓸 수 있다.
-        val loginAttempt = loginAttemptService.getAvailableAttempt(command.provider, command.loginToken)
-
-        // 앱이 보낸 소셜 ID를 믿지 않고, 회원가입 요청의 ID 토큰과 nonce를 서버에서 다시 검증한다.
-        val verifiedSocialAccount = socialTokenVerifier.verify(
-            command.provider,
-            command.idToken,
-            loginAttempt.nonceHash,
-        )
-
-        // 로그인 시도의 사용 처리와 회원 저장은 서비스의 한 트랜잭션에서 함께 커밋하거나 롤백한다.
-        return try {
-            authService.signUp(verifiedSocialAccount, command.nickname, loginAttempt.id)
-        } catch (exception: DataIntegrityViolationException) {
-            throwRegistrationConflict(exception)
-        }
-    }
-
     fun refresh(
         refreshToken: String,
     ): TokenResponse {
@@ -107,28 +82,5 @@ class AuthFacade(
         refreshToken: String,
     ) {
         refreshTokenService.logout(refreshToken)
-    }
-
-    // 동시 가입은 사전 조회를 통과할 수 있어 DB 제약이 최종 거절한다.
-    // 서비스 트랜잭션이 롤백된 뒤 충돌 원인을 가입 오류로 바꿔 공통 예외 핸들러에 전달한다.
-    private fun throwRegistrationConflict(
-        exception: DataIntegrityViolationException,
-    ): Nothing {
-        val constraintName = generateSequence<Throwable>(exception) { it.cause }
-            .filterIsInstance<ConstraintViolationException>()
-            .firstOrNull()
-            ?.constraintName
-
-        // 알려진 가입 충돌만 구분한다. 그 밖의 DB 오류를 사용자 입력 문제로 숨기지 않는다.
-        val errorCode = when (constraintName) {
-            User.NICKNAME_UNIQUE_CONSTRAINT -> ErrorCode.NICKNAME_TAKEN
-            User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT -> ErrorCode.ALREADY_SIGNED_UP
-            else -> throw exception
-        }
-
-        throw CustomException(
-            errorCode,
-            cause = exception,
-        )
     }
 }
