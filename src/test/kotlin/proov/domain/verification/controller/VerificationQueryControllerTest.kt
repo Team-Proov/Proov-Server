@@ -306,7 +306,11 @@ class VerificationQueryControllerTest(
                 val nextCursor = smallerRecords.path("nextRecordsCursor").asString()
                 recordIds(data(getPage(promiseVerificationsPath(promiseId), owner.id, nextCursor))) shouldBe ids.drop(1)
 
-                for (recordSize in listOf("0", "101", "-1", "abc")) {
+                // 공약별 건수의 상한은 기본값과 같은 20이다. 그보다 많이 읽으려면 nextRecordsCursor로 이어 읽는다.
+                val largestRecords = data(getPage(myVerificationsPath, owner.id, recordSize = "20")).path("promises")[0]
+                recordIds(largestRecords) shouldBe ids.take(20)
+
+                for (recordSize in listOf("0", "21", "-1", "abc")) {
                     getPage(myVerificationsPath, owner.id, recordSize = recordSize).status shouldBe 400
                 }
             }

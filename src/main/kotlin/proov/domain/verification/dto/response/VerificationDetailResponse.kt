@@ -42,7 +42,7 @@ class VerificationDetailResponse private constructor(
                 content = detail.content,
                 recordedAt = detail.recordedAt,
                 verificationDate = detail.verificationDate,
-                cheers = VerificationCheerResponse.from(detail.cheers),
+                cheers = VerificationCheerResponse.listFrom(detail.cheers),
             )
         }
     }
