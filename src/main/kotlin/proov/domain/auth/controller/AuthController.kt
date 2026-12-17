@@ -21,7 +21,7 @@ import proov.global.common.response.ApiResponse
 
 @Tag(
     name = "Auth",
-    description = "인증 API",
+    description = "로그인과 토큰 API",
 )
 @SecurityRequirements
 @RestController

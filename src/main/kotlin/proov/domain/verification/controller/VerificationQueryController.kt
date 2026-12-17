@@ -17,7 +17,7 @@ import proov.global.common.response.ApiResponse
 
 @Tag(
     name = "Verification",
-    description = "인증 API",
+    description = "공약 인증 API",
 )
 @RestController
 class VerificationQueryController(

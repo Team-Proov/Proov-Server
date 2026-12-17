@@ -17,7 +17,10 @@ import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.facade.VerificationFacade
 import proov.global.common.response.ApiResponse
 
-@Tag(name = "Verification", description = "인증 API")
+@Tag(
+    name = "Verification",
+    description = "공약 인증 API",
+)
 @RestController
 @RequestMapping("/api/v1/promises/{promiseId}/verifications")
 class VerificationController(
