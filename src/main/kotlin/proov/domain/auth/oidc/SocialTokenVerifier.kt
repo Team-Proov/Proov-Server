@@ -12,10 +12,12 @@ import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.web.client.RestOperations
 import proov.domain.user.enums.SocialProvider
+import proov.domain.auth.component.RandomTokenGenerator
 import proov.domain.auth.dto.VerifiedSocialAccount
 import proov.global.config.OAuthProperties
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
+import java.security.MessageDigest
 import java.time.Instant
 
 private val log = KotlinLogging.logger {}
@@ -33,6 +35,7 @@ class SocialTokenVerifier(
     fun verify(
         provider: SocialProvider,
         idToken: String,
+        expectedNonceHash: String,
     ): VerifiedSocialAccount {
         // 외부 라이브러리의 실패를 로그인 오류로 번역한다. HTTP 응답 작성은 GlobalExceptionHandler가 맡는다.
         val jwt = try {
@@ -43,6 +46,17 @@ class SocialTokenVerifier(
         } catch (exception: JwtException) {
             // 공개키 조회 같은 검증 인프라 실패는 503으로 구분해 정상 토큰을 잘못된 토큰으로 취급하지 않는다.
             throw CustomException(ErrorCode.SOCIAL_LOGIN_UNAVAILABLE, "${provider.name} ${exception.message}", exception)
+        }
+
+        // 앱이 본문에 적은 값이 아니라 서명 검증을 마친 ID 토큰의 nonce를 로그인 시도에 저장한 해시와 비교한다.
+        // 다른 로그인 요청에서 발급받았거나 예전에 받아 둔 ID 토큰은 nonce가 없거나 달라 여기서 거절된다.
+        val nonce = jwt.claims["nonce"] as? String ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN)
+        val isIssuedForLoginAttempt = MessageDigest.isEqual(
+            RandomTokenGenerator.hash(nonce).toByteArray(),
+            expectedNonceHash.toByteArray(),
+        )
+        if (!isIssuedForLoginAttempt) {
+            throw CustomException(ErrorCode.INVALID_ID_TOKEN)
         }
 
         // 이메일 대신 제공자가 보장하는 계정 식별자로 회원을 찾는다.
