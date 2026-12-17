@@ -33,6 +33,8 @@ spring:
 
 proov:
   auth:
+    login-attempt:
+      ttl: ${LOGIN_ATTEMPT_TTL:5m}
     refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
     refresh-reuse-grace: ${REFRESH_REUSE_GRACE:10s}
     refresh-cleanup-delay: ${REFRESH_CLEANUP_DELAY:1m}
