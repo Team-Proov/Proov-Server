@@ -652,7 +652,8 @@ class PromiseControllerTest(
         verifiedAt: Instant = clock.instant(),
     ): String {
         return transaction.execute {
-            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 기록입니다.", verifiedAt)
+            val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 기록입니다.", verifiedAt, verifiedOn)
             entityManager.persist(verification)
             if (senderId != null) {
                 entityManager.persist(Cheer.createForVerification(senderId, verification, CheerType.GREAT_JOB))
