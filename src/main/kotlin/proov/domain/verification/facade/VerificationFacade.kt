@@ -4,17 +4,18 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.promise.service.PromiseService
+import proov.domain.s3.dto.response.PhotoResponse
 import proov.domain.s3.enums.PhotoTargetType
 import proov.domain.s3.service.PhotoAttachmentService
 import proov.domain.user.service.UserService
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
-import proov.domain.verification.dto.command.GetVerificationsCommand
-import proov.domain.verification.dto.response.MyVerificationPageResponse
+import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
+import proov.domain.verification.dto.response.MyVerificationListResponse
+import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.dto.response.VerificationDetailResponse
-import proov.domain.verification.dto.response.VerificationPageResponse
 import proov.domain.verification.service.VerificationService
 import proov.global.common.time.TimeZones
 import java.time.Clock
@@ -64,36 +65,47 @@ class VerificationFacade(
         return VerificationCreatedResponse.from(verification, group.id, promise, previousCounts)
     }
 
+    // 공약 인증 내역 조회다. 회원과 조회 권한을 확인한 뒤 한 페이지를 읽는다. 읽기만 하므로 행을 잠그지 않는다.
     @Transactional(readOnly = true)
     fun getPromiseVerifications(
         userId: String,
-        promiseId: String,
-        command: GetVerificationsCommand,
-    ): VerificationPageResponse {
+        command: GetPromiseVerificationsCommand,
+    ): PromiseVerificationListResponse {
         userService.getById(userId)
-        promiseService.validatePromiseViewer(userId, promiseId)
 
-        val page = verificationService.getPromiseVerifications(promiseId, command)
-        val photos = photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, page.items.map { it.verificationId })
+        // 같은 모임의 현재 참여자만 볼 수 있다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
+        promiseService.validatePromiseViewer(userId, command.promiseId)
 
-        return VerificationPageResponse.from(page, photos)
+        // 이 페이지 인증의 사진을 한 번에 읽는다. 인증 수가 늘어도 조회 횟수는 같다.
+        val page = verificationService.getPromiseVerifications(command)
+        val photos = getVerificationPhotos(page.items.map { it.verificationId })
+
+        return PromiseVerificationListResponse.from(page, photos)
     }
 
+    // 나의 인증 기록 조회다. 공약 묶음의 머리 정보와 공약별 최신 인증을 한 번씩 읽어 조립한다.
+    // 읽기 경계는 여기 하나이고 행을 잠그지 않는다.
     @Transactional(readOnly = true)
     fun getMyVerifications(
         userId: String,
         command: GetMyVerificationsCommand,
-    ): MyVerificationPageResponse {
-        // 공약 요약과 인증 페이지를 조립하는 읽기 경계다. 행 잠금을 요청하지 않으며 서비스에 중복 트랜잭션을 열지 않는다.
+    ): MyVerificationListResponse {
         userService.getById(userId)
 
-        val page = verificationService.getMyVerifications(userId, command)
-        val verificationIds = page.items.flatMap { it.records.items }.map { it.verificationId }
-        val photos = photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, verificationIds)
+        // 공약 수가 늘어도 조회는 요약 한 번과 인증 한 번이다.
+        val summaryPage = verificationService.getMyPromiseSummaries(userId, command)
+        val promiseIds = summaryPage.items.map { it.promiseId }
+        val verificationPages = verificationService.getLatestVerificationPages(promiseIds, command.recordSize)
 
-        return MyVerificationPageResponse.from(page, photos)
+
+        // 화면에 내보낼 인증(공약마다 recordSize건)의 사진을 한 번에 읽는다.
+        val shownVerificationIds = verificationPages.values.flatMap { it.items }.map { it.verificationId }
+        val photos = getVerificationPhotos(shownVerificationIds)
+
+        return MyVerificationListResponse.from(summaryPage, verificationPages, photos)
     }
 
+    // 인증 한 건의 상세다. 같은 모임의 현재 참여자만 볼 수 있고, 없는 인증과 모임 밖 회원은 같은 404로 응답한다.
     @Transactional(readOnly = true)
     fun getVerificationDetail(
         userId: String,
@@ -102,7 +114,7 @@ class VerificationFacade(
         userService.getById(userId)
 
         val detail = verificationService.getVerificationDetail(userId, verificationId)
-        val photos = photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, listOf(verificationId))
+        val photos = getVerificationPhotos(listOf(verificationId))
 
         return VerificationDetailResponse.from(detail, userId, photos[verificationId]?.firstOrNull())
     }
@@ -115,5 +127,12 @@ class VerificationFacade(
         promiseService.validatePromiseViewer(userId, promiseId)
 
         return VerificationCountResponse.of(verificationService.countByPromiseId(promiseId))
+    }
+
+    // 인증 ID별 사진이다. 사진이 없는 인증은 결과에 없다.
+    private fun getVerificationPhotos(
+        verificationIds: List<String>,
+    ): Map<String, List<PhotoResponse>> {
+        return photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, verificationIds)
     }
 }

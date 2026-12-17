@@ -26,7 +26,7 @@ class VerificationDetailResponse private constructor(
     val verificationDate: LocalDate,
 
     @field:Schema(description = "이 인증이 받은 응원의 유형별 건수. 받은 응원이 없으면 빈 목록")
-    val cheers: List<VerificationCheerResponse>,
+    val cheers: List<VerificationCheerCountResponse>,
 ) {
     companion object {
         fun from(
@@ -46,7 +46,7 @@ class VerificationDetailResponse private constructor(
                 photo = photo,
                 recordedAt = detail.recordedAt,
                 verificationDate = detail.verificationDate,
-                cheers = VerificationCheerResponse.listFrom(detail.cheers),
+                cheers = VerificationCheerCountResponse.listFrom(detail.cheers),
             )
         }
     }

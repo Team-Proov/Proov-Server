@@ -19,6 +19,7 @@ import java.time.LocalDate
     comment = "공약 인증",
     indexes = [
         Index(columnList = "promise_id, verified_at DESC, id DESC"),
+        Index(columnList = "promise_id, id DESC"),
         Index(columnList = "promise_id, verified_on"),
     ],
 )

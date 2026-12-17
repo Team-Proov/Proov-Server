@@ -32,15 +32,12 @@ import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.dto.request.CreateVerificationRequest
 import proov.domain.verification.entity.Verification
-import proov.global.common.pagination.TimeCursor
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
-import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Base64
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class, FakeS3Config::class)
@@ -88,18 +85,21 @@ class VerificationQueryControllerTest(
                 record.path("cheers").single().properties().map { it.key }.toSet() shouldBe setOf("cheerType", "count")
             }
 
-            test("같은 시각의 인증은 ID 역순으로 정렬하고 커서로 겹치거나 빠지지 않게 이어 읽는다") {
+            test("인증을 최근에 등록한 순서로 정렬하고 커서로 겹치거나 빠지지 않게 이어 읽는다") {
                 val owner = user("owner")
                 val promiseId = promise(group(owner), owner.id)
-                val sameTimeVerificationIds = (1..3).map { verification(promiseId) }
-                val olderVerificationIds = (1L..2L).map { verification(promiseId, clock.instant().minusSeconds(it)) }
-                val expectedIds = sameTimeVerificationIds.sortedDescending() + olderVerificationIds
+
+                // ID는 등록한 순서로 커진다. 같은 시각에 등록한 인증도 ID로 순서가 정해진다.
+                val expectedIds = (1..5).map { verification(promiseId) }.reversed()
 
                 val firstPage = data(getPage(promiseVerificationsPath(promiseId), owner.id, size = "2"))
                 recordIds(firstPage) shouldBe expectedIds.take(2)
 
+                // 커서는 따로 만든 값이 아니라 이 페이지 마지막 인증의 ID다.
+                firstPage.path("nextCursor").asString() shouldBe expectedIds[1]
+
                 // 첫 페이지를 읽은 뒤 새 인증이 생겨도 다음 페이지의 시작 위치는 밀리지 않는다.
-                verification(promiseId, clock.instant().plusSeconds(1))
+                verification(promiseId)
                 val secondPage = data(getPage(promiseVerificationsPath(promiseId), owner.id, firstPage.path("nextCursor").asString(), "2"))
                 recordIds(secondPage) shouldBe expectedIds.subList(2, 4)
                 val lastPage = data(getPage(promiseVerificationsPath(promiseId), owner.id, secondPage.path("nextCursor").asString(), "2"))
@@ -124,8 +124,8 @@ class VerificationQueryControllerTest(
                 val friend = user("friend")
                 val anotherFriend = user("another")
                 val promiseId = promise(group(owner, friend, anotherFriend), owner.id)
-                val cheeredVerificationId = verification(promiseId)
                 verification(promiseId, clock.instant().minusSeconds(1))
+                val cheeredVerificationId = verification(promiseId)
                 cheer(friend.id, cheeredVerificationId, CheerType.CHEER_UP)
                 cheer(friend.id, cheeredVerificationId, CheerType.GREAT_JOB)
                 cheer(anotherFriend.id, cheeredVerificationId, CheerType.GREAT_JOB)
@@ -211,8 +211,10 @@ class VerificationQueryControllerTest(
                 val activePromiseId = promise(groupId, owner.id, "책 읽기")
                 val quietPromiseId = promise(groupId, owner.id, "아침 달리기")
                 promise(groupId, owner.id, "인증 없는 공약")
-                val activeVerificationIds = (0L..4L).map { verification(activePromiseId, clock.instant().minusSeconds(it)) }
-                val quietVerificationIds = (10L..11L).map { verification(quietPromiseId, clock.instant().minusSeconds(it)) }
+
+                // 오래된 인증부터 등록해 ID 순서와 시각 순서를 맞춘다. 목록은 최근 순으로 비교하도록 뒤집어 둔다.
+                val quietVerificationIds = (11L downTo 10L).map { verification(quietPromiseId, clock.instant().minusSeconds(it)) }.reversed()
+                val activeVerificationIds = (4L downTo 0L).map { verification(activePromiseId, clock.instant().minusSeconds(it)) }.reversed()
                 verification(promise(groupId, friend.id, "친구 공약"))
                 cheer(friend.id, activeVerificationIds.first(), CheerType.GREAT_JOB)
 
@@ -252,8 +254,8 @@ class VerificationQueryControllerTest(
                 val groupId = group(owner)
                 val longPromiseId = promise(groupId, owner.id)
                 val shortPromiseId = promise(groupId, owner.id)
-                val longVerificationIds = (0L..4L).map { verification(longPromiseId, clock.instant().minusSeconds(it)) }
-                (10L..12L).forEach { verification(shortPromiseId, clock.instant().minusSeconds(it)) }
+                (12L downTo 10L).forEach { verification(shortPromiseId, clock.instant().minusSeconds(it)) }
+                val longVerificationIds = (4L downTo 0L).map { verification(longPromiseId, clock.instant().minusSeconds(it)) }.reversed()
 
                 val page = data(getPage(myVerificationsPath, owner.id, recordSize = "3"))
                 promiseIds(page) shouldBe listOf(longPromiseId, shortPromiseId)
@@ -267,17 +269,20 @@ class VerificationQueryControllerTest(
                 olderPage.path("nextCursor").isNull shouldBe true
             }
 
-            test("공약 묶음도 커서로 이어 읽고 최근 인증 시각이 같으면 공약 ID 역순으로 정렬한다") {
+            test("공약 묶음도 최근에 인증한 순서로 정렬하고 커서로 이어 읽는다") {
                 val owner = user("owner")
                 val groupId = group(owner)
-                val sameTimePromiseIds = (1..3).map { promise(groupId, owner.id) }
-                sameTimePromiseIds.forEach { verification(it) }
-                val olderPromiseId = promise(groupId, owner.id)
-                verification(olderPromiseId, clock.instant().minusSeconds(60))
-                val expectedPromiseIds = sameTimePromiseIds.sortedDescending() + olderPromiseId
+                val createdPromiseIds = (1..4).map { promise(groupId, owner.id) }
+
+                // 공약을 만든 순서대로 한 건씩 인증한다. 나중에 인증한 공약이 앞에 온다.
+                val latestVerificationIds = createdPromiseIds.map { verification(it) }
+                val expectedPromiseIds = createdPromiseIds.reversed()
 
                 val firstPage = data(getPage(myVerificationsPath, owner.id, size = "2"))
                 promiseIds(firstPage) shouldBe expectedPromiseIds.take(2)
+
+                // 공약 묶음의 커서는 이 페이지 마지막 공약의 최신 인증 ID다.
+                firstPage.path("nextCursor").asString() shouldBe latestVerificationIds.reversed()[1]
                 val lastPage = data(getPage(myVerificationsPath, owner.id, firstPage.path("nextCursor").asString(), "2"))
                 promiseIds(lastPage) shouldBe expectedPromiseIds.drop(2)
                 lastPage.path("nextCursor").isNull shouldBe true
@@ -301,7 +306,7 @@ class VerificationQueryControllerTest(
             test("공약별 인증 건수는 recordSize로 선택하고 생략하면 기본 20건을 반환한다") {
                 val owner = user("owner")
                 val promiseId = promise(group(owner), owner.id)
-                val ids = (0L..20L).map { verification(promiseId, clock.instant().minusSeconds(it)) }
+                val ids = (20L downTo 0L).map { verification(promiseId, clock.instant().minusSeconds(it)) }.reversed()
 
                 val defaultRecords = data(getPage(myVerificationsPath, owner.id)).path("promises")[0]
                 recordIds(defaultRecords) shouldBe ids.take(20)
@@ -560,24 +565,11 @@ class VerificationQueryControllerTest(
         }
 
         context("인증 기록 조회 요청 검증") {
-            test("size가 1부터 100 사이가 아니거나 서버가 내려준 형식이 아닌 커서는 400으로 응답한다") {
+            test("size가 1부터 100 사이가 아니거나 커서가 ID 길이(13자)가 아니면 400으로 응답한다") {
                 val owner = user("owner")
                 val promiseId = promise(group(owner), owner.id)
                 verification(promiseId)
-                val invalidCursors = listOf(
-                    "invalid",
-                    "",
-                    "2026-12-12T03:00:00Z",
-                    "2026-12-12T03:00:00Z_",
-                    "2026-12-12_0KZ8Q3V7R2M4T",
-                    "_0KZ8Q3V7R2M4T",
-                    "1969-12-31T23:59:59Z_0KZ8Q3V7R2M4T",
-                    "+10000-01-01T00:00:00Z_0KZ8Q3V7R2M4T",
-                    encodedCursor(-1L, "any-id".toByteArray()),
-                    encodedCursor(0L, byteArrayOf()),
-                    encodedCursor(0L, byteArrayOf(0xC3.toByte())),
-                    encodedCursor(0L, byteArrayOf(0)),
-                )
+                val invalidCursors = listOf("", "invalid", "0KZ8Q3V7R2M4", "0KZ8Q3V7R2M4TX", "2026-12-12T03:00:00Z")
 
                 for (path in listOf(promiseVerificationsPath(promiseId), myVerificationsPath)) {
                     for (size in listOf("0", "101", "-1", "abc")) {
@@ -593,25 +585,18 @@ class VerificationQueryControllerTest(
                 }
             }
 
-            test("공통 커서는 TSID가 아닌 ID와 마이크로초 시각도 잃지 않고 이어 읽는다") {
+            test("커서는 인증 ID이고 그 ID보다 오래된 인증부터 읽으며 실제 인증의 ID가 아니어도 오류가 나지 않는다") {
                 val owner = user("owner")
                 val promiseId = promise(group(owner), owner.id)
-                val timestamp = clock.instant().plusNanos(123456000)
-                val ids = listOf(verification(promiseId, timestamp), verification(promiseId, timestamp.minusNanos(1000)))
+                val ids = (1..3).map { verification(promiseId) }
 
-                val first = data(getPage(promiseVerificationsPath(promiseId), owner.id, size = "1"))
-                val cursor = first.path("nextCursor").asString()
-                TimeCursor.parse(cursor).timestamp shouldBe timestamp
-                recordIds(data(getPage(promiseVerificationsPath(promiseId), owner.id, cursor))) shouldBe ids.drop(1)
+                recordIds(data(getPage(promiseVerificationsPath(promiseId), owner.id, ids[2]))) shouldBe listOf(ids[1], ids[0])
 
-                val sharedCursor = TimeCursor.of(timestamp, "string-id_with-한글")
-                val decodedCursor = TimeCursor.parse(sharedCursor.encode())
-                decodedCursor.timestamp shouldBe timestamp
-                decodedCursor.id shouldBe sharedCursor.id
-
-                // 커서의 정수 표현 범위 끝에서도 잘못된 DB timestamp 입력 오류가 나지 않는다.
-                getPage(promiseVerificationsPath(promiseId), owner.id, encodedCursor(Long.MAX_VALUE, "arbitrary-id".toByteArray())).status shouldBe 200
-                getPage(myVerificationsPath, owner.id, encodedCursor(Long.MAX_VALUE, "arbitrary-id".toByteArray())).status shouldBe 200
+                // 어떤 인증의 ID도 아닌 13자도 비교 기준으로만 쓰인다. 가장 작은 값이면 빈 목록, 가장 큰 값이면 전체다.
+                recordIds(data(getPage(promiseVerificationsPath(promiseId), owner.id, "0000000000000"))).isEmpty() shouldBe true
+                recordIds(data(getPage(promiseVerificationsPath(promiseId), owner.id, "ZZZZZZZZZZZZZ"))) shouldBe ids.reversed()
+                promiseIds(data(getPage(myVerificationsPath, owner.id, "0000000000000"))).isEmpty() shouldBe true
+                promiseIds(data(getPage(myVerificationsPath, owner.id, "ZZZZZZZZZZZZZ"))) shouldBe listOf(promiseId)
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
@@ -644,13 +629,6 @@ class VerificationQueryControllerTest(
         }
     }
 
-    private fun encodedCursor(
-        epochMicros: Long,
-        idBytes: ByteArray,
-    ): String {
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(ByteBuffer.allocate(Long.SIZE_BYTES + idBytes.size).putLong(epochMicros).put(idBytes).array())
-    }
-
     private fun promiseVerificationsPath(
         promiseId: String,
     ): String {
@@ -664,7 +642,7 @@ class VerificationQueryControllerTest(
         return getPage("/api/v1/verifications/$verificationId", userId)
     }
 
-    // 서버가 내려준 커서를 그대로 돌려보내 이어 읽는다.
+    // 앱이 받은 커서를 요청 파라미터로 그대로 돌려보낸다.
     private fun getPage(
         path: String,
         userId: String?,
