@@ -38,7 +38,10 @@ class VerificationRecordRepositoryImpl(
                 latestVerification.promiseId.eq(promiseId),
                 afterDescending(latestVerification.recordedAt, latestVerification.id, cursor),
             )
-            .orderBy(latestVerification.recordedAt.desc(), latestVerification.id.desc())
+            .orderBy(
+                latestVerification.recordedAt.desc(),
+                latestVerification.id.desc(),
+            )
             .limit(size + 1L)
         val records = fetchRecords(verification.id.`in`(pageIds))
 
@@ -61,19 +64,30 @@ class VerificationRecordRepositoryImpl(
 
         // 공약마다 ID를 정해진 건수만 읽는 하위 쿼리를 하나의 SQL로 묶는다.
         // 바깥 인증 행을 참조하지 않아 전체 인증마다 동일한 최신 목록을 다시 계산하지 않는다.
-        val recordCondition = summaryPage.items.map { summary ->
+        val latestRecordCondition = summaryPage.items.map { summary ->
             val latestRecordIds = JPAExpressions.select(latestVerification.id)
                 .from(latestVerification)
                 .where(latestVerification.promiseId.eq(summary.promiseId))
-                .orderBy(latestVerification.recordedAt.desc(), latestVerification.id.desc())
+                .orderBy(
+                    latestVerification.recordedAt.desc(),
+                    latestVerification.id.desc(),
+                )
                 .limit(recordSize + 1L)
 
             verification.id.`in`(latestRecordIds)
         }.reduce { all, current -> all.or(current) }
+
+        // 하위 쿼리를 OR로만 묶으면 PostgreSQL이 인덱스를 쓰지 못하고 인증 테이블 전체를 읽는다.
+        // 바깥 조회를 이 페이지의 공약으로 먼저 좁혀 (promise_id, verified_at, id) 인덱스로 해당 공약의 인증만 읽게 한다.
+        val promiseIds = summaryPage.items.map { it.promiseId }
+        val recordCondition = verification.promiseId.`in`(promiseIds).and(latestRecordCondition)
         val recordsByPromise = fetchRecords(recordCondition).groupBy { it.promiseId }
 
         return summaryPage.map { summary ->
-            val records = CursorPage.from(recordsByPromise[summary.promiseId].orEmpty(), recordSize) { TimeCursor.of(it.recordedAt, it.verificationId) }
+            val promiseRecords = recordsByPromise[summary.promiseId].orEmpty()
+            val records = CursorPage.from(promiseRecords, recordSize) {
+                TimeCursor.of(it.recordedAt, it.verificationId)
+            }
 
             PromiseVerificationsProjection(summary, records)
         }
@@ -103,7 +117,10 @@ class VerificationRecordRepositoryImpl(
             .where(groupMember.userId.eq(authorId))
             .groupBy(promise.id, promise.title, group.id, group.name)
             .having(afterDescending(latestRecordedAt, promise.id, cursor))
-            .orderBy(latestRecordedAt.desc(), promise.id.desc())
+            .orderBy(
+                latestRecordedAt.desc(),
+                promise.id.desc(),
+            )
             .limit(size + 1L)
             .fetch()
     }
@@ -123,7 +140,11 @@ class VerificationRecordRepositoryImpl(
                 verification.verificationDate,
                 cheer.type,
             )
-            .orderBy(verification.recordedAt.desc(), verification.id.desc(), cheer.type.asc())
+            .orderBy(
+                verification.recordedAt.desc(),
+                verification.id.desc(),
+                cheer.type.asc(),
+            )
             .transform(
                 GroupBy.groupBy(verification.id).list(
                     QVerificationRecordProjection(
@@ -132,7 +153,12 @@ class VerificationRecordRepositoryImpl(
                         verification.content,
                         verification.recordedAt,
                         verification.verificationDate,
-                        GroupBy.list(QVerificationCheerProjection(cheer.type, cheer.id.count())),
+                        GroupBy.list(
+                            QVerificationCheerProjection(
+                                cheer.type,
+                                cheer.id.count(),
+                            ),
+                        ),
                     ),
                 ),
             )
