@@ -1,0 +1,29 @@
+package proov.domain.verification.repository
+
+import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
+import proov.domain.verification.dto.projection.VerificationProjection
+
+// 조인과 집계가 필요한 인증 조회다. 구현은 VerificationRepositoryCustomImpl(QueryDSL)에 둔다.
+// 세 메서드 모두 최근 순(ID 내림차순)으로 읽고, 다음 페이지가 있는지는 호출한 서비스가 한 건 더 읽어 판단한다.
+interface VerificationRepositoryCustom {
+    // 공약 하나의 인증을 응원 집계와 함께 limit건 읽는다. cursor가 있으면 그 ID보다 오래된 인증부터 읽는다.
+    fun findPromiseVerifications(
+        promiseId: String,
+        cursor: String?,
+        limit: Int,
+    ): List<VerificationProjection>
+
+    // 회원이 인증을 한 건 이상 남긴 자기 공약을 최근에 인증한 순서로 limit건 읽는다.
+    // cursor가 있으면 최신 인증 ID가 그보다 오래된 공약부터 읽는다.
+    fun findMyPromiseSummaries(
+        authorId: String,
+        cursor: String?,
+        limit: Int,
+    ): List<MyPromiseVerificationSummaryProjection>
+
+    // 여러 공약의 최신 인증을 공약마다 limitPerPromise건씩, 응원 집계와 함께 한 번에 읽는다.
+    fun findLatestVerifications(
+        promiseIds: List<String>,
+        limitPerPromise: Int,
+    ): List<VerificationProjection>
+}
