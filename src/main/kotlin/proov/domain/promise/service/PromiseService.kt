@@ -61,6 +61,14 @@ class PromiseService(
     }
 
     @Transactional
+    fun getPromiseForUpdate(
+        promiseId: String,
+    ): Promise {
+        // 파사드가 먼저 모임 행을 잠근 뒤 호출한다. 수정과 삭제, 응원 저장에서 같은 공약 행을 보호한다.
+        return promiseRepository.findByIdForUpdate(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
+    @Transactional
     fun deletePromise(
         promiseId: String,
     ) {
@@ -91,6 +99,17 @@ class PromiseService(
         }
 
         throw CustomException(ErrorCode.FORBIDDEN)
+    }
+
+    // 공약 작성자의 참여와 요청자의 현재 모임 참여를 한 조회로 확인한다. 모임이 종료되어도 읽기는 허용한다.
+    fun validatePromiseViewer(
+        userId: String,
+        promiseId: String,
+    ) {
+        // 없는 공약과 모임 외부 접근은 같은 오류로 응답해 공약의 존재를 노출하지 않는다.
+        if (!promiseRepository.existsByIdAndViewerId(promiseId, userId)) {
+            throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+        }
     }
 
     fun getPromiseGroupId(
