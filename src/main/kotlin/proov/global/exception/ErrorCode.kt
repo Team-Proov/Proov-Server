@@ -14,6 +14,7 @@ enum class ErrorCode(
     PROMISE_START_DATE_INVALID(HttpStatus.BAD_REQUEST, "공약 시작일은 요청한 날부터 30일 이내로 선택해 주세요."),
     PROMISE_START_DATE_IMMUTABLE(HttpStatus.BAD_REQUEST, "공약 시작일은 처음 저장한 날짜에서 변경할 수 없어요."),
     PROMISE_END_DATE_PASSED(HttpStatus.BAD_REQUEST, "공약 종료일은 오늘 이전 날짜로 변경할 수 없어요."),
+    VERIFICATION_METHOD_MISMATCH(HttpStatus.BAD_REQUEST, "이 공약에서 선택한 인증 방식으로 인증해 주세요."),
     NICKNAME_LENGTH(HttpStatus.BAD_REQUEST, "닉네임은 1~15자로 입력해 주세요."),
     NICKNAME_INVALID_CHAR(HttpStatus.BAD_REQUEST, "닉네임에 사용할 수 없는 문자가 있습니다."),
     NICKNAME_EMOJI_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "닉네임에는 이모지를 사용할 수 없습니다."),
@@ -45,6 +46,7 @@ enum class ErrorCode(
     // 409 Conflict
     CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 충돌합니다."),
     PROMISE_REVISION_LIMIT(HttpStatus.CONFLICT, "공약은 세 번까지 수정할 수 있습니다."),
+    VERIFICATION_OUTSIDE_PROMISE_PERIOD(HttpStatus.CONFLICT, "공약 기간에만 인증할 수 있어요. 공약 시작일과 종료일을 확인해 주세요."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     GROUP_CAPACITY_REACHED(HttpStatus.CONFLICT, "정원이 가득 차 입장할 수 없어요. 다른 모임에 참여하거나 새 모임을 만들어 주세요."),
     INVITE_CODE_CHANGED(HttpStatus.CONFLICT, "초대 코드가 변경되어 입장할 수 없어요. 모임장에게 새 초대 코드를 받아 주세요."),

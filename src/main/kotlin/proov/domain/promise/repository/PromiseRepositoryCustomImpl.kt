@@ -3,6 +3,7 @@ package proov.domain.promise.repository
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
+import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
@@ -11,6 +12,27 @@ import java.time.Instant
 class PromiseRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : PromiseRepositoryCustom {
+    // 공약 작성자의 참여에서 모임을 찾고, 조회자가 같은 모임의 현재 참여자인지 한 번의 조회로 확인한다.
+    // 삭제된 공약과 나간 참여, 삭제된 모임은 엔티티의 삭제 조건으로 빠진다. 종료된 모임은 읽을 수 있다.
+    override fun existsByIdAndViewerId(
+        promiseId: String,
+        viewerId: String,
+    ): Boolean {
+        // 작성자의 참여(groupMember)와 구별하려고 조회자의 참여에 별칭을 따로 둔다.
+        val viewerMembership = QGroupMember("viewerMembership")
+
+        return queryFactory.selectOne()
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerId),
+            )
+            .where(promise.id.eq(promiseId))
+            .fetchFirst() != null
+    }
+
     // 공약 작성자의 참여를 확인하고 해당 모임 ID만 읽는다.
     override fun findGroupIdByPromiseIdAndAuthorId(
         promiseId: String,
