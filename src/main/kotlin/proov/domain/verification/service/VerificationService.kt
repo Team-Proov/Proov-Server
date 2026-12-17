@@ -6,11 +6,11 @@ import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
-import proov.domain.verification.dto.command.GetVerificationsCommand
-import proov.domain.verification.dto.projection.PromiseVerificationsProjection
+import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
+import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.VerificationCountsProjection
 import proov.domain.verification.dto.projection.VerificationDetailProjection
-import proov.domain.verification.dto.projection.VerificationRecordProjection
+import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.Verification
 import proov.domain.verification.repository.VerificationRepository
 import proov.global.common.pagination.CursorPage
@@ -46,18 +46,50 @@ class VerificationService(
         return verificationRepository.save(verification)
     }
 
+    // 공약 하나의 인증 내역 한 페이지다. 조회 권한은 파사드가 먼저 확인한다.
     fun getPromiseVerifications(
-        promiseId: String,
-        command: GetVerificationsCommand,
-    ): CursorPage<VerificationRecordProjection> {
-        return verificationRepository.findPromiseRecords(promiseId, command.cursor, command.size)
+        command: GetPromiseVerificationsCommand,
+    ): CursorPage<VerificationProjection> {
+        // 다음 페이지가 있는지 알기 위해 요청한 건수보다 한 건 더 읽는다.
+        val limit = command.size + 1
+        val fetchedVerifications = verificationRepository.findPromiseVerifications(
+            command.promiseId,
+            command.cursor,
+            limit,
+        )
+
+        return CursorPage.of(fetchedVerifications, command.size) { it.verificationId }
     }
 
-    fun getMyVerifications(
+    // 나의 인증 기록에서 공약 묶음의 머리 정보 한 페이지다. 내가 인증을 남긴 공약을 최근에 인증한 순서로 읽는다.
+    fun getMyPromiseSummaries(
         userId: String,
         command: GetMyVerificationsCommand,
-    ): CursorPage<PromiseVerificationsProjection> {
-        return verificationRepository.findMyPromiseRecords(userId, command.cursor, command.size, command.recordSize)
+    ): CursorPage<MyPromiseVerificationSummaryProjection> {
+        // 다음 페이지가 있는지 알기 위해 요청한 건수보다 한 건 더 읽는다.
+        val limit = command.size + 1
+        val fetchedSummaries = verificationRepository.findMyPromiseSummaries(userId, command.cursor, limit)
+
+        // 다음 공약 묶음은 이 페이지 마지막 공약의 최신 인증 ID보다 오래된 것부터 읽는다.
+        return CursorPage.of(fetchedSummaries, command.size) { it.latestVerificationId }
+    }
+
+    // 나의 인증 기록에서 공약마다 함께 보여 줄 최신 인증이다. 공약 ID별 한 페이지씩 묶어 반환한다.
+    fun getLatestVerificationPages(
+        promiseIds: List<String>,
+        recordSize: Int,
+    ): Map<String, CursorPage<VerificationProjection>> {
+        // 인증을 남긴 공약이 없으면 조회를 보내지 않는다.
+        if (promiseIds.isEmpty()) {
+            return emptyMap()
+        }
+
+        // 공약마다 한 건 더 읽어, 그 공약에 이어 읽을 인증이 남았는지 함께 판단한다.
+        val limitPerPromise = recordSize + 1
+        val fetchedVerifications = verificationRepository.findLatestVerifications(promiseIds, limitPerPromise)
+
+        return fetchedVerifications.groupBy { it.promiseId }
+            .mapValues { CursorPage.of(it.value, recordSize) { verification -> verification.verificationId } }
     }
 
     fun countByPromiseId(

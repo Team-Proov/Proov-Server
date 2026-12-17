@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -104,7 +105,7 @@ tasks.processResources {
 tasks.withType<Test> {
 	useJUnitPlatform()
 	testLogging {
-		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+		exceptionFormat = TestExceptionFormat.FULL
 	}
 	doFirst {
 		environment("SPRING_PROFILES_ACTIVE", if (name == "lambdaTest") "test,lambda" else "test")
