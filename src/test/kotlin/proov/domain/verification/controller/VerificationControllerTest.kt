@@ -302,6 +302,18 @@ class VerificationControllerTest(
                 storedVerificationCount() shouldBe 1L
             }
 
+            test("글과 사진을 함께 고른 공약은 글만 보내면 인증 방식 불일치로 거절한다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today, verificationMethods = VerificationMethod.entries.toSet())
+
+                val response = register(owner.id, promiseId)
+
+                response.status shouldBe 400
+                code(response) shouldBe "VERIFICATION_METHOD_MISMATCH"
+                storedVerificationCount() shouldBe 0L
+                onboardingCompleted(owner.id) shouldBe false
+            }
+
             test("다른 회원의 공약에는 같은 모임 참여자도 인증할 수 없다") {
                 val owner = user("owner")
                 val friend = user("friend")

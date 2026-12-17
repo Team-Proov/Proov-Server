@@ -41,7 +41,7 @@ class VerificationQueryController(
 
     @Operation(
         summary = "나의 인증 기록 조회 API",
-        description = "내가 인증을 남긴 공약을 최근에 인증한 순서로 묶어 조회합니다. 공약마다 전체 인증 수와 recordSize만큼의 최신 인증을 반환합니다. 다음 공약 묶음은 nextCursor로, 공약별 다음 인증은 nextRecordsCursor를 공약 인증 내역 조회 API의 cursor로 보내 이어 읽습니다.",
+        description = "내가 인증을 남긴 공약을 최근에 인증한 순서로 묶어 조회합니다. 공약마다 전체 인증 수와 recordSize(1~20, 기본 20)만큼의 최신 인증을 반환합니다. 다음 공약 묶음은 nextCursor로, 공약별 다음 인증은 nextRecordsCursor를 공약 인증 내역 조회 API의 cursor로 보내 이어 읽습니다.",
     )
     @GetMapping("/api/v1/users/me/verifications")
     fun getMyVerifications(
