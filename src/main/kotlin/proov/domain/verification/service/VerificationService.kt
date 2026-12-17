@@ -33,12 +33,15 @@ class VerificationService(
             throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
         }
 
-        // 글 인증을 선택한 공약에 등록한다. 글과 사진을 함께 허용한 공약도 글을 남길 수 있다.
-        if (VerificationMethod.TEXT !in promise.verificationMethods) {
+        // 공약에서 고른 인증 방식을 빠짐없이 제출해야 한다. 이 API는 글만 받으므로 글만 고른 공약에만 등록한다.
+        // 글과 사진을 함께 고른 공약은 사진 인증이 들어온 뒤 둘을 같이 보내야 한다.
+        if (promise.verificationMethods != setOf(VerificationMethod.TEXT)) {
             throw CustomException(ErrorCode.VERIFICATION_METHOD_MISMATCH)
         }
 
-        return verificationRepository.save(Verification.create(promise.id, command.content, recordedAt, verificationDate))
+        val verification = Verification.create(promise.id, command.content, recordedAt, verificationDate)
+
+        return verificationRepository.save(verification)
     }
 
     fun getPromiseVerifications(
