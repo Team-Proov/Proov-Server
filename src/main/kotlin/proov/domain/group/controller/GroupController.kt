@@ -5,9 +5,11 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -16,9 +18,13 @@ import proov.domain.group.dto.request.CreateGroupRequest
 import proov.domain.group.dto.request.GetGroupVerificationsRequest
 import proov.domain.group.dto.request.GetInviteCodeInfoRequest
 import proov.domain.group.dto.request.JoinGroupRequest
+import proov.domain.group.dto.request.UpdateGroupRequest
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
+import proov.domain.group.dto.response.GroupMemberExpelledResponse
+import proov.domain.group.dto.response.GroupMemberRecordCountsResponse
+import proov.domain.group.dto.response.GroupUpdatedResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -129,5 +135,73 @@ class GroupController(
         val getGroupVerificationsCommand = request.toCommand(groupId)
 
         return ApiResponse.ok(groupFacade.getTodayVerifications(userId, getGroupVerificationsCommand))
+    }
+
+    @Operation(
+        summary = "모임 정보 수정 API",
+        description = "모임장이 진행 중인 모임의 이름과 정원을 수정합니다. 정원은 모임장을 포함한 현재 인원보다 작게 줄일 수 없습니다. 정리해 저장한 이름과 정원을 반환합니다.",
+    )
+    @PutMapping("/{groupId}")
+    fun updateGroup(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+        @Valid @RequestBody request: UpdateGroupRequest,
+    ): ResponseEntity<ApiResponse<GroupUpdatedResponse>> {
+        val updateGroupCommand = request.toCommand(groupId)
+
+        return ApiResponse.ok(groupFacade.updateGroup(userId, updateGroupCommand))
+    }
+
+    @Operation(
+        summary = "모임 종료 API",
+        description = "모임장이 모임을 종료합니다. 이미 종료된 모임에 다시 요청해도 200이며 최초 종료 시각을 유지합니다. 참여와 공약, 인증은 기록 조회를 위해 그대로 둡니다.",
+    )
+    @PostMapping("/{groupId}/end")
+    fun endGroup(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        groupFacade.endGroup(userId, groupId)
+
+        return ApiResponse.ok()
+    }
+
+    @Operation(
+        summary = "모임 참여자 내보내기 API",
+        description = "모임장이 진행 중인 모임의 참여자를 내보냅니다. 그 참여자가 이 모임에 남긴 공약과 인증, 주고받은 응원을 삭제하고 초대 코드를 교체해 새 코드를 반환합니다. 내보낸 회원이 새 코드로 다시 입장해도 이전 기록은 복원되지 않습니다.",
+    )
+    @DeleteMapping("/{groupId}/members/{groupMemberId}")
+    fun expelGroupMember(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+        @PathVariable groupMemberId: String,
+    ): ResponseEntity<ApiResponse<GroupMemberExpelledResponse>> {
+        return ApiResponse.ok(groupFacade.expelGroupMember(userId, groupId, groupMemberId))
+    }
+
+    @Operation(
+        summary = "모임 나가기 미리보기 API",
+        description = "모임장이 아닌 참여자가 나가기를 확인하기 전에, 나가면 사라질 내 공약과 인증 수, 받은 응원과 보낸 응원 수를 반환합니다. 이 조회로 기록을 바꾸지 않습니다.",
+    )
+    @GetMapping("/{groupId}/members/me/record-counts")
+    fun getGroupMemberRecordCounts(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<GroupMemberRecordCountsResponse>> {
+        return ApiResponse.ok(groupFacade.getGroupMemberRecordCounts(userId, groupId))
+    }
+
+    @Operation(
+        summary = "모임 나가기 API",
+        description = "모임장이 아닌 참여자가 진행 중인 모임에서 나갑니다. 이 모임에 남긴 내 공약과 인증, 주고받은 응원을 삭제하며 초대 코드는 유지합니다. 같은 코드로 다시 입장해도 이전 기록은 복원되지 않습니다.",
+    )
+    @DeleteMapping("/{groupId}/members/me")
+    fun leaveGroup(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        groupFacade.leaveGroup(userId, groupId)
+
+        return ApiResponse.ok()
     }
 }

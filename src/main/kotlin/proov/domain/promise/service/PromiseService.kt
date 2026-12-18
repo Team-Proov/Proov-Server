@@ -1,15 +1,18 @@
 package proov.domain.promise.service
 
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
-import java.time.Clock
-import java.time.LocalDate
 
 @Service
 class PromiseService(
@@ -82,6 +85,15 @@ class PromiseService(
         promiseRepository.delete(promise)
     }
 
+    // 파사드가 모임 행을 잠그고 참여를 확인한 뒤 호출한다. 참여 삭제와 같은 트랜잭션에서 그 참여가 이 모임에 남긴 기록을 숨긴다.
+    @Transactional
+    fun deleteGroupMemberRecords(
+        groupMember: GroupMember,
+        deletedAt: Instant,
+    ) {
+        promiseRepository.deleteGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId, deletedAt)
+    }
+
     fun getGroupIdForPromiseAuthor(
         userId: String,
         promiseId: String,
@@ -116,5 +128,12 @@ class PromiseService(
         promiseId: String,
     ): String {
         return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
+    // 참여가 이 모임에 남긴 기록 수를 한 번의 SELECT로 읽으므로 서비스 트랜잭션을 별도로 열지 않는다.
+    fun countGroupMemberRecords(
+        groupMember: GroupMember,
+    ): GroupMemberRecordCountsProjection {
+        return promiseRepository.countGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId)
     }
 }
