@@ -10,10 +10,20 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.mockk.clearMocks
 import io.mockk.every
+import java.sql.SQLException
+import java.time.Instant
+import java.time.ZoneId
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.Date
 import org.hibernate.exception.ConstraintViolationException
+import org.mockito.Mockito
 import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.reset
 import org.springframework.beans.factory.annotation.Autowired
@@ -27,8 +37,8 @@ import org.springframework.http.ResponseEntity
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -38,27 +48,20 @@ import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.repository.RefreshTokenRepository
+import proov.domain.user.component.AnonymousNicknameGenerator
 import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
 import proov.domain.user.service.UserService
-import proov.fixtures.OidcTokenFixture
-import proov.fixtures.UNISSUED_LOGIN_TOKEN
 import proov.fixtures.loginRequestFixture
+import proov.fixtures.OidcTokenFixture
 import proov.fixtures.signUpRequestFixture
+import proov.fixtures.UNISSUED_LOGIN_TOKEN
 import proov.global.auth.jwt.components.AccessTokenGenerator
 import proov.global.exception.ErrorCode
-import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
-import java.sql.SQLException
-import java.time.Instant
-import java.time.ZoneId
-import java.util.Date
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import tools.jackson.databind.JsonNode
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -78,11 +81,15 @@ class UserControllerTest(
     @field:MockkSpyBean
     private lateinit var accessTokenGenerator: AccessTokenGenerator
 
+    @field:MockkSpyBean
+    private lateinit var anonymousNicknameGenerator: AnonymousNicknameGenerator
+
     private val tokens = OidcTokenFixture()
 
     init {
         beforeTest {
             reset(userRepository)
+            clearMocks(anonymousNicknameGenerator)
             clearMocks(accessTokenGenerator)
             clearMocks(restOperations)
             clock.reset()
@@ -763,6 +770,89 @@ class UserControllerTest(
                     }.andReturn().response,
                     ErrorCode.INVALID_INPUT,
                 )
+            }
+        }
+
+        context("GET /api/v1/nicknames/suggestion") {
+            fun suggestion(
+                authorization: String? = null,
+            ): MockHttpServletResponse {
+                return mockMvc.get("/api/v1/nicknames/suggestion") {
+                    if (authorization != null) {
+                        header(HttpHeaders.AUTHORIZATION, authorization)
+                    }
+                }.andReturn().response
+            }
+
+            test("로그인 없이 형용사와 동물을 조합한 닉네임 하나를 추천하고 회원은 만들지 않는다") {
+                val response = suggestion()
+
+                response.status shouldBe 200
+                val suggested = data(response)
+                suggested.properties().map { it.key }.toSet() shouldBe setOf("nickname")
+                suggested.path("nickname").asString() shouldMatch Regex("[가-힣]{3} [가-힣]{2,3}")
+                data(availability(suggested.path("nickname").asString())).path("available").asBoolean() shouldBe true
+                userRepository.count() shouldBe 0L
+            }
+
+            test("추천한 닉네임은 예약하지 않아 다른 이름으로 가입해도 남아 있고 그 이름으로 가입하면 사용 중이 된다") {
+                every { anonymousNicknameGenerator.generateCandidates() } returns listOf("다정한 수달", "다정한 수달123456")
+                data(suggestion()).path("nickname").asString() shouldBe "다정한 수달"
+                signUpAndGetAccessToken("renamed-account", "내가 고른 이름")
+                data(availability("다정한 수달")).path("available").asBoolean() shouldBe true
+                data(suggestion()).path("nickname").asString() shouldBe "다정한 수달"
+
+                val accessToken = signUpAndGetAccessToken("suggested-account", "다정한 수달")
+
+                data(me(accessToken)).path("nickname").asString() shouldBe "다정한 수달"
+                assertError(signUp(request("late-account", "다정한 수달")), ErrorCode.NICKNAME_TAKEN)
+            }
+
+            test("사용 중인 짧은 이름은 건너뛰고 짧은 이름이 모두 사용 중이면 숫자를 붙인 이름을 한 번의 조회로 추천한다") {
+                every { anonymousNicknameGenerator.generateCandidates() } returns
+                    listOf("다정한 수달", "씩씩한 토끼", "다정한 수달123456", "씩씩한 토끼654321")
+                signUpAndGetAccessToken("first-taken", "다정한 수달")
+                data(suggestion()).path("nickname").asString() shouldBe "씩씩한 토끼"
+                signUpAndGetAccessToken("second-taken", "씩씩한 토끼")
+                Mockito.clearInvocations(userRepository)
+
+                val response = suggestion()
+
+                response.status shouldBe 200
+                data(response).path("nickname").asString() shouldBe "다정한 수달123456"
+                Mockito.verify(userRepository).findUsedNicknameKeys(Mockito.anyCollection())
+                Mockito.verifyNoMoreInteractions(userRepository)
+            }
+
+            test("후보가 모두 사용 중이면 다른 회원의 닉네임을 추천하지 않고 503으로 응답한다") {
+                every { anonymousNicknameGenerator.generateCandidates() } returns listOf("다정한 수달", "다정한 수달123456")
+                signUpAndGetAccessToken("first-taken", "다정한 수달")
+                signUpAndGetAccessToken("second-taken", "다정한 수달123456")
+
+                assertError(suggestion(), ErrorCode.SERVICE_UNAVAILABLE)
+            }
+
+            test("오래된 Access Token 헤더가 남아 있어도 닉네임을 추천한다") {
+                suggestion(authorization = "Bearer not-a-jwt").status shouldBe 200
+            }
+
+            test("POST 닉네임 추천은 GET 공개 설정을 공유하지 않는다") {
+                assertError(
+                    mockMvc.post("/api/v1/nicknames/suggestion").andReturn().response,
+                    ErrorCode.UNAUTHORIZED,
+                )
+            }
+
+            test("실제 후보는 조합한 이름 네 개와 같은 이름에 여섯 자리 숫자를 붙인 이름 네 개이며 모두 닉네임 규칙을 통과한다") {
+                val candidates = anonymousNicknameGenerator.generateCandidates()
+                val wordPairNicknames = candidates.take(4)
+
+                candidates.size shouldBe 8
+                wordPairNicknames.forEach { it shouldMatch Regex("[가-힣]{3} [가-힣]{2,3}") }
+                candidates.drop(4).zip(wordPairNicknames).forEach { (numberedNickname, wordPairNickname) ->
+                    numberedNickname shouldMatch Regex(Regex.escape(wordPairNickname) + "\\d{6}")
+                }
+                candidates.forEach { data(availability(it)).path("available").asBoolean() shouldBe true }
             }
         }
     }
