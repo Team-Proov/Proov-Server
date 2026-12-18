@@ -1,5 +1,7 @@
 package proov.domain.verification.service
 
+import java.time.Instant
+import java.time.LocalDate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.entity.Promise
@@ -9,13 +11,13 @@ import proov.domain.verification.dto.command.GetMyVerificationsCommand
 import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.VerificationProjection
+import proov.domain.verification.dto.response.VerificationStreakResponse
 import proov.domain.verification.entity.Verification
+import proov.domain.verification.policy.VerificationStreakPolicy
 import proov.domain.verification.repository.VerificationRepository
 import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
-import java.time.Instant
-import java.time.LocalDate
 
 @Service
 class VerificationService(
@@ -94,5 +96,21 @@ class VerificationService(
         promiseId: String,
     ): Long {
         return verificationRepository.countByPromiseId(promiseId)
+    }
+
+    // 최고 기록을 따로 저장하지 않고 조회할 때마다 남아 있는 인증으로 다시 계산한다.
+    // 파사드의 읽기 전용 트랜잭션에 참여하며 조회는 한 번만 한다.
+    fun getVerificationStreak(
+        userId: String,
+        today: LocalDate,
+    ): VerificationStreakResponse {
+        // 인증한 순간 작성자의 시간대로 저장한 날짜를 그대로 센다. 인증 시각을 지금의 시간대로 다시 바꾸지 않으므로
+        // 회원이 시간대를 옮겨도 지난 인증의 날짜와 최고 기록은 달라지지 않는다.
+        val verificationDates = verificationRepository.findVerificationDatesByUserId(userId)
+
+        return VerificationStreakResponse.of(
+            VerificationStreakPolicy.currentStreakDays(verificationDates, today),
+            VerificationStreakPolicy.longestStreakDays(verificationDates),
+        )
     }
 }

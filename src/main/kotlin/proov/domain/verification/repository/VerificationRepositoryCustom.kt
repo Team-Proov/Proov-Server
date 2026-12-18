@@ -1,5 +1,6 @@
 package proov.domain.verification.repository
 
+import java.time.LocalDate
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 
@@ -26,4 +27,8 @@ interface VerificationRepositoryCustom {
         promiseIds: List<String>,
         limitPerPromise: Int,
     ): List<VerificationProjection>
+
+    fun findVerificationDatesByUserId(
+        userId: String,
+    ): List<LocalDate>
 }

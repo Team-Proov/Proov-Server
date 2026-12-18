@@ -18,6 +18,7 @@ import proov.domain.verification.dto.response.MyVerificationListResponse
 import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
+import proov.domain.verification.dto.response.VerificationStreakResponse
 import proov.domain.verification.facade.VerificationFacade
 import proov.global.common.response.ApiResponse
 
@@ -82,5 +83,13 @@ class VerificationController(
         val getMyVerificationsCommand = request.toCommand()
 
         return ApiResponse.ok(verificationFacade.getMyVerifications(userId, getMyVerificationsCommand))
+    }
+
+    @Operation(summary = "내 연속 인증 일수 조회 API")
+    @GetMapping("/users/me/verification-streak")
+    fun getVerificationStreak(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+    ): ResponseEntity<ApiResponse<VerificationStreakResponse>> {
+        return ApiResponse.ok(verificationFacade.getVerificationStreak(userId))
     }
 }
