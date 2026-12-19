@@ -29,4 +29,10 @@ interface UserRepository : JpaRepository<User, String> {
     fun existsByNicknameKey(
         nicknameKey: String,
     ): Boolean
+
+    // 닉네임 추천 후보 가운데 이미 쓰이는 이름을 후보마다 조회하지 않고 한 번에 읽는다.
+    @Query("select member.nicknameKey from User member where member.nicknameKey in :nicknameKeys")
+    fun findUsedNicknameKeys(
+        nicknameKeys: Collection<String>,
+    ): Set<String>
 }

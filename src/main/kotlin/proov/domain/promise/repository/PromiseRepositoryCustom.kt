@@ -1,5 +1,7 @@
 package proov.domain.promise.repository
 
+import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import java.time.Instant
 
 interface PromiseRepositoryCustom {
@@ -26,4 +28,14 @@ interface PromiseRepositoryCustom {
         promiseId: String,
         deletedAt: Instant,
     )
+
+    fun findDeletionPreview(
+        promiseId: String,
+    ): PromiseDeletionPreviewProjection?
+
+    fun countGroupMemberRecords(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+    ): GroupMemberRecordCountsProjection
 }
