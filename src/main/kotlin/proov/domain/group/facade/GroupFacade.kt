@@ -8,11 +8,9 @@ import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
-import proov.domain.group.dto.command.UpdateGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
-import proov.domain.group.dto.response.GroupUpdatedResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -129,17 +127,6 @@ class GroupFacade(
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
         return GroupVerificationListResponse.from(verificationPage)
-    }
-
-    // 모임 행 잠금부터 권한과 정원 확인, 저장까지 한 트랜잭션으로 묶는다. 입장이 같은 행에서 기다리므로 인원 판단이 어긋나지 않는다.
-    @Transactional
-    fun updateGroup(
-        userId: String,
-        command: UpdateGroupCommand,
-    ): GroupUpdatedResponse {
-        userService.getById(userId)
-
-        return groupService.updateGroup(userId, command)
     }
 
     @Transactional

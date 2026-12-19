@@ -8,7 +8,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -17,11 +16,9 @@ import proov.domain.group.dto.request.CreateGroupRequest
 import proov.domain.group.dto.request.GetGroupVerificationsRequest
 import proov.domain.group.dto.request.GetInviteCodeInfoRequest
 import proov.domain.group.dto.request.JoinGroupRequest
-import proov.domain.group.dto.request.UpdateGroupRequest
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
-import proov.domain.group.dto.response.GroupUpdatedResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -132,21 +129,6 @@ class GroupController(
         val getGroupVerificationsCommand = request.toCommand(groupId)
 
         return ApiResponse.ok(groupFacade.getTodayVerifications(userId, getGroupVerificationsCommand))
-    }
-
-    @Operation(
-        summary = "모임 정보 수정 API",
-        description = "모임장이 진행 중인 모임의 이름과 정원을 수정합니다. 정원은 모임장을 포함한 현재 인원보다 작게 줄일 수 없습니다. 정리해 저장한 이름과 정원을 반환합니다.",
-    )
-    @PutMapping("/{groupId}")
-    fun updateGroup(
-        @AuthenticationPrincipal(expression = "subject") userId: String,
-        @PathVariable groupId: String,
-        @Valid @RequestBody request: UpdateGroupRequest,
-    ): ResponseEntity<ApiResponse<GroupUpdatedResponse>> {
-        val updateGroupCommand = request.toCommand(groupId)
-
-        return ApiResponse.ok(groupFacade.updateGroup(userId, updateGroupCommand))
     }
 
     @Operation(

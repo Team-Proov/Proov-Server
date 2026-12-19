@@ -57,7 +57,6 @@ enum class ErrorCode(
     GROUP_CAPACITY_REACHED(HttpStatus.CONFLICT, "정원이 가득 차 입장할 수 없어요. 다른 모임에 참여하거나 새 모임을 만들어 주세요."),
     INVITE_CODE_CHANGED(HttpStatus.CONFLICT, "초대 코드가 변경되어 입장할 수 없어요. 모임장에게 새 초대 코드를 받아 주세요."),
     GROUP_ENDED(HttpStatus.CONFLICT, "종료된 모임에서는 요청을 처리할 수 없어요."),
-    GROUP_CAPACITY_BELOW_MEMBER_COUNT(HttpStatus.CONFLICT, "현재 참여 인원보다 적은 정원으로는 바꿀 수 없어요. 참여 인원 이상으로 설정해 주세요."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
 

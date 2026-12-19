@@ -7,14 +7,12 @@ import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
-import proov.domain.group.dto.command.UpdateGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupJoinRejectedResponse
-import proov.domain.group.dto.response.GroupUpdatedResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.entity.Group
@@ -126,30 +124,6 @@ class GroupService(
     }
 
     @Transactional
-    fun updateGroup(
-        userId: String,
-        command: UpdateGroupCommand,
-    ): GroupUpdatedResponse {
-        // 입장과 같은 모임 한 행을 잠근다. 정원을 바꾸는 동안 새 입장이 같은 행에서 기다리고 커밋이나 롤백 시 풀린다.
-        val group = getOwnedGroupForUpdate(userId, command.groupId)
-
-        // 종료된 모임은 기록만 볼 수 있어 이름과 정원을 바꾸지 않는다.
-        if (group.endedAt != null) {
-            throw CustomException(ErrorCode.GROUP_ENDED)
-        }
-
-        // 모임장을 포함한 현재 인원보다 작은 정원은 받지 않는다. 이미 들어온 참여자를 정원 변경으로 밀어내지 않는다.
-        if (command.capacity < groupMemberRepository.countByGroupId(group.id)) {
-            throw CustomException(ErrorCode.GROUP_CAPACITY_BELOW_MEMBER_COUNT)
-        }
-
-        // 이름은 생성할 때와 같은 규칙으로 정리해 저장하고 응답에도 저장한 값을 담는다.
-        group.update(command.name, command.capacity)
-
-        return GroupUpdatedResponse.from(group)
-    }
-
-    @Transactional
     fun endGroup(
         userId: String,
         groupId: String,
@@ -167,7 +141,7 @@ class GroupService(
         userId: String,
         groupId: String,
     ): Group {
-        // 모임 한 행을 잠근 뒤 역할을 확인한다. 정보 수정과 종료가 입장과 같은 행에서 차례를 기다린다.
+        // 모임 한 행을 잠근 뒤 역할을 확인한다. 종료가 입장과 같은 행에서 차례를 기다린다.
         val group = getGroupForUpdate(groupId)
 
         // 모임 밖 회원에게는 없는 모임과 같은 응답을 주어 모임의 존재를 드러내지 않는다.
