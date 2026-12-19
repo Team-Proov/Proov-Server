@@ -106,12 +106,10 @@ class GroupFacade(
         userService.getById(userId)
 
         // 없는 모임과 현재 참여하지 않은 모임은 똑같이 거절한 뒤 공약을 읽는다.
-        groupService.getJoinedGroup(userId, groupId)
-        val myGroupMemberId = groupService.getGroupMemberId(userId, groupId)
-        val myPromises = groupService.getGroupPromiseAchievements(listOf(groupId))
-            .filter { it.groupMemberId == myGroupMemberId }
+        val groupSummary = groupService.getJoinedGroupSummary(userId, groupId)
+        val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
-        return MyGroupPromiseListResponse.from(myPromises)
+        return MyGroupPromiseListResponse.from(promiseAchievements, groupSummary.myGroupMemberId)
     }
 
     @Transactional(readOnly = true)
