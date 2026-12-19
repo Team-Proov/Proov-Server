@@ -81,10 +81,8 @@ class SecurityConfig(
         private val PUBLIC_API: List<RequestMatcher> = PathPatternRequestMatcher.withDefaults().run {
             listOf(
                 matcher(HttpMethod.POST, "/api/v1/auth/login"),
-                // 회원가입의 정식 경로다. 아래 두 경로는 이전 앱 버전을 위해 같은 핸들러에 남긴 호환 경로다.
+                matcher(HttpMethod.POST, "/api/v1/auth/login/start"),
                 matcher(HttpMethod.POST, "/api/v1/users"),
-                matcher(HttpMethod.POST, "/api/v1/auth/sign-up"),
-                matcher(HttpMethod.POST, "/api/v1/auth/signup"),
                 matcher(HttpMethod.POST, "/api/v1/auth/refresh"),
                 matcher(HttpMethod.POST, "/api/v1/auth/logout"),
                 matcher(HttpMethod.GET, "/api/v1/nicknames/availability"),

@@ -3,6 +3,16 @@ package proov.domain.promise.repository
 import java.time.Instant
 
 interface PromiseRepositoryCustom {
+    fun findGroupIdByPromiseIdAndViewerId(
+        promiseId: String,
+        viewerUserId: String,
+    ): String?
+
+    fun existsByIdAndViewerId(
+        promiseId: String,
+        viewerId: String,
+    ): Boolean
+
     fun findGroupIdByPromiseIdAndAuthorId(
         promiseId: String,
         authorId: String,

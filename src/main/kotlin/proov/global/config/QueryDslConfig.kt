@@ -1,6 +1,6 @@
 package proov.global.config
 
-import com.querydsl.jpa.JPQLTemplates
+import com.querydsl.jpa.HQLTemplates
 import com.querydsl.jpa.impl.JPAQueryFactory
 import jakarta.persistence.EntityManager
 import org.springframework.context.annotation.Bean
@@ -12,6 +12,7 @@ class QueryDslConfig {
     fun jpaQueryFactory(
         entityManager: EntityManager,
     ): JPAQueryFactory {
-        return JPAQueryFactory(JPQLTemplates.DEFAULT, entityManager)
+        // Hibernate의 하위 쿼리 LIMIT을 직렬화해 공약별 인증 조회 건수를 DB에서 제한한다.
+        return JPAQueryFactory(HQLTemplates.DEFAULT, entityManager)
     }
 }

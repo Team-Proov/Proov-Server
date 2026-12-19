@@ -10,15 +10,17 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.auth.dto.request.LoginRequest
+import proov.domain.auth.dto.request.LoginStartRequest
 import proov.domain.auth.dto.request.RefreshTokenRequest
 import proov.domain.auth.dto.response.LoginResponse
+import proov.domain.auth.dto.response.LoginStartResponse
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.facade.AuthFacade
 import proov.global.common.response.ApiResponse
 
 @Tag(
     name = "Auth",
-    description = "인증 API",
+    description = "AUTH 인증 API",
 )
 @SecurityRequirements
 @RestController
@@ -28,8 +30,24 @@ class AuthController(
 ) {
 
     @Operation(
+        summary = "로그인 시작 API",
+        description = "소셜 로그인 화면을 열기 전에 호출합니다. 응답의 nonce는 소셜 SDK의 로그인 요청에 그대로 넣고, " +
+            "loginToken은 로그인 API와 회원가입 API에 함께 보냅니다. 두 값은 expiresAt까지 한 번만 사용할 수 있습니다.",
+    )
+    @PostMapping("/login/start")
+    fun startLogin(
+        @Valid @RequestBody request: LoginStartRequest,
+    ): ResponseEntity<ApiResponse<LoginStartResponse>> {
+        val loginStartCommand = request.toCommand()
+
+        return ApiResponse.ok(authFacade.startLogin(loginStartCommand))
+    }
+
+    @Operation(
         summary = "소셜 로그인 API",
-        description = "기존 회원은 로그인 토큰을, 미가입 계정은 프로필 입력이 필요하다는 결과만 반환합니다.",
+        description = "로그인 시작 API에서 받은 loginToken과, 같은 응답의 nonce로 발급받은 소셜 ID 토큰을 함께 보냅니다. " +
+            "기존 회원은 로그인 토큰을, 미가입 계정은 프로필 입력이 필요하다는 결과만 반환합니다. " +
+            "미가입 계정의 loginToken은 회원가입 API에서 다시 사용합니다.",
     )
     @PostMapping("/login")
     fun login(

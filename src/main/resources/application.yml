@@ -33,6 +33,8 @@ spring:
 
 proov:
   auth:
+    login-attempt:
+      ttl: ${LOGIN_ATTEMPT_TTL:5m}
     refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
     refresh-reuse-grace: ${REFRESH_REUSE_GRACE:10s}
     refresh-cleanup-delay: ${REFRESH_CLEANUP_DELAY:1m}
@@ -54,12 +56,6 @@ proov:
     view-url-ttl: ${S3_VIEW_URL_TTL:5m}
     cleanup-delay: ${S3_CLEANUP_DELAY:10m}
     cleanup-batch-size: ${S3_CLEANUP_BATCH_SIZE:100}
-
-springdoc:
-  # 회원가입은 /api/v1/users만 문서에 노출한다. 아래 두 경로는 이전 앱 버전을 위한 호환 경로다.
-  paths-to-exclude:
-    - /api/v1/auth/sign-up
-    - /api/v1/auth/signup
 
 management:
   endpoints:

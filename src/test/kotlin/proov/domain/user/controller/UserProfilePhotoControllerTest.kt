@@ -33,7 +33,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-// 프로필 사진은 사진 저장소 대역과 버킷 설정이 필요해 닉네임만 다루는 AuthControllerTest와 구성을 나눈다.
+// 프로필 사진은 사진 저장소 대역과 버킷 설정이 필요해 닉네임만 다루는 UserControllerTest와 구성을 나눈다.
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class, FakeS3Config::class)
 @TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos"])
@@ -60,7 +60,7 @@ class UserProfilePhotoControllerTest(
 
                 val profile = data(call(HttpMethod.GET, userId))
 
-                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "timeZone", "profilePhoto")
+                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "profilePhoto")
                 profile.path("id").asString() shouldBe userId
                 profile.path("profilePhoto").isNull shouldBe true
             }
@@ -106,21 +106,6 @@ class UserProfilePhotoControllerTest(
                 data(response).path("nickname").asString() shouldBe "새 이름"
                 data(response).path("profilePhoto").path("photoId").asString() shouldBe photoId
                 data(call(HttpMethod.GET, userId)).path("nickname").asString() shouldBe "새 이름"
-            }
-
-            test("시간대와 사진을 함께 보내면 둘 다 바꾸고 사진이 거절되면 시간대도 바꾸지 않는다") {
-                val userId = createUser()
-                val photoId = createPhoto(userId)
-
-                val response = call(HttpMethod.PATCH, userId, mapOf("timeZone" to "Europe/Rome", "photoId" to photoId))
-
-                response.status shouldBe 200
-                data(response).path("timeZone").asString() shouldBe "Europe/Rome"
-                data(response).path("profilePhoto").path("photoId").asString() shouldBe photoId
-                code(call(HttpMethod.PATCH, userId, mapOf("timeZone" to "Asia/Tokyo", "photoId" to "not-tsid"))) shouldBe "PHOTO_NOT_FOUND"
-                data(call(HttpMethod.GET, userId)).path("timeZone").asString() shouldBe "Europe/Rome"
-                call(HttpMethod.PATCH, userId, mapOf("timeZone" to "Asia/Tokyo")).status shouldBe 200
-                data(call(HttpMethod.GET, userId)).path("profilePhoto").path("photoId").asString() shouldBe photoId
             }
 
             test("닉네임만 보내면 프로필 사진은 그대로 둔다") {
