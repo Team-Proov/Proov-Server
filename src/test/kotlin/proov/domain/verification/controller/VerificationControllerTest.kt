@@ -71,6 +71,32 @@ class VerificationControllerTest(
             clock.reset(Instant.parse("2026-12-12T03:00:00Z"))
         }
 
+        context("공약 인증 목록의 응원 전송 상태") {
+            test("내 응원만 인증별로 표시하고 공약 직접 응원과 다른 회원의 전송은 섞지 않는다") {
+                val owner = user("owner")
+                val viewer = user("viewer")
+                val anotherViewer = user("another")
+                val promiseId = promise(group(owner, viewer, anotherViewer), owner.id, today)
+                val firstId = verification(promiseId)
+                val secondId = verification(promiseId)
+                transaction.executeWithoutResult {
+                    val first = entityManager.find(Verification::class.java, firstId)
+                    val second = entityManager.find(Verification::class.java, secondId)
+                    entityManager.persist(verificationCheerFixture(viewer.id, first, CheerType.CHEER_UP, clock.instant()))
+                    entityManager.persist(verificationCheerFixture(anotherViewer.id, second, CheerType.GREAT_JOB, clock.instant()))
+                    entityManager.persist(promiseCheerFixture(viewer.id, promiseId, CheerType.CHEER_UP, clock.instant()))
+                }
+
+                val records = data(call(HttpMethod.GET, verificationPath(promiseId), viewer.id)).path("records")
+                records.associate { it.path("verificationId").asString() to it.path("cheered").asBoolean() } shouldBe mapOf(firstId to true, secondId to false)
+
+                clock.advance(Duration.ofDays(1))
+                // 인증 응원은 한 번뿐이라 날짜가 바뀌어도 보낸 상태가 남는다.
+                val nextDay = data(call(HttpMethod.GET, verificationPath(promiseId), viewer.id)).path("records")
+                nextDay.associate { it.path("verificationId").asString() to it.path("cheered").asBoolean() } shouldBe mapOf(firstId to true, secondId to false)
+            }
+        }
+
         context("인증 등록 API") {
             test("인증 ID와 공약, 요청 시각, 작성자 시간대 날짜를 반환하고 앞뒤 공백을 뺀 내용을 저장한다") {
                 clock.reset(Instant.parse("2026-12-12T03:00:00.123456789Z"))
@@ -467,7 +493,7 @@ class VerificationControllerTest(
                 recordIds(page) shouldBe listOf(newerVerificationId, olderVerificationId)
 
                 val record = page.path("records")[0]
-                record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAt", "verificationDate", "cheers")
+                record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAt", "verificationDate", "cheers", "cheered")
                 record.path("content").asString() shouldBe content
                 record.path("recordedAt").asString() shouldBe "2026-12-12T03:00:00Z"
                 record.path("verificationDate").asString() shouldBe "2026-12-12"
@@ -628,7 +654,7 @@ class VerificationControllerTest(
                 activeGroup.path("nextRecordsCursor").isNull shouldBe false
 
                 val latestRecord = activeGroup.path("records")[0]
-                latestRecord.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAt", "verificationDate", "cheers")
+                latestRecord.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAt", "verificationDate", "cheers", "cheered")
                 latestRecord.path("verificationDate").asString() shouldBe "2026-12-12"
                 latestRecord.path("cheers").single().path("cheerType").asString() shouldBe "GREAT_JOB"
                 latestRecord.path("cheers").single().path("count").asLong() shouldBe 1L
@@ -728,8 +754,8 @@ class VerificationControllerTest(
                     }
                 }
 
-                // 회원 확인 1회와 접근 권한 확인 1회 외에 인증과 응원 조회는 1회다.
-                val promisePage = withQueryCount(3) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
+                // 회원 확인과 권한 확인, 인증과 받은 응원, 현재 페이지의 당일 전송 여부를 각각 한 번씩 읽는다.
+                val promisePage = withQueryCount(4) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
                 promisePage.status shouldBe 200
                 val records = data(promisePage).path("records")
                 records.size() shouldBe 2

@@ -25,6 +25,7 @@ import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.domain.group.component.InviteCodeGenerator
 import proov.domain.group.entity.Group
+import proov.domain.cheer.enums.CheerType
 import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.policy.InviteCodePolicy
@@ -36,13 +37,16 @@ import proov.domain.user.repository.UserRepository
 import proov.domain.verification.entity.Verification
 import proov.fixtures.GroupFixture
 import proov.fixtures.createGroupRequestFixture
+import proov.fixtures.promiseCheerFixture
 import proov.fixtures.promiseFixture
 import proov.fixtures.userFixture
+import proov.fixtures.verificationCheerFixture
 import proov.fixtures.verificationFixture
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.Callable
@@ -1054,6 +1058,33 @@ class GroupControllerTest(
         }
 
         context("GET /api/v1/groups/{groupId}") {
+            test("친구 공약의 당일 응원 여부와 오늘의 인증의 응원 여부를 함께 반환하고 재진입해도 복원한다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendUserId = createUser("함께하는 친구")
+                val friendMembershipId = joinGroup(group.groupId, friendUserId)
+                val promiseId = createPromise(friendMembershipId, "책 읽기")
+                val verificationId = createVerification(promiseId)
+                val untouchedPromiseId = createPromise(friendMembershipId, "달리기")
+
+                groupDetail(viewerUserId, group.groupId).path("friendPromises").values().forEach { it.path("cheeredToday").asBoolean() shouldBe false }
+                transactions.executeWithoutResult {
+                    entityManager.persist(promiseCheerFixture(viewerUserId, promiseId, CheerType.CHEER_UP, clock.instant()))
+                    val verification = entityManager.find(Verification::class.java, verificationId)
+                    entityManager.persist(verificationCheerFixture(viewerUserId, verification, CheerType.GREAT_JOB, clock.instant()))
+                }
+
+                val detail = groupDetail(viewerUserId, group.groupId)
+                val cards = detail.path("friendPromises").associate { it.path("promiseId").asString() to it.path("cheeredToday").asBoolean() }
+                cards shouldBe mapOf(promiseId to true, untouchedPromiseId to false)
+                detail.path("todayVerifications").single().path("cheered").asBoolean() shouldBe true
+                data(requestGroupVerifications(viewerUserId, group.groupId)).path("records").single().path("cheered").asBoolean() shouldBe true
+                groupDetail(friendUserId, group.groupId).path("myPromises").values().forEach { it.path("cheeredToday").asBoolean() shouldBe false }
+
+                clock.advance(Duration.ofDays(1))
+                groupDetail(viewerUserId, group.groupId).path("friendPromises").values().forEach { it.path("cheeredToday").asBoolean() shouldBe false }
+            }
+
             test("모임 정보와 내 역할, 내 참여 ID, 현재 초대 코드를 반환한다") {
                 val ownerUserId = createUser("성실한 모임장")
                 val viewerUserId = createUser("조회 회원")
@@ -1161,6 +1192,7 @@ class GroupControllerTest(
                     "startsOn",
                     "endsOn",
                     "achievementRate",
+                    "cheeredToday",
                 )
                 weeklyPromiseCard.path("promiseId").asString() shouldBe weeklyPromiseId
                 weeklyPromiseCard.path("promiseTitle").asString() shouldBe "주간 운동"
@@ -1215,6 +1247,7 @@ class GroupControllerTest(
                     "content",
                     "recordedAt",
                     "verificationDate",
+                    "cheered",
                 )
                 latestVerification.path("promiseId").asString() shouldBe friendPromiseId
                 latestVerification.path("promiseTitle").asString() shouldBe "아침 달리기"
@@ -1366,7 +1399,7 @@ class GroupControllerTest(
                 }
 
                 // 회원 확인과 모임 요약, 멤버, 인증 수를 포함한 공약, 오늘의 인증을 각각 한 번씩 읽는다.
-                statementCount shouldBe 5L
+                statementCount shouldBe 7L
                 countStatements { requestGroupDetail(viewerUserId, group.groupId) } shouldBe statementCount
                 groupDetail(viewerUserId, group.groupId).path("friendPromises").size() shouldBe 12
             }
@@ -1472,7 +1505,7 @@ class GroupControllerTest(
                 countStatements { requestGroupVerifications(ownerId, group.groupId) } shouldBe 3L
 
                 createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
-                countStatements { requestGroupVerifications(ownerId, group.groupId) } shouldBe 3L
+                countStatements { requestGroupVerifications(ownerId, group.groupId) } shouldBe 4L
             }
 
             test("비참여자와 없는 모임은 인증 조회 전에 거절하고 미인증 요청은 401로 응답한다") {
