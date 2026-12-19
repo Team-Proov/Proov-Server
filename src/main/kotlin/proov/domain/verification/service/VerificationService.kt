@@ -70,14 +70,12 @@ class VerificationService(
     }
 
     fun getPromiseVerifications(
-        viewerUserId: String,
         command: GetPromiseVerificationsCommand,
     ): CursorPage<VerificationProjection> {
         // 다음 페이지가 있는지 알기 위해 요청한 건수보다 한 건 더 읽는다.
         val limit = command.size + 1
         val fetchedVerifications = verificationRepository.findPromiseVerifications(
             command.promiseId,
-            viewerUserId,
             command.cursor,
             limit,
         )
@@ -100,7 +98,6 @@ class VerificationService(
 
     // 나의 인증 기록에서 공약마다 함께 보여 줄 최신 인증이다. 공약 ID별 한 페이지씩 묶어 반환한다.
     fun getLatestVerificationPages(
-        viewerUserId: String,
         promiseIds: List<String>,
         recordSize: Int,
     ): Map<String, CursorPage<VerificationProjection>> {
@@ -111,7 +108,7 @@ class VerificationService(
 
         // 공약마다 한 건 더 읽어, 그 공약에 이어 읽을 인증이 남았는지 함께 판단한다.
         val limitPerPromise = recordSize + 1
-        val fetchedVerifications = verificationRepository.findLatestVerifications(promiseIds, viewerUserId, limitPerPromise)
+        val fetchedVerifications = verificationRepository.findLatestVerifications(promiseIds, limitPerPromise)
 
         return fetchedVerifications.groupBy { it.promiseId }
             .mapValues { CursorPage.of(it.value, recordSize) { verification -> verification.verificationId } }

@@ -78,7 +78,7 @@ class VerificationFacade(
         promiseService.validatePromiseViewer(userId, command.promiseId)
 
         // 이 페이지 인증의 사진을 한 번에 읽는다. 인증 수가 늘어도 조회 횟수는 같다.
-        val verificationPage = verificationService.getPromiseVerifications(userId, command)
+        val verificationPage = verificationService.getPromiseVerifications(command)
         val photos = getVerificationPhotos(verificationPage.items.map { it.verificationId })
 
         return PromiseVerificationListResponse.from(verificationPage, photos)
@@ -96,7 +96,7 @@ class VerificationFacade(
         // 공약 수가 늘어도 조회는 요약 한 번과 인증 한 번이다.
         val summaryPage = verificationService.getMyPromiseSummaries(userId, command)
         val promiseIds = summaryPage.items.map { it.promiseId }
-        val verificationPages = verificationService.getLatestVerificationPages(userId, promiseIds, command.recordSize)
+        val verificationPages = verificationService.getLatestVerificationPages(promiseIds, command.recordSize)
 
         // 화면에 내보낼 인증(공약마다 recordSize건)의 사진을 한 번에 읽는다.
         val shownVerificationIds = verificationPages.values.flatMap { it.items }.map { it.verificationId }

@@ -90,7 +90,6 @@ class GroupFacade(
         val promiseCards = groupService.getGroupPromiseCards(groupId, userId, today)
         val verificationPage = groupService.getTodayVerificationPage(
             GetGroupVerificationsCommand(groupId, null, CursorPage.DEFAULT_SIZE),
-            userId,
             dayStartsAt,
             nextDayStartsAt,
         )
@@ -124,7 +123,7 @@ class GroupFacade(
         val today = requestedAt.atZone(timeZone).toLocalDate()
         val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
-        val verificationPage = groupService.getTodayVerificationPage(command, userId, dayStartsAt, nextDayStartsAt)
+        val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
         return GroupVerificationListResponse.from(verificationPage)
     }
