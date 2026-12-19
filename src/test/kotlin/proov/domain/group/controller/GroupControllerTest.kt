@@ -1080,7 +1080,7 @@ class GroupControllerTest(
                 }
                 val detail = groupDetail(viewerUserId, group.groupId)
 
-                detail.cheeredTodayByPromiseId() shouldBe mapOf(
+                detail.path("friendPromises").cheeredTodayByPromiseId() shouldBe mapOf(
                     cheeredPromiseId to true,
                     verificationCheeredPromiseId to false,
                     otherCheeredPromiseId to false,
@@ -1099,10 +1099,10 @@ class GroupControllerTest(
                 sendPromiseCheer(viewerUserId, promiseId)
 
                 clock.reset(Instant.parse("2026-12-12T14:59:59Z"))
-                groupDetail(viewerUserId, group.groupId).cheeredTodayByPromiseId() shouldBe mapOf(promiseId to true)
+                groupDetail(viewerUserId, group.groupId).path("friendPromises").cheeredTodayByPromiseId() shouldBe mapOf(promiseId to true)
 
                 clock.reset(Instant.parse("2026-12-12T15:00:00Z"))
-                groupDetail(viewerUserId, group.groupId).cheeredTodayByPromiseId() shouldBe mapOf(promiseId to false)
+                groupDetail(viewerUserId, group.groupId).path("friendPromises").cheeredTodayByPromiseId() shouldBe mapOf(promiseId to false)
             }
 
             test("모임 정보와 내 역할, 내 참여 ID, 현재 초대 코드를 반환한다") {
@@ -1856,9 +1856,9 @@ class GroupControllerTest(
         }.andReturn().response.status shouldBe 201
     }
 
-    // 친구 공약 카드의 응원 버튼 상태를 공약 ID별로 모은다.
+    // 공약 카드 배열의 응원 버튼 상태를 공약 ID별로 모은다.
     private fun JsonNode.cheeredTodayByPromiseId(): Map<String, Boolean> {
-        return path("friendPromises").values().associate { it.path("promiseId").asString() to it.path("cheeredToday").asBoolean() }
+        return values().associate { it.path("promiseId").asString() to it.path("cheeredToday").asBoolean() }
     }
 
     private fun todayRecordedAts(
