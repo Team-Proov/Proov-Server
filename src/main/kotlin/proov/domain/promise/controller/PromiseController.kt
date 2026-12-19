@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
+import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
 import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.facade.PromiseFacade
@@ -58,6 +59,18 @@ class PromiseController(
         promiseFacade.deletePromise(userId, promiseId)
 
         return ApiResponse.ok()
+    }
+
+    @Operation(
+        summary = "모임의 친구 공약 목록 조회 API",
+        description = "모임 화면의 친구의 공약 탭에 표시할 공약을 최신 생성순으로 반환합니다. cheeredToday는 조회한 회원의 오늘 직접 응원 여부입니다.",
+    )
+    @GetMapping("/groups/{groupId}/promises/friends")
+    fun getFriendGroupPromises(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<FriendGroupPromiseListResponse>> {
+        return ApiResponse.ok(promiseFacade.getFriendGroupPromises(userId, groupId))
     }
 
     @Operation(

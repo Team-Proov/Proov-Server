@@ -1,9 +1,12 @@
 package proov.domain.group.repository
 
+import com.querydsl.core.types.Expression
 import com.querydsl.core.types.OrderSpecifier
 import com.querydsl.core.types.dsl.CaseBuilder
+import com.querydsl.core.types.dsl.Expressions
 import com.querydsl.jpa.JPQLQuery
 import com.querydsl.jpa.JPQLQueryFactory
+import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
@@ -23,6 +26,7 @@ import proov.domain.user.entity.QUser
 import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
+import java.time.LocalDate
 
 // 모임 목록과 상세 화면의 조회만 맡는다. 모임이나 공약 수만큼 쿼리가 늘지 않도록 화면에 필요한 묶음 단위로 읽는다.
 class GroupRepositoryCustomImpl(
@@ -103,7 +107,30 @@ class GroupRepositoryCustomImpl(
         groupIds: List<String>,
     ): List<GroupPromiseAchievementProjection> {
         return promiseAchievementQuery()
+            // 모임 목록과 상세, 내 공약 탭은 응원 여부를 쓰지 않아 묻지 않는다.
+            .select(achievementProjection(Expressions.FALSE))
             .where(groupMember.groupId.`in`(groupIds))
+            .fetch()
+    }
+
+    // 친구 공약 카드를 응원 버튼 상태까지 한 번에 읽는다.
+    // 직접 응원은 (보낸 사람, 공약, 날짜)가 유니크해 조인해도 인증 수가 늘지 않는다.
+    override fun findFriendPromiseCards(
+        groupId: String,
+        viewerUserId: String,
+        cheerDate: LocalDate,
+    ): List<GroupPromiseAchievementProjection> {
+        return promiseAchievementQuery()
+            .leftJoin(cheer).on(
+                cheer.promiseId.eq(promise.id),
+                cheer.senderUserId.eq(viewerUserId),
+                cheer.promiseCheerDate.eq(cheerDate),
+            )
+            .select(achievementProjection(cheer.id.count().gt(0L)))
+            .where(
+                groupMember.groupId.eq(groupId),
+                groupMember.userId.ne(viewerUserId),
+            )
             .fetch()
     }
 
@@ -112,6 +139,7 @@ class GroupRepositoryCustomImpl(
         viewerUserId: String,
     ): List<GroupPromiseAchievementProjection> {
         return promiseAchievementQuery()
+            .select(achievementProjection(Expressions.FALSE))
             .where(
                 groupMember.groupId.eq(groupId),
                 groupMember.userId.eq(viewerUserId),
@@ -184,23 +212,8 @@ class GroupRepositoryCustomImpl(
     }
 
     // 공약마다 작성자와 인증 수를 묶어 최신 생성순으로 읽는 공통 부분이다.
-    private fun promiseAchievementQuery(): JPQLQuery<GroupPromiseAchievementProjection> {
-        return queryFactory
-            .select(
-                QGroupPromiseAchievementProjection(
-                    groupMember.groupId,
-                    promise.id,
-                    promise.groupMemberId,
-                    promise.title,
-                    promise.weeklyTargetDays,
-                    promise.dailyTargetCount,
-                    promise.startsOn,
-                    promise.endsOn,
-                    user.nickname,
-                    verification.id.count(),
-                ),
-            )
-            .from(promise)
+    private fun promiseAchievementQuery(): JPQLQuery<*> {
+        return queryFactory.from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(user).on(user.id.eq(groupMember.userId))
             .leftJoin(verification).on(verification.promiseId.eq(promise.id))
@@ -208,6 +221,24 @@ class GroupRepositoryCustomImpl(
             .orderBy(
                 promise.id.desc(),
             )
+    }
+
+    private fun achievementProjection(
+        cheeredToday: Expression<Boolean>,
+    ): QGroupPromiseAchievementProjection {
+        return QGroupPromiseAchievementProjection(
+            groupMember.groupId,
+            promise.id,
+            promise.groupMemberId,
+            promise.title,
+            promise.weeklyTargetDays,
+            promise.dailyTargetCount,
+            promise.startsOn,
+            promise.endsOn,
+            user.nickname,
+            verification.id.count(),
+            cheeredToday,
+        )
     }
 
     private fun ownerFirst(): OrderSpecifier<Int> {
