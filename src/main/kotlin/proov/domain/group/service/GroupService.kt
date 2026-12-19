@@ -3,8 +3,13 @@ package proov.domain.group.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
+import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
+import proov.domain.group.dto.projection.GroupMemberProfileProjection
+import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.GroupVerificationRecordProjection
+import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupJoinRejectedResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
@@ -12,10 +17,13 @@ import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
+import proov.domain.group.enums.GroupStatus
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
+import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
+import java.time.Instant
 
 // TODO: 회원탈퇴 API에서 모임 참여 정리와 모임장이 소유한 모임의 종료 처리를 연동한다.
 @Service
@@ -93,6 +101,18 @@ class GroupService(
     }
 
     @Transactional
+    fun getOngoingGroupForShare(
+        groupId: String,
+    ): Group {
+        val group = groupRepository.findSharedById(groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        return group
+    }
+
+    @Transactional
     fun getOngoingGroupForUpdate(
         groupId: String,
     ): Group {
@@ -136,5 +156,97 @@ class GroupService(
         groupId: String,
     ): Boolean {
         return groupMemberRepository.existsByGroupIdAndUserId(groupId, userId)
+    }
+
+    // 응원은 지금 참여 중인 회원이 친구에게만 보낸다. 조회 권한 확인과 잠금 사이에 나갔을 수 있어 잠근 뒤 확인한다.
+    fun validateCheer(
+        senderUserId: String,
+        groupId: String,
+        receiverGroupMemberId: String,
+    ) {
+        if (!isGroupMember(senderUserId, groupId)) {
+            throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+        }
+        if (getGroupMemberById(receiverGroupMemberId).userId == senderUserId) {
+            throw CustomException(ErrorCode.CHEER_TO_SELF_NOT_ALLOWED)
+        }
+    }
+
+    fun getJoinedGroupSummaries(
+        userId: String,
+        status: GroupStatus,
+    ): List<JoinedGroupSummaryProjection> {
+        return groupRepository.findJoinedGroupSummaries(userId, status)
+    }
+
+    fun getJoinedGroupSummary(
+        userId: String,
+        groupId: String,
+    ): JoinedGroupSummaryProjection {
+        return groupRepository.findJoinedGroupSummary(
+            userId,
+            groupId,
+        ) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+    }
+
+    fun getJoinedGroup(
+        userId: String,
+        groupId: String,
+    ): Group {
+        return groupRepository.findJoinedGroup(userId, groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+    }
+
+    fun getInvitableGroup(
+        userId: String,
+        groupId: String,
+    ): Group {
+        val group = getJoinedGroup(userId, groupId)
+
+        // 현재 참여자라도 종료된 모임으로 새 멤버를 초대할 수 없다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        return group
+    }
+
+    fun getGroupMemberProfiles(
+        groupId: String,
+    ): List<GroupMemberProfileProjection> {
+        return groupRepository.findGroupMemberProfiles(groupId)
+    }
+
+    fun getGroupPromiseAchievements(
+        groupIds: List<String>,
+    ): List<GroupPromiseAchievementProjection> {
+        // 빈 IN 조회를 보내지 않는다. 모임 목록이 비어 있으면 회원과 모임 조회 두 번으로 끝난다.
+        if (groupIds.isEmpty()) {
+            return emptyList()
+        }
+
+        return groupRepository.findGroupPromiseAchievements(groupIds)
+    }
+
+    fun getTodayVerificationPage(
+        command: GetGroupVerificationsCommand,
+        dayStartsAt: Instant,
+        nextDayStartsAt: Instant,
+    ): CursorPage<GroupVerificationRecordProjection> {
+        // 한 건 더 읽어 다음 페이지를 판단한다. 전체 인증 건수 조회는 하지 않는다.
+        val verificationRecords = groupRepository.findGroupVerifications(
+            command.groupId,
+            dayStartsAt,
+            nextDayStartsAt,
+            command.cursor,
+            command.size + 1,
+        )
+
+        return CursorPage.of(verificationRecords, command.size) { it.verificationId }
+    }
+
+    fun getGroupMemberById(
+        groupMemberId: String,
+    ): GroupMember {
+        return groupMemberRepository.findById(groupMemberId).orElseThrow { CustomException(ErrorCode.GROUP_MEMBER_NOT_FOUND) }
     }
 }

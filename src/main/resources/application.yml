@@ -28,6 +28,8 @@ spring:
 
 proov:
   auth:
+    login-attempt:
+      ttl: ${LOGIN_ATTEMPT_TTL:5m}
     refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
     refresh-reuse-grace: ${REFRESH_REUSE_GRACE:10s}
     refresh-cleanup-delay: ${REFRESH_CLEANUP_DELAY:1m}
@@ -42,9 +44,6 @@ proov:
       client-ids: ${KAKAO_CLIENT_IDS:}
     google:
       client-ids: ${GOOGLE_CLIENT_IDS:}
-
-springdoc:
-  paths-to-exclude: /api/v1/auth/signup
 
 management:
   endpoints:

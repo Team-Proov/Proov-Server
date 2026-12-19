@@ -1,0 +1,208 @@
+package proov.domain.group.repository
+
+import com.querydsl.core.types.OrderSpecifier
+import com.querydsl.core.types.dsl.CaseBuilder
+import com.querydsl.jpa.JPQLQuery
+import com.querydsl.jpa.JPQLQueryFactory
+import proov.domain.group.dto.projection.GroupMemberProfileProjection
+import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.GroupVerificationRecordProjection
+import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
+import proov.domain.group.dto.projection.QGroupMemberProfileProjection
+import proov.domain.group.dto.projection.QGroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.QGroupVerificationRecordProjection
+import proov.domain.group.dto.projection.QJoinedGroupSummaryProjection
+import proov.domain.group.entity.Group
+import proov.domain.group.entity.QGroup.Companion.group
+import proov.domain.group.entity.QGroupMember
+import proov.domain.group.entity.QGroupMember.Companion.groupMember
+import proov.domain.group.enums.GroupMemberRole
+import proov.domain.group.enums.GroupStatus
+import proov.domain.promise.entity.QPromise.Companion.promise
+import proov.domain.user.entity.QUser
+import proov.domain.user.entity.QUser.Companion.user
+import proov.domain.verification.entity.QVerification.Companion.verification
+import java.time.Instant
+
+// 모임 목록과 상세 화면의 조회만 맡는다. 모임이나 공약 수만큼 쿼리가 늘지 않도록 화면에 필요한 묶음 단위로 읽는다.
+class GroupRepositoryCustomImpl(
+    private val queryFactory: JPQLQueryFactory,
+) : GroupRepositoryCustom {
+    private val viewerMember = QGroupMember("viewerMember")
+    private val owner = QUser("owner")
+
+    // 진행 중인 모임은 내가 만들거나 참가한 시각, 종료된 모임은 종료 시각이 최근인 것부터 읽는다.
+    override fun findJoinedGroupSummaries(
+        viewerUserId: String,
+        status: GroupStatus,
+    ): List<JoinedGroupSummaryProjection> {
+        return when (status) {
+            GroupStatus.ONGOING -> joinedGroupSummaryQuery(viewerUserId)
+                .where(group.endedAt.isNull)
+                .orderBy(
+                    viewerMember.createdAt.desc(),
+                    viewerMember.id.desc(),
+                )
+                .fetch()
+
+            GroupStatus.ENDED -> joinedGroupSummaryQuery(viewerUserId)
+                .where(group.endedAt.isNotNull)
+                .orderBy(
+                    group.endedAt.desc(),
+                    group.id.desc(),
+                )
+                .fetch()
+        }
+    }
+
+    // 참여 확인과 모임 정보를 한 SELECT로 읽는다. 참여하지 않은 모임과 없는 모임은 똑같이 결과가 없다.
+    override fun findJoinedGroupSummary(
+        viewerUserId: String,
+        groupId: String,
+    ): JoinedGroupSummaryProjection? {
+        return joinedGroupSummaryQuery(viewerUserId)
+            .where(group.id.eq(groupId))
+            .fetchOne()
+    }
+
+    override fun findJoinedGroup(
+        viewerUserId: String,
+        groupId: String,
+    ): Group? {
+        // 참여 인원이나 닉네임을 집계하지 않고 현재 참여 여부와 모임만 읽는다.
+        return queryFactory.select(group)
+            .from(viewerMember)
+            .join(group).on(group.id.eq(viewerMember.groupId))
+            .where(
+                viewerMember.userId.eq(viewerUserId),
+                group.id.eq(groupId),
+            )
+            .fetchOne()
+    }
+
+    // 모임장을 맨 앞에 두고 나머지 멤버는 참여한 순서로 읽는다.
+    override fun findGroupMemberProfiles(
+        groupId: String,
+    ): List<GroupMemberProfileProjection> {
+        return queryFactory
+            .select(
+                QGroupMemberProfileProjection(
+                    groupMember.id,
+                    user.nickname,
+                    groupMember.role,
+                ),
+            )
+            .from(groupMember)
+            .join(user).on(user.id.eq(groupMember.userId))
+            .where(groupMember.groupId.eq(groupId))
+            .orderBy(
+                ownerFirst(),
+                groupMember.createdAt.asc(),
+                groupMember.id.asc(),
+            )
+            .fetch()
+    }
+
+    // 여러 모임의 공약을 한 번에 읽는다. 참여를 조인해 모임을 나간 회원의 공약은 포함하지 않는다.
+    override fun findGroupPromiseAchievements(
+        groupIds: List<String>,
+    ): List<GroupPromiseAchievementProjection> {
+        return queryFactory
+            .select(
+                QGroupPromiseAchievementProjection(
+                    groupMember.groupId,
+                    promise.id,
+                    promise.groupMemberId,
+                    promise.title,
+                    promise.weeklyTargetDays,
+                    promise.dailyTargetCount,
+                    promise.startsOn,
+                    promise.endsOn,
+                    user.nickname,
+                    verification.id.count(),
+                ),
+            )
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(user).on(user.id.eq(groupMember.userId))
+            .leftJoin(verification).on(verification.promiseId.eq(promise.id))
+            .where(groupMember.groupId.`in`(groupIds))
+            .groupBy(promise.id, groupMember.groupId, user.nickname)
+            .orderBy(
+                promise.createdAt.desc(),
+                promise.id.desc(),
+            )
+            .fetch()
+    }
+
+    override fun findGroupVerifications(
+        groupId: String,
+        dayStartsAt: Instant,
+        nextDayStartsAt: Instant,
+        cursor: String?,
+        limit: Int,
+    ): List<GroupVerificationRecordProjection> {
+        // 응원 집계와 달리 인증 한 건이 결과 한 행이므로 페이지 ID를 따로 조회하거나 하위 쿼리로 자를 필요가 없다.
+        // 모임 참여, 공약, 인증의 기존 인덱스로 범위를 좁히고 날짜 열에는 함수를 씌우지 않는다.
+        return queryFactory.select(
+            QGroupVerificationRecordProjection(
+                verification.id,
+                promise.id,
+                promise.title,
+                user.nickname,
+                verification.content,
+                verification.recordedAt,
+                verification.verificationDate,
+            ),
+        )
+            .from(verification)
+            .join(promise).on(promise.id.eq(verification.promiseId))
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(user).on(user.id.eq(groupMember.userId))
+            .where(
+                groupMember.groupId.eq(groupId),
+                verification.recordedAt.goe(dayStartsAt),
+                verification.recordedAt.lt(nextDayStartsAt),
+                cursor?.let { verification.id.lt(it) },
+            )
+            .orderBy(verification.id.desc())
+            .limit(limit.toLong())
+            .fetch()
+    }
+
+    // 조회한 회원의 현재 참여에서 출발해 모임을 읽고, 같은 모임의 참여 행으로 현재 인원과 모임장 닉네임을 함께 구한다.
+    // 모임장 참여가 남아 있지 않아도 내 모임은 보여야 하므로 모임장 회원은 LEFT JOIN으로 읽는다.
+    private fun joinedGroupSummaryQuery(
+        viewerUserId: String,
+    ): JPQLQuery<JoinedGroupSummaryProjection> {
+        return queryFactory
+            .select(
+                QJoinedGroupSummaryProjection(
+                    group.id,
+                    group.name,
+                    group.capacity,
+                    group.endedAt,
+                    viewerMember.id,
+                    viewerMember.role,
+                    owner.nickname.max(),
+                    groupMember.id.count(),
+                ),
+            )
+            .from(viewerMember)
+            .join(group).on(group.id.eq(viewerMember.groupId))
+            .join(groupMember).on(groupMember.groupId.eq(group.id))
+            .leftJoin(owner).on(
+                groupMember.role.eq(GroupMemberRole.OWNER),
+                owner.id.eq(groupMember.userId),
+            )
+            .where(viewerMember.userId.eq(viewerUserId))
+            .groupBy(group.id, viewerMember.id)
+    }
+
+    private fun ownerFirst(): OrderSpecifier<Int> {
+        return CaseBuilder()
+            .`when`(groupMember.role.eq(GroupMemberRole.OWNER)).then(0)
+            .otherwise(1)
+            .asc()
+    }
+}

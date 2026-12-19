@@ -3,19 +3,29 @@ package proov.domain.group.facade
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
+import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
-import proov.domain.group.dto.response.JoinedGroupResponse
+import proov.domain.group.dto.response.GroupDetailResponse
+import proov.domain.group.dto.response.GroupListResponse
+import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
+import proov.domain.group.dto.response.InviteCodeResponse
+import proov.domain.group.dto.response.JoinedGroupResponse
+import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
 import proov.domain.user.service.UserService
+import proov.global.common.pagination.CursorPage
+import proov.global.common.time.TimeZones
+import java.time.Clock
 
 // 회원 정책 확인과 모임 처리를 연결한다. 회원 관련 조건이 늘어나도 모임 서비스가 회원 저장소를 직접 다루지 않는다.
 @Component
 class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
+    private val clock: Clock,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
     @Transactional
@@ -44,5 +54,77 @@ class GroupFacade(
         userService.getById(userId)
 
         return groupService.join(userId, command)
+    }
+
+    @Transactional(readOnly = true)
+    fun getMyGroups(
+        userId: String,
+        status: GroupStatus,
+    ): GroupListResponse {
+        userService.getById(userId)
+
+        // 먼저 현재 참여한 모임을 고른다. 참여 모임이 없으면 공약 조회도 보내지 않는다.
+        val groupSummaries = groupService.getJoinedGroupSummaries(userId, status)
+        val promiseAchievements = groupService.getGroupPromiseAchievements(groupSummaries.map { it.groupId })
+
+        return GroupListResponse.from(groupSummaries, promiseAchievements)
+    }
+
+    @Transactional(readOnly = true)
+    fun getGroupDetail(
+        userId: String,
+        groupId: String,
+    ): GroupDetailResponse {
+        val requestedAt = clock.instant()
+        val user = userService.getById(userId)
+
+        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버, 공약, 인증은 권한 확인 뒤 읽는다.
+        val groupSummary = groupService.getJoinedGroupSummary(userId, groupId)
+        val memberProfiles = groupService.getGroupMemberProfiles(groupId)
+        val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
+
+        // 요청 중 자정이 지나도 같은 하루를 조회한다. 다음 자정은 날짜로 구해 일광 절약 시간도 반영한다.
+        val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
+        val today = requestedAt.atZone(timeZone).toLocalDate()
+        val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
+        val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
+        val verificationPage = groupService.getTodayVerificationPage(
+            GetGroupVerificationsCommand(groupId, null, CursorPage.DEFAULT_SIZE),
+            dayStartsAt,
+            nextDayStartsAt,
+        )
+
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage)
+    }
+
+    @Transactional(readOnly = true)
+    fun getInviteCode(
+        userId: String,
+        groupId: String,
+    ): InviteCodeResponse {
+        userService.getById(userId)
+
+        // 코드가 필요한 시점에 현재 참여와 종료 여부를 다시 확인한다. 상세 조회에서는 코드를 노출하지 않는다.
+        return InviteCodeResponse.from(groupService.getInvitableGroup(userId, groupId))
+    }
+
+    @Transactional(readOnly = true)
+    fun getTodayVerifications(
+        userId: String,
+        command: GetGroupVerificationsCommand,
+    ): GroupVerificationListResponse {
+        val requestedAt = clock.instant()
+        val user = userService.getById(userId)
+
+        // 참여 확인만 먼저 한다. 인증 페이지를 읽으려고 멤버 목록이나 전체 공약 정보를 불러오지 않는다.
+        groupService.getJoinedGroup(userId, command.groupId)
+
+        val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
+        val today = requestedAt.atZone(timeZone).toLocalDate()
+        val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
+        val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
+        val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
+
+        return GroupVerificationListResponse.from(verificationPage)
     }
 }

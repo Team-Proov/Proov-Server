@@ -81,8 +81,8 @@ class SecurityConfig(
         private val PUBLIC_API: List<RequestMatcher> = PathPatternRequestMatcher.withDefaults().run {
             listOf(
                 matcher(HttpMethod.POST, "/api/v1/auth/login"),
-                matcher(HttpMethod.POST, "/api/v1/auth/sign-up"),
-                matcher(HttpMethod.POST, "/api/v1/auth/signup"),
+                matcher(HttpMethod.POST, "/api/v1/auth/login/start"),
+                matcher(HttpMethod.POST, "/api/v1/users"),
                 matcher(HttpMethod.POST, "/api/v1/auth/refresh"),
                 matcher(HttpMethod.POST, "/api/v1/auth/logout"),
                 matcher(HttpMethod.GET, "/api/v1/nicknames/availability"),
