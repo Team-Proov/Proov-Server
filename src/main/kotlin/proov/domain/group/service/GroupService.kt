@@ -133,11 +133,19 @@ class GroupService(
     }
 
     @Transactional
+    fun deleteGroupMember(
+        groupMember: GroupMember,
+    ) {
+        // JPA 삭제를 호출하면 엔티티의 @SQLDelete가 소프트 삭제로 처리한다. 같은 회원이 다시 입장하면 새 참여 행이 생긴다.
+        groupMemberRepository.delete(groupMember)
+    }
+
+    @Transactional
     fun getOwnedGroupForUpdate(
         userId: String,
         groupId: String,
     ): Group {
-        // 모임 한 행을 잠근 뒤 역할을 확인한다. 종료가 입장과 같은 행에서 차례를 기다린다.
+        // 모임 한 행을 잠근 뒤 역할을 확인한다. 종료와 내보내기가 입장과 같은 행에서 차례를 기다린다.
         val group = getGroupForUpdate(groupId)
 
         // 모임 밖 회원에게는 없는 모임과 같은 응답을 주어 모임의 존재를 드러내지 않는다.
@@ -280,6 +288,51 @@ class GroupService(
         )
 
         return CursorPage.of(verificationRecords, command.size) { it.verificationId }
+    }
+
+    fun getGroupMemberToExpel(
+        group: Group,
+        groupMemberId: String,
+    ): GroupMember {
+        // 종료된 모임은 기록만 볼 수 있어 참여자를 내보내지 않는다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        // 다른 모임의 참여 ID나 이미 나간 참여는 이 모임의 현재 참여자가 아니다.
+        val groupMember = groupMemberRepository.findByIdAndGroupId(groupMemberId, group.id)
+            ?: throw CustomException(ErrorCode.GROUP_MEMBER_NOT_FOUND)
+
+        // 모임장은 승계 없이 고정이라 자신을 내보낼 수 없다. 모임을 그만하려면 종료해야 한다.
+        if (groupMember.role == GroupMemberRole.OWNER) {
+            throw CustomException(ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+        }
+
+        return groupMember
+    }
+
+    fun getGroupMemberToLeave(
+        userId: String,
+        groupId: String,
+    ): GroupMember {
+        // 나가기는 파사드가 먼저 잠근 모임을 같은 트랜잭션에서 다시 읽는다.
+        val group = groupRepository.findById(groupId).orElseThrow { CustomException(ErrorCode.GROUP_NOT_FOUND) }
+
+        // 모임 밖 회원에게는 없는 모임과 같은 응답을 주어 모임의 존재를 드러내지 않는다.
+        val groupMember = groupMemberRepository.findByGroupIdAndUserId(group.id, userId)
+            ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+
+        // 모임장은 승계 없이 고정이라 나갈 수 없다. 모임을 그만하려면 종료해야 한다.
+        if (groupMember.role == GroupMemberRole.OWNER) {
+            throw CustomException(ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+        }
+
+        // 종료된 모임은 기록만 볼 수 있어 참여를 바꾸지 않는다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        return groupMember
     }
 
     fun getGroupMemberById(

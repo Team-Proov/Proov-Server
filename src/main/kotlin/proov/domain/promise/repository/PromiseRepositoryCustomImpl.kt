@@ -1,17 +1,24 @@
 package proov.domain.promise.repository
 
+import com.querydsl.core.types.dsl.BooleanExpression
+import com.querydsl.core.types.dsl.StringPath
+import com.querydsl.jpa.JPAExpressions
 import com.querydsl.jpa.JPQLQueryFactory
+import java.time.Instant
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
+import proov.domain.promise.entity.QPromise
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
-import java.time.Instant
 
 class PromiseRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : PromiseRepositoryCustom {
+    // 인증이나 응원이 달린 공약을 하위 조회로 확인할 때 쓴다. 바깥 조회가 다루는 공약과 별칭이 겹치지 않게 따로 둔다.
+    private val targetPromise = QPromise("targetPromise")
+
     override fun findGroupIdByPromiseIdAndViewerId(
         promiseId: String,
         viewerUserId: String,
@@ -81,5 +88,85 @@ class PromiseRepositoryCustomImpl(
             .set(cheer.updatedAt, deletedAt)
             .where(cheer.promiseId.eq(promiseId), cheer.deletedAt.isNull)
             .execute()
+    }
+
+    // 참여가 끝난 회원이 이 모임에 남긴 공약과 인증, 받은 응원, 다른 참여자에게 보낸 응원을 숨긴다.
+    // 참여 삭제와 같은 트랜잭션에서 처리해 일부만 지워진 상태가 남지 않게 한다.
+    override fun deleteGroupMemberRecords(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+        deletedAt: Instant,
+    ) {
+        // 인증과 응원은 삭제되지 않은 공약을 거쳐 찾으므로 공약보다 먼저 숨긴다.
+        queryFactory.update(verification)
+            .set(verification.deletedAt, deletedAt)
+            .set(verification.updatedAt, deletedAt)
+            .where(
+                isWrittenBy(verification.promiseId, groupMemberId),
+                verification.deletedAt.isNull,
+            )
+            .execute()
+
+        val isReceivedCheer = isWrittenBy(cheer.promiseId, groupMemberId)
+        val isSentCheer = isSentToOtherGroupMembers(groupMemberId, groupId, userId)
+        queryFactory.update(cheer)
+            .set(cheer.deletedAt, deletedAt)
+            .set(cheer.updatedAt, deletedAt)
+            .where(
+                isReceivedCheer.or(isSentCheer),
+                cheer.deletedAt.isNull,
+            )
+            .execute()
+
+        // 엔티티의 @SQLDelete를 거치지 않는 일괄 변경이라 @Version이 저절로 오르지 않는다. 엔티티 삭제와 같게 버전을 직접 올려,
+        // 이 변경 전에 읽은 공약을 뒤늦게 저장하려는 요청이 삭제된 행을 덮어쓰지 못하게 한다.
+        // 버전 조건은 걸지 않는다. 공약을 바꾸는 요청은 모두 호출자가 잠근 모임 행을 먼저 기다리므로 이 변경과 겹쳐 실행되지 않는다.
+        // 일괄 변경은 영속성 컨텍스트의 엔티티를 고치지 않는다. 같은 트랜잭션에서 이 공약들을 엔티티로 읽어 두었다가 다시 쓰지 않는다.
+        queryFactory.update(promise)
+            .set(promise.deletedAt, deletedAt)
+            .set(promise.updatedAt, deletedAt)
+            .set(
+                promise.version,
+                promise.version.add(1),
+            )
+            .where(
+                promise.groupMemberId.eq(groupMemberId),
+                promise.deletedAt.isNull,
+            )
+            .execute()
+    }
+
+    // 주어진 공약 ID가 이 참여가 작성한 공약인지 확인한다. 인증과 받은 응원은 모두 공약 ID로 이어져 같은 조건을 쓴다.
+    private fun isWrittenBy(
+        promiseId: StringPath,
+        groupMemberId: String,
+    ): BooleanExpression {
+        return JPAExpressions.selectOne()
+            .from(targetPromise)
+            .where(
+                targetPromise.id.eq(promiseId),
+                targetPromise.groupMemberId.eq(groupMemberId),
+            )
+            .exists()
+    }
+
+    // 이 회원이 같은 모임의 다른 참여자가 작성한 공약과 그 인증에 보낸 응원이다. 다른 모임에 보낸 응원은 포함하지 않는다.
+    private fun isSentToOtherGroupMembers(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+    ): BooleanExpression {
+        val isOtherGroupMemberPromise = JPAExpressions.selectOne()
+            .from(targetPromise)
+            .join(groupMember).on(groupMember.id.eq(targetPromise.groupMemberId))
+            .where(
+                targetPromise.id.eq(cheer.promiseId),
+                groupMember.groupId.eq(groupId),
+                groupMember.id.ne(groupMemberId),
+            )
+            .exists()
+
+        return cheer.senderUserId.eq(userId).and(isOtherGroupMemberPromise)
     }
 }

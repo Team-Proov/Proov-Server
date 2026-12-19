@@ -1,6 +1,7 @@
 package proov.domain.group.facade
 
 import java.time.Clock
+import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
@@ -10,12 +11,14 @@ import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
+import proov.domain.group.dto.response.GroupMemberExpelledResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
+import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
 import proov.global.common.time.TimeZones
 import proov.global.exception.ErrorCode
@@ -27,6 +30,7 @@ class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
     private val clock: Clock,
+    private val promiseService: PromiseService,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
     @Transactional
@@ -145,6 +149,50 @@ class GroupFacade(
         groupService.replaceInviteCode(group)
 
         return InviteCodeResponse.from(group)
+    }
+
+    // 권한 확인부터 코드 교체, 기록과 참여 삭제까지 한 트랜잭션으로 묶는다. 하나라도 실패하면 코드와 참여, 기록이 모두 그대로 남는다.
+    @Transactional
+    fun expelGroupMember(
+        userId: String,
+        groupId: String,
+        groupMemberId: String,
+    ): GroupMemberExpelledResponse {
+        // 모임 잠금을 기다리는 사이 시간이 흘러도 기록을 숨긴 시각은 요청에 진입한 시각으로 남긴다.
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        userService.getById(userId)
+
+        // 모임 한 행을 잠그고 모임장인지 확인한다. 입장과 이 모임의 공약, 응원 쓰기가 같은 행에서 기다리고 커밋이나 롤백 시 풀린다.
+        val group = groupService.getOwnedGroupForUpdate(userId, groupId)
+        val expelledGroupMember = groupService.getGroupMemberToExpel(group, groupMemberId)
+
+        // 내보낸 회원이 알고 있는 코드로 곧바로 돌아오지 못하게 초대 코드를 새로 발급한다.
+        groupService.replaceInviteCode(group)
+
+        // 공약 도메인의 기록을 먼저 숨긴 뒤 참여를 지운다. 새 코드로 다시 입장해도 새 참여라 이전 기록과 이어지지 않는다.
+        promiseService.deleteGroupMemberRecords(expelledGroupMember, requestedAt)
+        groupService.deleteGroupMember(expelledGroupMember)
+
+        return GroupMemberExpelledResponse.from(group)
+    }
+
+    // 참여 확인부터 기록과 참여 삭제까지 한 트랜잭션으로 묶는다. 초대 코드는 바꾸지 않는다.
+    @Transactional
+    fun leaveGroup(
+        userId: String,
+        groupId: String,
+    ) {
+        // 모임 잠금을 기다리는 사이 시간이 흘러도 기록을 숨긴 시각은 요청에 진입한 시각으로 남긴다.
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        userService.getById(userId)
+
+        // 모임 한 행을 잠근 뒤 참여를 확인한다. 모임장의 내보내기나 종료와 겹쳐도 같은 행에서 차례를 기다리고 커밋이나 롤백 시 풀린다.
+        groupService.getGroupForUpdate(groupId)
+        val leavingGroupMember = groupService.getGroupMemberToLeave(userId, groupId)
+
+        // 공약 도메인의 기록을 먼저 숨긴 뒤 참여를 지운다. 같은 코드로 다시 입장해도 새 참여라 이전 기록과 이어지지 않는다.
+        promiseService.deleteGroupMemberRecords(leavingGroupMember, requestedAt)
+        groupService.deleteGroupMember(leavingGroupMember)
     }
 
     companion object {

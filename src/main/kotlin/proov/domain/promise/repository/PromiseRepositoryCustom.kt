@@ -26,4 +26,11 @@ interface PromiseRepositoryCustom {
         promiseId: String,
         deletedAt: Instant,
     )
+
+    fun deleteGroupMemberRecords(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+        deletedAt: Instant,
+    )
 }

@@ -13,6 +13,7 @@ import jakarta.persistence.EntityManager
 import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
@@ -25,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
+import proov.domain.cheer.entity.Cheer
 import proov.domain.cheer.enums.CheerType
 import proov.domain.group.component.InviteCodeGenerator
 import proov.domain.group.entity.Group
@@ -1666,19 +1668,293 @@ class GroupControllerTest(
                 }
             }
 
-            context("권한과 대상 확인") {
-                test("모임장이 아닌 참여자의 종료는 403이고 아무것도 바꾸지 않는다") {
+            context("DELETE /api/v1/groups/{groupId}/members/{groupMemberId}") {
+                test("내보내면 새 초대 코드를 응답하고 이전 코드는 조회와 입장에서 모두 거절된다") {
                     val owner = createUser()
                     val friend = createUser()
+                    val peer = createUser()
+                    val newcomer = createUser()
+                    val group = data(create(owner))
+                    join(friend, group.code(), group.id()).status shouldBe 200
+                    join(peer, group.code(), group.id()).status shouldBe 200
+
+                    val response = expelGroupMember(owner, group.id(), groupMemberId(group.id(), friend))
+
+                    response.status shouldBe 200
+                    data(response).properties().map { it.key }.toSet() shouldBe setOf("inviteCode")
+                    val newInviteCode = data(response).code()
+                    newInviteCode shouldNotBe group.code()
+                    newInviteCode.length shouldBe InviteCodePolicy.LENGTH
+                    groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe newInviteCode
+                    memberRepository.findByGroupIdAndUserId(group.id(), friend) shouldBe null
+                    memberRepository.countByGroupId(group.id()) shouldBe 2L
+
+                    // 이전 코드는 최초 조회에서 찾을 수 없고, 먼저 조회해 둔 모임 ID로 입장해도 코드 변경으로 거절된다.
+                    assertError(getInviteCodeInfo(newcomer, group.code()), ErrorCode.INVITE_CODE_NOT_FOUND)
+                    assertJoinError(join(newcomer, group.code(), group.id()), ErrorCode.INVITE_CODE_CHANGED)
+                    assertJoinError(join(friend, group.code(), group.id()), ErrorCode.INVITE_CODE_CHANGED)
+
+                    // 남은 참여자의 재요청은 이전 코드여도 같은 모임으로 이동하고, 새 코드로는 다른 회원을 초대할 수 있다.
+                    assertJoinSuccess(join(peer, group.code(), group.id()))
+                    data(getInviteCodeInfo(newcomer, newInviteCode)).id() shouldBe group.id()
+                    assertJoinSuccess(join(newcomer, newInviteCode, group.id()))
+                    memberRepository.countByGroupId(group.id()) shouldBe 3L
+                }
+
+                test("내보낸 참여자가 이 모임에 남긴 기록만 지우고 다른 모임과 다른 참여자의 기록은 남긴다") {
+                    val records = createGroupRecords()
+                    val recordIdsBefore = activeRecordIds()
+
+                    expelGroupMember(records.ownerId, records.groupId, records.friendGroupMemberId).status shouldBe 200
+
+                    assertOnlyFriendRecordsDeleted(records, recordIdsBefore)
+                }
+
+                test("내보낸 회원도 새 코드로 다시 입장할 수 있지만 만석이면 거절되고 이전 기록은 복원되지 않는다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val otherMember = createUser()
+                    val group = data(create(owner, createGroupRequestFixture(capacity = 2)))
+                    join(friend, group.code(), group.id()).status shouldBe 200
+                    val formerGroupMemberId = groupMemberId(group.id(), friend)
+                    val formerPromiseId = createMemberPromiseRecord(formerGroupMemberId)
+                    val formerVerificationId = createMemberVerificationRecord(formerPromiseId)
+                    val formerCheerId = createCheer(owner, formerPromiseId)
+                    val newInviteCode = data(expelGroupMember(owner, group.id(), formerGroupMemberId)).code()
+
+                    // 다른 회원이 빈자리를 먼저 채우면 내보낸 회원은 새 코드로도 입장할 수 없다.
+                    assertJoinSuccess(join(otherMember, newInviteCode, group.id()))
+                    assertJoinError(join(friend, newInviteCode, group.id()), ErrorCode.GROUP_CAPACITY_REACHED)
+                    leaveGroup(otherMember, group.id()).status shouldBe 200
+
+                    assertJoinSuccess(join(friend, newInviteCode, group.id()))
+
+                    val rejoined = requireNotNull(memberRepository.findByGroupIdAndUserId(group.id(), friend))
+                    rejoined.id shouldNotBe formerGroupMemberId
+                    rejoined.role shouldBe GroupMemberRole.MEMBER
+                    isDeleted("group_members", formerGroupMemberId) shouldBe true
+                    isDeleted("promises", formerPromiseId) shouldBe true
+                    isDeleted("verifications", formerVerificationId) shouldBe true
+                    isDeleted("cheers", formerCheerId) shouldBe true
+                }
+
+                test("새 코드 발급이 거듭 충돌하면 내보내기를 처리하지 않고 성공한 뒤에는 이전 코드를 다시 발급하지 않는다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val group = data(create(owner))
+                    join(friend, group.code(), group.id()).status shouldBe 200
+                    val friendGroupMemberId = groupMemberId(group.id(), friend)
+                    val promiseId = createMemberPromiseRecord(friendGroupMemberId)
+                    clearMocks(codeGenerator)
+                    every { codeGenerator.generate() } returns group.code()
+
+                    assertError(expelGroupMember(owner, group.id(), friendGroupMemberId), ErrorCode.INVITE_CODE_GENERATION_FAILED)
+
+                    verify(exactly = 3) { codeGenerator.generate() }
+                    groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe group.code()
+                    memberRepository.findByGroupIdAndUserId(group.id(), friend)?.id shouldBe friendGroupMemberId
+                    isDeleted("promises", promiseId) shouldBe false
+
+                    every { codeGenerator.generate() } returns "NEWCODE1"
+                    data(expelGroupMember(owner, group.id(), friendGroupMemberId)).code() shouldBe "NEWCODE1"
+                    isDeleted("promises", promiseId) shouldBe true
+
+                    // 교체된 이전 코드는 발급 이력에 남아 다른 모임에도 다시 쓰이지 않는다.
+                    every { codeGenerator.generate() } returnsMany listOf(group.code(), "NEWCODE2")
+                    data(create(owner)).code() shouldBe "NEWCODE2"
+                }
+
+                test("모임장 자신과 다른 모임의 참여자, 이미 나간 참여자는 내보낼 수 없고 초대 코드도 그대로다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val anotherOwner = createUser()
+                    val group = data(create(owner))
+                    val anotherGroup = data(create(anotherOwner))
+                    join(friend, group.code(), group.id()).status shouldBe 200
+                    val ownerGroupMemberId = groupMemberId(group.id(), owner)
+                    val anotherGroupMemberId = groupMemberId(anotherGroup.id(), anotherOwner)
+                    val leftGroupMemberId = groupMemberId(group.id(), friend)
+                    leaveGroup(friend, group.id()).status shouldBe 200
+
+                    assertError(expelGroupMember(owner, group.id(), ownerGroupMemberId), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                    assertError(expelGroupMember(owner, group.id(), anotherGroupMemberId), ErrorCode.GROUP_MEMBER_NOT_FOUND)
+                    assertError(expelGroupMember(owner, group.id(), leftGroupMemberId), ErrorCode.GROUP_MEMBER_NOT_FOUND)
+                    assertError(expelGroupMember(owner, group.id(), "invalid"), ErrorCode.GROUP_MEMBER_NOT_FOUND)
+
+                    groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe group.code()
+                    memberRepository.countByGroupId(group.id()) shouldBe 1L
+                    memberRepository.countByGroupId(anotherGroup.id()) shouldBe 1L
+                }
+
+                test("내보내기가 먼저 모임 행을 잠그면 기다리던 그 회원의 공약 수정과 삭제는 참여가 사라진 뒤 거절된다") {
+                    for (method in listOf(HttpMethod.PUT, HttpMethod.DELETE)) {
+                        val owner = createUser()
+                        val friend = createUser()
+                        val group = data(create(owner))
+                        join(friend, group.code(), group.id()).status shouldBe 200
+                        val friendGroupMemberId = groupMemberId(group.id(), friend)
+                        val promiseId = createMemberPromiseRecord(friendGroupMemberId)
+                        val verificationId = createMemberVerificationRecord(promiseId)
+                        val body = if (method == HttpMethod.PUT) promiseUpdateRequest() else null
+
+                        val (expelled, rejectedWrite) = sendWhileGroupLocked(
+                            group.id(),
+                            listOf(
+                                { expelGroupMember(owner, group.id(), friendGroupMemberId) },
+                                { call(method, "/api/v1/promises/$promiseId", friend, body) },
+                            ),
+                        ) {
+                            // 두 요청 모두 모임 행을 먼저 기다린다. 공약 행을 먼저 잠갔다면 여기서 잠금을 얻지 못한다.
+                            database.queryForObject("select id from promises where id = ? for update nowait", String::class.java, promiseId)
+                        }
+
+                        expelled.status shouldBe 200
+                        assertError(rejectedWrite, ErrorCode.FORBIDDEN)
+                        isDeleted("promises", promiseId) shouldBe true
+                        isDeleted("verifications", verificationId) shouldBe true
+                        database.queryForObject("select version from promises where id = ?", Long::class.java, promiseId) shouldBe 1L
+                    }
+                }
+
+                test("공약 수정이 먼저 모임 행을 잠그면 내보내기는 기다린 뒤 수정된 공약까지 숨긴다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val group = data(create(owner))
+                    join(friend, group.code(), group.id()).status shouldBe 200
+                    val friendGroupMemberId = groupMemberId(group.id(), friend)
+                    val promiseId = createMemberPromiseRecord(friendGroupMemberId)
+
+                    val (revised, expelled) = sendWhileGroupLocked(
+                        group.id(),
+                        listOf(
+                            { call(HttpMethod.PUT, "/api/v1/promises/$promiseId", friend, promiseUpdateRequest()) },
+                            { expelGroupMember(owner, group.id(), friendGroupMemberId) },
+                        ),
+                    )
+
+                    revised.status shouldBe 200
+                    expelled.status shouldBe 200
+                    isDeleted("promises", promiseId) shouldBe true
+                    database.queryForObject("select title from promises where id = ?", String::class.java, promiseId) shouldBe "수정한 공약"
+
+                    // 수정이 올린 버전 위에 일괄 삭제가 한 번 더 올린다.
+                    database.queryForObject("select version from promises where id = ?", Long::class.java, promiseId) shouldBe 2L
+                }
+            }
+
+            context("DELETE /api/v1/groups/{groupId}/members/me") {
+                test("나가면 이 모임에 남긴 내 기록만 사라지고 다른 모임과 다른 참여자의 기록은 남는다") {
+                    val records = createGroupRecords()
+                    val recordIdsBefore = activeRecordIds()
+
+                    val response = leaveGroup(records.friendId, records.groupId)
+
+                    response.status shouldBe 200
+                    data(response).isNull shouldBe true
+                    assertOnlyFriendRecordsDeleted(records, recordIdsBefore)
+                    groupRepository.findById(records.groupId).orElseThrow().inviteCode shouldBe records.inviteCode
+                }
+
+                test("나가도 초대 코드는 그대로이고 같은 코드로 다시 입장하면 새 참여가 되어 이전 기록이 돌아오지 않는다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val group = data(create(owner, createGroupRequestFixture(capacity = 2)))
+                    join(friend, group.code(), group.id()).status shouldBe 200
+                    val formerGroupMemberId = groupMemberId(group.id(), friend)
+                    val formerPromiseId = createMemberPromiseRecord(formerGroupMemberId)
+
+                    leaveGroup(friend, group.id()).status shouldBe 200
+
+                    groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe group.code()
+                    memberRepository.countByGroupId(group.id()) shouldBe 1L
+                    assertError(leaveGroup(friend, group.id()), ErrorCode.GROUP_NOT_FOUND)
+
+                    // 만석이던 모임에 빈자리가 생겨 같은 코드로 다시 입장할 수 있다.
+                    data(getInviteCodeInfo(friend, group.code())).path("isAlreadyJoined").asBoolean() shouldBe false
+                    assertJoinSuccess(join(friend, group.code(), group.id()))
+                    groupMemberId(group.id(), friend) shouldNotBe formerGroupMemberId
+                    isDeleted("promises", formerPromiseId) shouldBe true
+                }
+
+                test("모임장은 나가기를 요청할 수 없고 참여를 유지한다") {
+                    val owner = createUser()
+                    val group = data(create(owner))
+
+                    assertError(leaveGroup(owner, group.id()), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+
+                    memberRepository.findByGroupIdAndUserId(group.id(), owner)?.role shouldBe GroupMemberRole.OWNER
+                }
+
+                test("같은 참여자의 나가기와 내보내기가 겹치면 먼저 모임 행을 잠근 요청만 처리한다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val leftFirst = data(create(owner))
+                    val expelledFirst = data(create(owner))
+                    join(friend, leftFirst.code(), leftFirst.id()).status shouldBe 200
+                    join(friend, expelledFirst.code(), expelledFirst.id()).status shouldBe 200
+                    val leftGroupMemberId = groupMemberId(leftFirst.id(), friend)
+                    val expelledGroupMemberId = groupMemberId(expelledFirst.id(), friend)
+
+                    // 나가기가 먼저면 내보낼 참여가 없어 초대 코드도 바뀌지 않는다.
+                    val (left, rejectedExpel) = sendWhileGroupLocked(
+                        leftFirst.id(),
+                        listOf(
+                            { leaveGroup(friend, leftFirst.id()) },
+                            { expelGroupMember(owner, leftFirst.id(), leftGroupMemberId) },
+                        ),
+                    )
+                    left.status shouldBe 200
+                    assertError(rejectedExpel, ErrorCode.GROUP_MEMBER_NOT_FOUND)
+                    groupRepository.findById(leftFirst.id()).orElseThrow().inviteCode shouldBe leftFirst.code()
+
+                    // 내보내기가 먼저면 나가려던 회원은 이미 모임 밖이라 없는 모임과 같은 응답을 받는다.
+                    val (expelled, rejectedLeave) = sendWhileGroupLocked(
+                        expelledFirst.id(),
+                        listOf(
+                            { expelGroupMember(owner, expelledFirst.id(), expelledGroupMemberId) },
+                            { leaveGroup(friend, expelledFirst.id()) },
+                        ),
+                    )
+                    expelled.status shouldBe 200
+                    assertError(rejectedLeave, ErrorCode.GROUP_NOT_FOUND)
+                    groupRepository.findById(expelledFirst.id()).orElseThrow().inviteCode shouldBe data(expelled).code()
+                    memberRepository.countByGroupId(leftFirst.id()) shouldBe 1L
+                    memberRepository.countByGroupId(expelledFirst.id()) shouldBe 1L
+                }
+
+                test("같은 회원이 동시에 두 번 나가도 한 번만 처리한다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val group = data(create(owner))
+                    join(friend, group.code(), group.id()).status shouldBe 200
+
+                    val responses = parallel({ leaveGroup(friend, group.id()) }, { leaveGroup(friend, group.id()) })
+
+                    responses.map { it.status }.shouldContainExactlyInAnyOrder(200, 404)
+                    memberRepository.countByGroupId(group.id()) shouldBe 1L
+                }
+            }
+
+            context("권한과 대상 확인") {
+                test("모임장이 아닌 참여자의 종료와 내보내기는 403이고 아무것도 바꾸지 않는다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val peer = createUser()
                     val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
                     join(friend, group.code(), group.id()).status shouldBe 200
+                    join(peer, group.code(), group.id()).status shouldBe 200
+                    val ownerGroupMemberId = groupMemberId(group.id(), owner)
+                    val peerGroupMemberId = groupMemberId(group.id(), peer)
+
+                    assertError(expelGroupMember(friend, group.id(), peerGroupMemberId), ErrorCode.GROUP_OWNER_ONLY)
+                    assertError(expelGroupMember(friend, group.id(), ownerGroupMemberId), ErrorCode.GROUP_OWNER_ONLY)
 
                     val stored = groupRepository.findById(group.id()).orElseThrow()
                     stored.name shouldBe "운동 모임"
                     stored.capacity shouldBe 3
                     stored.endedAt shouldBe null
                     stored.inviteCode shouldBe group.code()
-                    memberRepository.countByGroupId(group.id()) shouldBe 2L
+                    memberRepository.countByGroupId(group.id()) shouldBe 3L
                 }
 
                 test("모임 밖 회원과 없는 모임, 형식이 틀린 모임 ID는 모두 404로 응답해 모임의 존재를 드러내지 않는다") {
@@ -1687,15 +1963,16 @@ class GroupControllerTest(
                     val stranger = createUser()
                     val group = data(create(owner))
                     join(friend, group.code(), group.id()).status shouldBe 200
+                    val friendGroupMemberId = groupMemberId(group.id(), friend)
 
-                    managementRequests(stranger, group.id()).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
+                    managementRequests(stranger, group.id(), friendGroupMemberId).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
                     for (missingGroupId in listOf("invalid", "0000000000000")) {
-                        managementRequests(owner, missingGroupId).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
+                        managementRequests(owner, missingGroupId, friendGroupMemberId).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
                     }
 
                     // 종료된 모임도 모임 밖 회원에게는 종료 여부를 알려 주지 않는다.
                     markGroupEnded(group.id())
-                    managementRequests(stranger, group.id()).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
+                    managementRequests(stranger, group.id(), friendGroupMemberId).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
                     memberRepository.countByGroupId(group.id()) shouldBe 2L
                 }
 
@@ -1704,9 +1981,10 @@ class GroupControllerTest(
                     val friend = createUser()
                     val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
                     join(friend, group.code(), group.id()).status shouldBe 200
+                    val friendGroupMemberId = groupMemberId(group.id(), friend)
 
                     for (userId in listOf(null, "unregistered-user")) {
-                        managementRequests(userId, group.id()).forEach { assertError(it(), ErrorCode.UNAUTHORIZED) }
+                        managementRequests(userId, group.id(), friendGroupMemberId).forEach { assertError(it(), ErrorCode.UNAUTHORIZED) }
                     }
 
                     val stored = groupRepository.findById(group.id()).orElseThrow()
@@ -1725,13 +2003,134 @@ class GroupControllerTest(
         transactions.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
     }
 
-    // 모임 종료 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
+    private fun expelGroupMember(
+        userId: String?,
+        groupId: String,
+        groupMemberId: String,
+    ): MockHttpServletResponse {
+        return call(HttpMethod.DELETE, "/api/v1/groups/$groupId/members/$groupMemberId", userId)
+    }
+
+    private fun leaveGroup(
+        userId: String?,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return call(HttpMethod.DELETE, "/api/v1/groups/$groupId/members/me", userId)
+    }
+
+    // 모임 종료와 내보내기, 나가기 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
     private fun managementRequests(
         userId: String?,
         groupId: String,
+        groupMemberId: String,
     ): List<() -> MockHttpServletResponse> {
         return listOf(
+            { expelGroupMember(userId, groupId, groupMemberId) },
+            { leaveGroup(userId, groupId) },
         )
+    }
+
+    private fun call(
+        method: HttpMethod,
+        path: String,
+        userId: String?,
+        body: Any? = null,
+    ): MockHttpServletResponse {
+        val builder = request(method, path)
+        if (userId != null) {
+            builder.with(jwt().jwt { it.subject(userId) })
+        }
+        if (body != null) {
+            builder.contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(body))
+        }
+
+        return mockMvc.perform(builder).andReturn().response
+    }
+
+    // 모임장과 friend, peer가 참여한 모임에 서로 주고받은 기록을 만들고, friend가 다른 모임에 남긴 기록도 함께 둔다.
+    // friend가 나가거나 내보내질 때 사라져야 할 기록의 ID만 따로 모아 돌려준다.
+    private fun createGroupRecords(): GroupRecordsFixture {
+        val owner = createUser()
+        val friend = createUser()
+        val peer = createUser()
+        val group = data(create(owner))
+        val otherGroup = data(create(owner))
+        join(friend, group.code(), group.id()).status shouldBe 200
+        join(peer, group.code(), group.id()).status shouldBe 200
+        join(friend, otherGroup.code(), otherGroup.id()).status shouldBe 200
+        val friendGroupMemberId = groupMemberId(group.id(), friend)
+        val friendOtherGroupMemberId = groupMemberId(otherGroup.id(), friend)
+
+        // friend가 이 모임에 남긴 공약과 인증이다. 삭제한 공약은 인증, 응원과 함께 이미 숨겨져 세지 않는다.
+        val verifiedPromiseId = createMemberPromiseRecord(friendGroupMemberId)
+        val emptyPromiseId = createMemberPromiseRecord(friendGroupMemberId)
+        val deletedPromiseId = createMemberPromiseRecord(friendGroupMemberId)
+        val firstVerificationId = createMemberVerificationRecord(verifiedPromiseId)
+        val secondVerificationId = createMemberVerificationRecord(verifiedPromiseId)
+        createCheer(owner, deletedPromiseId, createMemberVerificationRecord(deletedPromiseId))
+        call(HttpMethod.DELETE, "/api/v1/promises/$deletedPromiseId", friend).status shouldBe 200
+
+        // 같은 모임의 다른 참여자가 남긴 기록이다. friend가 보낸 응원만 friend와 함께 사라진다.
+        val ownerPromiseId = createMemberPromiseRecord(groupMemberId(group.id(), owner))
+        val ownerVerificationId = createMemberVerificationRecord(ownerPromiseId)
+        val peerPromiseId = createMemberPromiseRecord(groupMemberId(group.id(), peer))
+        createCheer(peer, ownerPromiseId)
+        createCheer(owner, peerPromiseId)
+
+        // friend가 다른 모임에서 주고받은 기록은 이 모임을 나가도 남는다.
+        val otherGroupPromiseId = createMemberPromiseRecord(friendOtherGroupMemberId)
+        createCheer(owner, otherGroupPromiseId, createMemberVerificationRecord(otherGroupPromiseId))
+        createCheer(friend, createMemberPromiseRecord(groupMemberId(otherGroup.id(), owner)))
+
+        val receivedCheerIds = setOf(
+            createCheer(owner, verifiedPromiseId),
+            createCheer(peer, verifiedPromiseId, firstVerificationId),
+            createCheer(owner, verifiedPromiseId, secondVerificationId),
+        )
+        val sentCheerIds = setOf(
+            createCheer(friend, ownerPromiseId),
+            createCheer(friend, ownerPromiseId, ownerVerificationId),
+            createCheer(friend, peerPromiseId),
+        )
+
+        // 이미 삭제된 응원은 받은 응원과 보낸 응원 어느 쪽에도 세지 않는다.
+        deleteCheer(createCheer(owner, emptyPromiseId))
+        deleteCheer(createCheer(friend, peerPromiseId))
+
+        return GroupRecordsFixture(
+            ownerId = owner,
+            friendId = friend,
+            groupId = group.id(),
+            inviteCode = group.code(),
+            friendGroupMemberId = friendGroupMemberId,
+            otherGroupId = otherGroup.id(),
+            friendOtherGroupMemberId = friendOtherGroupMemberId,
+            friendPromiseIds = setOf(verifiedPromiseId, emptyPromiseId),
+            friendVerificationIds = setOf(firstVerificationId, secondVerificationId),
+            receivedCheerIds = receivedCheerIds,
+            sentCheerIds = sentCheerIds,
+        )
+    }
+
+    // 나가거나 내보낸 friend가 이 모임에 남긴 기록만 사라졌는지 삭제 전의 활성 ID와 비교한다.
+    private fun assertOnlyFriendRecordsDeleted(
+        records: GroupRecordsFixture,
+        recordIdsBefore: Map<String, Set<String>>,
+    ) {
+        activeRecordIds() shouldBe mapOf(
+            "promises" to recordIdsBefore.getValue("promises") - records.friendPromiseIds,
+            "verifications" to recordIdsBefore.getValue("verifications") - records.friendVerificationIds,
+            "cheers" to recordIdsBefore.getValue("cheers") - records.receivedCheerIds - records.sentCheerIds,
+        )
+        memberRepository.findByGroupIdAndUserId(records.groupId, records.friendId) shouldBe null
+        memberRepository.findByGroupIdAndUserId(records.otherGroupId, records.friendId)?.id shouldBe records.friendOtherGroupMemberId
+        memberRepository.countByGroupId(records.groupId) shouldBe 2L
+
+        // 일괄 삭제는 요청 시각을 삭제 시각으로 남기고, 엔티티 삭제처럼 공약 버전을 올린다.
+        for (promiseId in records.friendPromiseIds) {
+            database.queryForObject("select deleted_at from promises where id = ?", Instant::class.java, promiseId) shouldBe clock.instant()
+            database.queryForObject("select version from promises where id = ?", Long::class.java, promiseId) shouldBe 1L
+        }
     }
 
     private fun groupMemberId(
@@ -1740,6 +2139,152 @@ class GroupControllerTest(
     ): String {
         return requireNotNull(memberRepository.findByGroupIdAndUserId(groupId, userId)).id
     }
+
+    private fun createMemberPromiseRecord(
+        groupMemberId: String,
+    ): String {
+        return transactions.execute {
+            val promise = Promise.create(groupMemberId, "책 읽기", 7, 1, today, today.plusDays(27), today)
+            entityManager.persist(promise)
+
+            promise.id
+        }
+    }
+
+    // createPromise가 저장한 시작일과 기간을 그대로 보내고 제목만 바꾼다.
+    private fun promiseUpdateRequest(): Map<String, Any> {
+        return mapOf(
+            "title" to "수정한 공약",
+            "weeklyTargetDays" to 7,
+            "dailyTargetCount" to 1,
+            "startsOn" to today.toString(),
+            "endsOn" to today.plusDays(27).toString(),
+            "verificationMethods" to listOf("TEXT"),
+        )
+    }
+
+    private fun createMemberVerificationRecord(
+        promiseId: String,
+    ): String {
+        return transactions.execute {
+            val verifiedAt = clock.instant()
+            val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+            val verification = Verification.create(promiseId, "오늘도 책을 읽고 인증 기록을 남겼어요", verifiedAt, verifiedOn)
+            entityManager.persist(verification)
+
+            verification.id
+        }
+    }
+
+    // 공약 응원은 보낸 사람과 공약이 같으면 하루 한 번이라, 응원마다 다른 날짜를 써서 여러 건을 만든다.
+    private var promiseCheerDate = LocalDate.of(2026, 1, 1)
+
+    private fun nextPromiseCheerDate(): LocalDate {
+        promiseCheerDate = promiseCheerDate.plusDays(1)
+
+        return promiseCheerDate
+    }
+
+    // 인증 ID를 주면 그 인증에, 주지 않으면 공약에 보낸 응원을 저장한다.
+    private fun createCheer(
+        senderUserId: String,
+        promiseId: String,
+        verificationId: String? = null,
+    ): String {
+        return transactions.execute {
+            val cheer = if (verificationId == null) {
+                promiseCheerFixture(senderUserId, promiseId, promiseCheerDate = nextPromiseCheerDate())
+            } else {
+                verificationCheerFixture(senderUserId, entityManager.find(Verification::class.java, verificationId))
+            }
+            entityManager.persist(cheer)
+
+            cheer.id
+        }
+    }
+
+    private fun deleteCheer(
+        cheerId: String,
+    ) {
+        transactions.executeWithoutResult { entityManager.remove(entityManager.find(Cheer::class.java, cheerId)) }
+    }
+
+    private fun isDeleted(
+        tableName: String,
+        id: String,
+    ): Boolean {
+        return database.queryForObject("select deleted_at is not null from $tableName where id = ?", Boolean::class.java, id)!!
+    }
+
+    private fun activeIds(
+        tableName: String,
+    ): Set<String> {
+        return database.queryForList("select id from $tableName where deleted_at is null", String::class.java).filterNotNull().toSet()
+    }
+
+    private fun activeRecordIds(): Map<String, Set<String>> {
+        return listOf("promises", "verifications", "cheers").associateWith { activeIds(it) }
+    }
+
+    // 테스트가 모임 행을 잠근 동안 요청을 차례로 보내 모두 같은 행을 기다리게 한 뒤 잠금을 푼다.
+    // PostgreSQL은 한 행의 잠금을 기다린 순서대로 넘겨주므로 먼저 보낸 요청이 먼저 처리된다.
+    private fun sendWhileGroupLocked(
+        groupId: String,
+        requests: List<() -> MockHttpServletResponse>,
+        whileWaiting: () -> Unit = {},
+    ): List<MockHttpServletResponse> {
+        val executor = Executors.newFixedThreadPool(requests.size)
+        try {
+            val pendingResponses = transactions.execute {
+                database.queryForObject("select id from groups where id = ? for update", String::class.java, groupId)
+                val submittedResponses = requests.mapIndexed { index, request ->
+                    val pendingResponse = executor.submit(Callable { request() })
+                    awaitGroupLockWaiters(index + 1)
+                    pendingResponse
+                }
+                whileWaiting()
+                submittedResponses
+            }
+
+            return pendingResponses.map { it.get(10, TimeUnit.SECONDS) }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    // 다른 연결의 요청이 모임 행 잠금을 기다리는 수를 확인한다. 잠금을 쥔 트랜잭션 안에서 부르므로 통계 스냅샷을 비워 최신 상태를 읽는다.
+    private fun awaitGroupLockWaiters(
+        waiterCount: Int,
+    ) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < deadline) {
+            database.execute("select pg_stat_clear_snapshot()")
+            val waiting = database.queryForObject(
+                "select count(*) from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and query ilike '%groups%'",
+                Int::class.java,
+            )
+            if (waiting == waiterCount) {
+                return
+            }
+            Thread.sleep(20)
+        }
+
+        error("모임 행 잠금을 기다리는 요청이 ${waiterCount}개가 되지 않았습니다.")
+    }
+
+    private class GroupRecordsFixture(
+        val ownerId: String,
+        val friendId: String,
+        val groupId: String,
+        val inviteCode: String,
+        val friendGroupMemberId: String,
+        val otherGroupId: String,
+        val friendOtherGroupMemberId: String,
+        val friendPromiseIds: Set<String>,
+        val friendVerificationIds: Set<String>,
+        val receivedCheerIds: Set<String>,
+        val sentCheerIds: Set<String>,
+    )
 
     private fun createUser(
         nickname: String? = null,
