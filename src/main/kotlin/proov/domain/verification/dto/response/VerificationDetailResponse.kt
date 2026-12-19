@@ -36,7 +36,6 @@ class VerificationDetailResponse private constructor(
             detail: VerificationDetailProjection,
             viewerId: String,
             photo: PhotoResponse?,
-            cheered: Boolean,
         ): VerificationDetailResponse {
             return VerificationDetailResponse(
                 verificationId = detail.verificationId,
@@ -51,7 +50,7 @@ class VerificationDetailResponse private constructor(
                 recordedAt = detail.recordedAt,
                 verificationDate = detail.verificationDate,
                 cheers = VerificationCheerCountResponse.listFrom(detail.cheers),
-                cheered = cheered,
+                cheered = detail.cheered,
             )
         }
     }

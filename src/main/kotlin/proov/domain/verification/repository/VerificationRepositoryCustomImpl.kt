@@ -1,8 +1,9 @@
 package proov.domain.verification.repository
 
 import com.querydsl.core.group.GroupBy
-import com.querydsl.core.types.dsl.CaseBuilder
 import com.querydsl.core.types.Predicate
+import com.querydsl.core.types.dsl.CaseBuilder
+import com.querydsl.core.types.dsl.NumberExpression
 import com.querydsl.jpa.JPAExpressions
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
@@ -67,6 +68,7 @@ class VerificationRepositoryCustomImpl(
                             QVerificationCheerCountProjection(
                                 cheer.type,
                                 cheer.id.count(),
+                                countSentBy(viewerId),
                             ),
                         ),
                     ),
@@ -106,6 +108,7 @@ class VerificationRepositoryCustomImpl(
 
     override fun findPromiseVerifications(
         promiseId: String,
+        viewerUserId: String,
         cursor: String?,
         limit: Int,
     ): List<VerificationProjection> {
@@ -120,7 +123,7 @@ class VerificationRepositoryCustomImpl(
             .orderBy(pickedVerification.id.desc())
             .limit(limit.toLong())
 
-        return fetchVerifications(verification.id.`in`(pageIds))
+        return fetchVerifications(verification.id.`in`(pageIds), viewerUserId)
     }
 
     override fun findMyPromiseSummaries(
@@ -158,6 +161,7 @@ class VerificationRepositoryCustomImpl(
 
     override fun findLatestVerifications(
         promiseIds: List<String>,
+        viewerUserId: String,
         limitPerPromise: Int,
     ): List<VerificationProjection> {
         // 공약마다 최신 인증 ID를 limitPerPromise건 고르는 하위 쿼리를 만들어 OR로 묶는다.
@@ -176,13 +180,14 @@ class VerificationRepositoryCustomImpl(
         // 바깥 조회를 이 공약들로 먼저 좁혀 (promise_id, id) 인덱스로 해당 공약의 인증만 읽게 한다.
         val belongsToPromises = verification.promiseId.`in`(promiseIds)
 
-        return fetchVerifications(belongsToPromises.and(isLatestOfItsPromise))
+        return fetchVerifications(belongsToPromises.and(isLatestOfItsPromise), viewerUserId)
     }
 
     // 조건에 맞는 인증과 유형별 응원 수를 SQL 한 번으로 읽어 인증별로 묶는다. 응원을 따로 조회하지 않는다.
     // 결과는 최근 순(ID 내림차순)이고, 한 인증 안의 응원은 유형 순서다.
     private fun fetchVerifications(
         condition: Predicate,
+        viewerUserId: String,
     ): List<VerificationProjection> {
         return queryFactory.from(verification)
             .leftJoin(cheer).on(cheer.verificationId.eq(verification.id))
@@ -211,10 +216,18 @@ class VerificationRepositoryCustomImpl(
                             QVerificationCheerCountProjection(
                                 cheer.type,
                                 cheer.id.count(),
+                                countSentBy(viewerUserId),
                             ),
                         ),
                     ),
                 ),
             )
+    }
+
+    // 유형별 응원 수를 세는 행에서 그 회원이 보낸 건수도 함께 센다.
+    private fun countSentBy(
+        userId: String,
+    ): NumberExpression<Long> {
+        return CaseBuilder().`when`(cheer.senderUserId.eq(userId)).then(1L).otherwise(0L).sumLong()
     }
 }

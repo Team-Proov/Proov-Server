@@ -9,6 +9,7 @@ import java.time.Instant
 // 나의 인증 기록 조회 API의 응답이다. 내가 인증을 남긴 공약을 최근에 인증한 순서로 한 페이지 담는다.
 class MyVerificationListResponse private constructor(
     val promises: List<PromiseVerifications>,
+
     // 다음 공약 묶음을 읽을 때 cursor로 보내는 값이다. 마지막 페이지면 null이다.
     val nextCursor: String?,
 ) {
@@ -40,6 +41,7 @@ class MyVerificationListResponse private constructor(
         val verificationCount: Long,
         val latestRecordedAt: Instant,
         val records: List<VerificationResponse>,
+
         // 이 공약의 다음 인증을 읽을 때 공약 인증 내역 조회 API의 cursor로 보내는 값이다. 더 없으면 null이다.
         val nextRecordsCursor: String?,
     ) {

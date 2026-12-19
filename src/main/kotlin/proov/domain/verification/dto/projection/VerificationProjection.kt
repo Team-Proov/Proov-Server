@@ -9,9 +9,14 @@ import java.time.LocalDate
 data class VerificationProjection @QueryProjection constructor(
     val verificationId: String,
     val promiseId: String,
+
     // 사진만 고른 공약의 인증은 내용이 없어 null이다.
     val content: String?,
     val recordedAt: Instant,
     val verificationDate: LocalDate,
     val cheers: List<VerificationCheerCountProjection>,
-)
+) {
+    // 유형과 관계없이 조회한 회원이 한 번이라도 보냈으면 true다.
+    val cheered: Boolean
+        get() = cheers.any { it.viewerCount > 0 }
+}

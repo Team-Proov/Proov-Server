@@ -3,6 +3,7 @@ package proov.domain.group.dto.response
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.GroupPromiseCardProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.enums.GroupMemberRole
@@ -52,26 +53,24 @@ class GroupDetailResponse private constructor(
         fun from(
             groupSummary: JoinedGroupSummaryProjection,
             members: List<GroupMemberProfileProjection>,
-            promises: List<GroupPromiseAchievementProjection>,
+            promises: List<GroupPromiseCardProjection>,
             verificationPage: CursorPage<GroupVerificationRecordProjection>,
-            cheeredPromiseIds: Set<String> = emptySet(),
-            cheeredVerificationIds: Set<String> = emptySet(),
         ): GroupDetailResponse {
-            val (myPromises, friendPromises) = promises.partition { it.groupMemberId == groupSummary.myGroupMemberId }
+            val (myPromises, friendPromises) = promises.partition { it.achievement.groupMemberId == groupSummary.myGroupMemberId }
 
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,
-                averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
+                averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises.map { it.achievement }),
                 endedAt = groupSummary.endedAt,
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
                 members = members.map(MemberProfile::from),
-                myPromises = myPromises.map { PromiseSummary.from(it, it.promiseId in cheeredPromiseIds) },
-                friendPromises = friendPromises.map { PromiseSummary.from(it, it.promiseId in cheeredPromiseIds) },
-                todayVerifications = verificationPage.items.map { GroupVerificationResponse.from(it, it.verificationId in cheeredVerificationIds) },
+                myPromises = myPromises.map { PromiseSummary.from(it.achievement, it.cheeredToday) },
+                friendPromises = friendPromises.map { PromiseSummary.from(it.achievement, it.cheeredToday) },
+                todayVerifications = verificationPage.items.map(GroupVerificationResponse::from),
                 nextTodayVerificationsCursor = verificationPage.nextCursor,
             )
         }
@@ -114,6 +113,7 @@ class GroupDetailResponse private constructor(
 
         @field:Schema(description = "누적 인증 횟수를 전체 목표 인증 횟수로 나눠 반올림한 정수 백분율. 최대 100")
         val achievementRate: Int,
+
         // 요청한 회원이 이 공약에 오늘 직접 응원을 보냈는지 여부다. 인증에 보낸 응원과는 구분한다.
         val cheeredToday: Boolean,
     ) {
