@@ -18,6 +18,7 @@ import proov.domain.verification.dto.response.MyVerificationListResponse
 import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.facade.VerificationFacade
 import proov.global.common.response.ApiResponse
 
@@ -33,7 +34,7 @@ class VerificationController(
 ) {
     @Operation(
         summary = "공약 인증 등록 API",
-        description = "내 공약에 글 인증을 남깁니다. 인증 방식으로 글만 고른 공약에만 등록할 수 있고, 아니면 400 VERIFICATION_METHOD_MISMATCH로 응답합니다. 공약 기간은 회원 시간대의 오늘 날짜로 확인하고, 기간 밖이면 409 VERIFICATION_OUTSIDE_PROMISE_PERIOD로 응답합니다. 같은 날 여러 번 인증할 수 있으며 첫 인증이면 온보딩을 완료합니다.",
+        description = "내 공약에 글 인증을 남깁니다. 인증 방식으로 글만 고른 공약에만 등록할 수 있고, 아니면 400 VERIFICATION_METHOD_MISMATCH로 응답합니다. 공약 기간은 회원 시간대의 오늘 날짜로 확인하고, 기간 밖이면 409 VERIFICATION_OUTSIDE_PROMISE_PERIOD로 응답합니다. 같은 날 여러 번 인증할 수 있으며 첫 인증이면 온보딩을 완료합니다. 완료 화면에 표시할 오늘 인증 수와 하루 목표, 등록 직전과 직후의 달성률을 함께 반환합니다.",
     )
     @PostMapping("/promises/{promiseId}/verifications")
     fun createVerification(
@@ -82,5 +83,17 @@ class VerificationController(
         val getMyVerificationsCommand = request.toCommand()
 
         return ApiResponse.ok(verificationFacade.getMyVerifications(userId, getMyVerificationsCommand))
+    }
+
+    @Operation(
+        summary = "인증 상세 조회 API",
+        description = "같은 모임의 현재 참여자가 인증 한 건을 조회합니다. 인증 내용과 공약, 모임, 작성자, 받은 응원의 유형별 건수를 반환하며 isMine으로 내 인증인지 구분합니다.",
+    )
+    @GetMapping("/verifications/{verificationId}")
+    fun getVerificationDetail(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable verificationId: String,
+    ): ResponseEntity<ApiResponse<VerificationDetailResponse>> {
+        return ApiResponse.ok(verificationFacade.getVerificationDetail(userId, verificationId))
     }
 }

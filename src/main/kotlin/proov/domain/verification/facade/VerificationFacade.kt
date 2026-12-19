@@ -13,6 +13,7 @@ import proov.domain.verification.dto.response.MyVerificationListResponse
 import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.service.VerificationService
 import proov.global.common.time.TimeZones
 import java.time.Clock
@@ -47,12 +48,15 @@ class VerificationFacade(
         val promise = promiseService.getPromiseForUpdate(command.promiseId)
         val verification = verificationService.createVerification(command, promise, recordedAt, verificationDate)
 
+        // 검증을 통과한 인증을 저장한 다음 집계한다. 같은 트랜잭션의 조회가 INSERT를 먼저 반영해 방금 남긴 인증도 포함한다.
+        val verificationCounts = verificationService.getVerificationCounts(promise.id, verificationDate)
+
         // 첫 인증이면 모임, 공약, 인증까지 온보딩을 모두 마친 회원으로 남긴다. 이미 마친 회원은 회원 행을 다시 쓰지 않는다.
         if (!user.onboardingCompleted) {
             userService.completeOnboarding(userId)
         }
 
-        return VerificationCreatedResponse.from(verification)
+        return VerificationCreatedResponse.from(verification, group.id, promise, verificationCounts)
     }
 
     // 공약 인증 내역 조회다. 회원과 조회 권한을 확인한 뒤 한 페이지를 읽는다. 읽기만 하므로 행을 잠그지 않는다.
@@ -87,6 +91,21 @@ class VerificationFacade(
         val verificationPages = verificationService.getLatestVerificationPages(promiseIds, command.recordSize)
 
         return MyVerificationListResponse.from(summaryPage, verificationPages)
+    }
+
+    // 인증 한 건의 상세다. 같은 모임의 현재 참여자만 볼 수 있고, 없는 인증과 모임 밖 회원은 같은 404로 응답한다.
+    @Transactional(readOnly = true)
+    fun getVerificationDetail(
+        userId: String,
+        verificationId: String,
+    ): VerificationDetailResponse {
+        userService.getById(userId)
+        val detail = verificationService.getVerificationDetail(userId, verificationId)
+
+        // 친구 인증의 응원 버튼 상태를 복원한다. 인증 응원은 한 번뿐이라 날짜를 보지 않는다.
+        val cheered = verificationId in cheerService.getCheeredVerificationIds(userId, listOf(verificationId))
+
+        return VerificationDetailResponse.from(detail, userId, cheered)
     }
 
     fun getVerificationCount(
