@@ -116,11 +116,11 @@ class PromiseRepositoryCustomImpl(
         val verificationCount = verification.id.count()
 
         return queryFactory
-            .select(QVerificationDateCountProjection(verification.verificationDate, verificationCount))
+            .select(QVerificationDateCountProjection(verification.authorLocalDate, verificationCount))
             .from(verification)
             .where(verification.promiseId.eq(promiseId))
-            .groupBy(verification.verificationDate)
+            .groupBy(verification.authorLocalDate)
             .fetch()
-            .associate { it.verificationDate to it.verificationCount }
+            .associate { it.authorLocalDate to it.verificationCount }
     }
 }

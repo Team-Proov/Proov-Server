@@ -6,10 +6,10 @@ import java.time.LocalDate
 object VerificationStreakPolicy {
     // 오늘 또는 어제까지 하루도 빠지지 않고 이어진 일수다. 어제와 오늘 모두 인증이 없으면 0이다.
     fun currentStreakDays(
-        verifiedDates: Collection<LocalDate>,
+        authorLocalDates: Collection<LocalDate>,
         today: LocalDate,
     ): Int {
-        val dates = verifiedDates.filter { !it.isAfter(today) }.toSet()
+        val dates = authorLocalDates.filter { !it.isAfter(today) }.toSet()
         var expectedDate = if (today in dates) {
             today
         } else {

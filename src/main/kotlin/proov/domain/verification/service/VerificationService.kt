@@ -26,11 +26,11 @@ class VerificationService(
     fun createVerification(
         command: CreateVerificationCommand,
         promise: Promise,
-        recordedAt: Instant,
-        verificationDate: LocalDate,
+        recordedAtUtc: Instant,
+        authorLocalDate: LocalDate,
     ): Verification {
         // 파사드에서 회원 시간대로 계산한 날짜를 잠근 공약의 기간과 비교한다. 양 끝 날짜 모두 포함한다.
-        if (verificationDate !in promise.startsOn..promise.endsOn) {
+        if (authorLocalDate !in promise.startsOn..promise.endsOn) {
             throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
         }
 
@@ -40,7 +40,7 @@ class VerificationService(
             throw CustomException(ErrorCode.VERIFICATION_METHOD_MISMATCH)
         }
 
-        val verification = Verification.create(promise.id, command.content, recordedAt, verificationDate)
+        val verification = Verification.create(promise.id, command.content, recordedAtUtc, authorLocalDate)
 
         return verificationRepository.save(verification)
     }
