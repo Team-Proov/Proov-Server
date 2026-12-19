@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import java.sql.SQLException
 import java.sql.SQLNonTransientConnectionException
@@ -129,6 +130,14 @@ class GlobalExceptionHandler {
             ErrorCode.UNSUPPORTED_MEDIA_TYPE,
             headers = exception.headers,
         )
+    }
+
+    // multipart 한도 초과 (413). 파일을 받는 API는 사진 업로드뿐이므로 컨트롤러에 닿기 전에 거절돼도 같은 사진 크기 안내로 응답한다.
+    @ExceptionHandler(MaxUploadSizeExceededException::class)
+    fun handleMaxUploadSizeExceededException(
+        exception: MaxUploadSizeExceededException,
+    ): ResponseEntity<ErrorResponse> {
+        return respond(exception, ErrorCode.PHOTO_SIZE_EXCEEDED)
     }
 
     // Accept 헤더가 JSON을 거부한 경우에는 오류 본문도 JSON으로 쓸 수 없다.

@@ -4,6 +4,9 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.promise.service.PromiseService
+import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.service.PhotoAttachmentService
 import proov.domain.user.service.UserService
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
@@ -24,6 +27,7 @@ class VerificationFacade(
     private val promiseService: PromiseService,
     private val groupService: GroupService,
     private val verificationService: VerificationService,
+    private val photoAttachmentService: PhotoAttachmentService,
     private val clock: Clock,
 ) {
     // 회원 확인부터 인증 저장과 온보딩 완료까지 한 트랜잭션으로 묶고, 모임과 공약 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -46,6 +50,12 @@ class VerificationFacade(
         val promise = promiseService.getPromiseForUpdate(command.promiseId)
         val verification = verificationService.createVerification(command, promise, recordedAtUtc, authorLocalDate)
 
+        // 사진 행은 모임과 공약 다음에 잠근다. 업로드를 마치지 않았거나 이미 다른 곳에 쓴 사진이면 예외로 끝나 인증 저장도 함께 롤백된다.
+        val photoId = command.photoId
+        if (photoId != null) {
+            photoAttachmentService.attach(userId, photoId, PhotoTargetType.VERIFICATION, verification.id)
+        }
+
         // 첫 인증이면 모임, 공약, 인증까지 온보딩을 모두 마친 회원으로 남긴다. 이미 마친 회원은 회원 행을 다시 쓰지 않는다.
         if (!user.onboardingCompleted) {
             userService.completeOnboarding(userId)
@@ -65,7 +75,11 @@ class VerificationFacade(
         // 같은 모임의 현재 참여자만 볼 수 있다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
         promiseService.validatePromiseViewer(userId, command.promiseId)
 
-        return PromiseVerificationListResponse.from(verificationService.getPromiseVerifications(command))
+        // 이 페이지 인증의 사진을 한 번에 읽는다. 인증 수가 늘어도 조회 횟수는 같다.
+        val verificationPage = verificationService.getPromiseVerifications(command)
+        val photos = getVerificationPhotos(verificationPage.items.map { it.verificationId })
+
+        return PromiseVerificationListResponse.from(verificationPage, photos)
     }
 
     // 나의 인증 기록 조회다. 공약 묶음의 머리 정보와 공약별 최신 인증을 한 번씩 읽어 조립한다.
@@ -82,7 +96,11 @@ class VerificationFacade(
         val promiseIds = summaryPage.items.map { it.promiseId }
         val verificationPages = verificationService.getLatestVerificationPages(promiseIds, command.recordSize)
 
-        return MyVerificationListResponse.from(summaryPage, verificationPages)
+        // 화면에 내보낼 인증(공약마다 recordSize건)의 사진을 한 번에 읽는다.
+        val shownVerificationIds = verificationPages.values.flatMap { it.items }.map { it.verificationId }
+        val photos = getVerificationPhotos(shownVerificationIds)
+
+        return MyVerificationListResponse.from(summaryPage, verificationPages, photos)
     }
 
     // 인증 한 건의 상세다. 같은 모임의 현재 참여자만 볼 수 있고, 없는 인증과 모임 밖 회원은 같은 404로 응답한다.
@@ -93,8 +111,9 @@ class VerificationFacade(
     ): VerificationDetailResponse {
         userService.getById(userId)
         val detail = verificationService.getVerificationDetail(userId, verificationId)
+        val photos = getVerificationPhotos(listOf(verificationId))
 
-        return VerificationDetailResponse.from(detail, userId)
+        return VerificationDetailResponse.from(detail, userId, photos[verificationId]?.firstOrNull())
     }
 
     fun getVerificationCount(
@@ -105,5 +124,12 @@ class VerificationFacade(
         promiseService.validatePromiseViewer(userId, promiseId)
 
         return VerificationCountResponse.of(verificationService.countByPromiseId(promiseId))
+    }
+
+    // 인증 ID별 사진이다. 사진이 없는 인증은 결과에 없다.
+    private fun getVerificationPhotos(
+        verificationIds: List<String>,
+    ): Map<String, List<PhotoResponse>> {
+        return photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, verificationIds)
     }
 }

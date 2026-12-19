@@ -10,14 +10,15 @@ import java.time.LocalDate
 fun verificationFixture(
     promiseId: String,
     recordedAtUtc: Instant,
-    content: String = "오늘도 책을 읽고 인증 기록을 남겼어요",
+    content: String? = "오늘도 책을 읽고 인증 기록을 남겼어요",
     authorLocalDate: LocalDate = recordedAtUtc.atZone(TimeZones.DEFAULT_USER_ZONE).toLocalDate(),
 ): Verification {
     return Verification.create(promiseId, content, recordedAtUtc, authorLocalDate)
 }
 
 fun createVerificationRequestFixture(
-    content: String = "오늘도 약속한 만큼 책을 읽고 기록을 남겼어요.",
+    content: String? = "오늘도 약속한 만큼 책을 읽고 기록을 남겼어요.",
+    photoId: String? = null,
 ): CreateVerificationRequest {
-    return CreateVerificationRequest(content)
+    return CreateVerificationRequest(content, photoId)
 }
