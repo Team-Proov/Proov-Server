@@ -357,7 +357,7 @@ class VerificationControllerTest(
             }
         }
 
-        test("공약 인증 수만 반환하고 생성 시각이나 삭제 정책은 노출하지 않는다") {
+        test("삭제 미리보기는 공약 제목과 인증 수, 받은 응원 수만 반환한다") {
             val owner = user("owner")
             val promiseId = promise(group(owner), owner.id)
             verification(promiseId)
@@ -367,7 +367,8 @@ class VerificationControllerTest(
             response.status shouldBe 200
             val data = jsonMapper.readTree(response.contentAsByteArray).path("data")
             data.path("verificationCount").asLong() shouldBe 2L
-            data.size() shouldBe 1
+            data.properties().map { it.key }.toSet() shouldBe setOf("promiseTitle", "verificationCount", "receivedCheerCount")
+            data.path("receivedCheerCount").asLong() shouldBe 0L
         }
 
         test("인증이 없는 공약의 인증 수는 0이다") {
@@ -390,13 +391,15 @@ class VerificationControllerTest(
             count(owner.id, promiseId) shouldBe 1L
         }
 
-        test("같은 모임 참여자는 다른 회원 공약의 인증 수도 조회할 수 있다") {
+        test("삭제 미리보기는 작성자만 볼 수 있고 같은 모임의 다른 참여자는 403이다") {
             val owner = user("owner")
             val member = user("member")
             val promiseId = promise(group(owner, member), owner.id)
             verification(promiseId)
 
-            count(member.id, promiseId) shouldBe 1L
+            val response = mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(member.id) })).andReturn().response
+
+            response.status shouldBe 403
         }
 
         test("모임 참여자가 아니거나 없는 공약이면 404로 응답한다") {
@@ -1111,7 +1114,7 @@ class VerificationControllerTest(
     private fun countPath(
         promiseId: String,
     ): String {
-        return "/api/v1/promises/$promiseId/verifications/count"
+        return "/api/v1/promises/$promiseId/deletion-preview"
     }
 
     private fun register(

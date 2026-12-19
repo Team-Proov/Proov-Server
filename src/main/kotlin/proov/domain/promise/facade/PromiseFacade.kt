@@ -1,5 +1,6 @@
 package proov.domain.promise.facade
 
+import proov.domain.promise.dto.response.PromiseDeletionPreviewResponse
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
@@ -92,6 +93,21 @@ class PromiseFacade(
         val promise = promiseService.updatePromise(command, today)
 
         return PromiseSavedResponse.from(promise, group)
+    }
+
+    // 삭제와 같은 사람만 볼 수 있다. 조회만 하므로 행을 잠그지 않고, 실제 삭제가 잠금 아래에서 다시 판정한다.
+    @Transactional(readOnly = true)
+    fun getDeletionPreview(
+        userId: String,
+        promiseId: String,
+    ): PromiseDeletionPreviewResponse {
+        userService.getById(userId)
+
+        // 모임 밖 회원과 삭제한 모임은 404, 같은 모임의 다른 참여자는 403이다.
+        promiseService.validatePromiseViewer(userId, promiseId)
+        promiseService.getGroupIdForPromiseAuthor(userId, promiseId)
+
+        return PromiseDeletionPreviewResponse.from(promiseService.getDeletionPreview(promiseId))
     }
 
     @Transactional

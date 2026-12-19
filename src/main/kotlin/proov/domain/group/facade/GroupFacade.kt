@@ -1,5 +1,7 @@
 package proov.domain.group.facade
 
+import proov.domain.promise.service.PromiseService
+import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import java.time.Clock
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -26,6 +28,7 @@ import proov.global.exception.CustomException
 class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
+    private val promiseService: PromiseService,
     private val clock: Clock,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
@@ -145,6 +148,19 @@ class GroupFacade(
         groupService.replaceInviteCode(group)
 
         return InviteCodeResponse.from(group)
+    }
+
+    // 조회만 하므로 모임 행을 잠그지 않는다. 미리보기 뒤에 상태가 바뀌어도 실제 나가기가 잠금 아래에서 조건을 다시 판정한다.
+    fun getLeavePreview(
+        userId: String,
+        groupId: String,
+    ): GroupLeavePreviewResponse {
+        userService.getById(userId)
+        val leavingGroupMember = groupService.getGroupMemberToLeave(userId, groupId)
+
+        val group = groupService.getJoinedGroup(userId, groupId)
+
+        return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
     }
 
     companion object {

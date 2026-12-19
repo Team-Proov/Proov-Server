@@ -1520,6 +1520,47 @@ class GroupControllerTest(
             }
         }
 
+        context("GET /api/v1/groups/{groupId}/leave-preview") {
+            test("모임 이름과 나가면 사라질 내 공약과 인증, 받은 응원과 보낸 응원 수를 반환한다") {
+                val ownerUserId = createUser("모임장")
+                val memberUserId = createUser("멤버")
+                val group = createGroup(ownerUserId)
+                val myPromiseId = createPromise(joinGroup(group.groupId, memberUserId), "책 읽기")
+                val friendPromiseId = createPromise(group.ownerGroupMemberId, "아침 달리기")
+                val myVerificationId = createVerification(myPromiseId)
+                createVerification(myPromiseId)
+                createVerification(friendPromiseId)
+                sendPromiseCheer(ownerUserId, myPromiseId)
+                sendPromiseCheer(memberUserId, friendPromiseId)
+                transactions.executeWithoutResult {
+                    val verification = entityManager.find(Verification::class.java, myVerificationId)
+                    entityManager.persist(verificationCheerFixture(ownerUserId, verification, CheerType.GREAT_JOB, clock.instant()))
+                }
+
+                val preview = data(requestReadEndpoint(memberUserId, "/api/v1/groups/${group.groupId}/leave-preview"))
+
+                preview.path("groupName").asString().isNotBlank() shouldBe true
+                preview.path("promiseCount").asLong() shouldBe 1L
+                preview.path("verificationCount").asLong() shouldBe 2L
+                preview.path("receivedCheerCount").asLong() shouldBe 2L
+                preview.path("sentCheerCount").asLong() shouldBe 1L
+            }
+
+            test("모임장은 409, 종료된 모임은 409, 모임 밖 회원은 404다") {
+                val ownerUserId = createUser("모임장")
+                val memberUserId = createUser("멤버")
+                val group = createGroup(ownerUserId)
+                joinGroup(group.groupId, memberUserId)
+                val path = "/api/v1/groups/${group.groupId}/leave-preview"
+
+                assertError(requestReadEndpoint(ownerUserId, path), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                assertError(requestReadEndpoint(createUser("외부 회원"), path), ErrorCode.GROUP_NOT_FOUND)
+
+                endGroup(group.groupId, clock.instant())
+                assertError(requestReadEndpoint(memberUserId, path), ErrorCode.GROUP_ENDED)
+            }
+        }
+
         context("GET /api/v1/groups/{groupId}/invite-code") {
             test("모임장과 현재 멤버에게 현재 코드를 반환하고 교체된 코드도 새로 읽는다") {
                 val ownerId = createUser("모임장")
