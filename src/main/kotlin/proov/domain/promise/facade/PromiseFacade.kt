@@ -1,11 +1,14 @@
 package proov.domain.promise.facade
 
+import proov.domain.promise.dto.response.PromiseDeletionPreviewResponse
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
 import proov.domain.promise.dto.response.PromiseDetailResponse
+import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
+import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
@@ -20,6 +23,38 @@ class PromiseFacade(
     private val promiseService: PromiseService,
     private val clock: Clock,
 ) {
+    @Transactional(readOnly = true)
+    fun getFriendGroupPromises(
+        userId: String,
+        groupId: String,
+    ): FriendGroupPromiseListResponse {
+        val requestedAt = clock.instant()
+        val user = userService.getById(userId)
+
+        // 없는 모임과 현재 참여하지 않은 모임은 똑같이 거절한 뒤 공약을 읽는다.
+        groupService.getJoinedGroup(userId, groupId)
+
+        // 응원을 저장할 때와 같은 회원 시간대의 오늘로 버튼 상태를 조회한다.
+        val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
+        val friendPromises = groupService.getFriendPromiseCards(groupId, userId, requestedAt.atZone(timeZone).toLocalDate())
+
+        return FriendGroupPromiseListResponse.from(friendPromises)
+    }
+
+    @Transactional(readOnly = true)
+    fun getMyGroupPromises(
+        userId: String,
+        groupId: String,
+    ): MyGroupPromiseListResponse {
+        userService.getById(userId)
+
+        // 없는 모임과 현재 참여하지 않은 모임은 똑같이 거절한 뒤 공약을 읽는다.
+        groupService.getJoinedGroup(userId, groupId)
+        val myPromises = groupService.getMyPromiseAchievements(groupId, userId)
+
+        return MyGroupPromiseListResponse.from(myPromises)
+    }
+
     @Transactional
     fun createPromise(
         userId: String,
@@ -59,6 +94,22 @@ class PromiseFacade(
         val promise = promiseService.updatePromise(command, today)
 
         return PromiseSavedResponse.from(promise, group)
+    }
+
+    // 삭제와 같은 사람만 볼 수 있다. 조회만 하므로 행을 잠그지 않고, 실제 삭제가 잠금 아래에서 다시 판정한다.
+    @Transactional(readOnly = true)
+    fun getDeletionPreview(
+        userId: String,
+        promiseId: String,
+    ): PromiseDeletionPreviewResponse {
+        userService.getById(userId)
+
+        // 모임 밖 회원과 삭제한 모임은 404, 같은 모임의 다른 참여자는 403이다.
+        promiseService.validatePromiseViewer(userId, promiseId)
+        promiseService.getGroupIdForPromiseAuthor(userId, promiseId)
+
+        // 팝업에 표시할 공약 제목과 함께 사라질 인증, 응원 수를 읽는다.
+        return PromiseDeletionPreviewResponse.from(promiseService.getDeletionPreview(promiseId))
     }
 
     @Transactional

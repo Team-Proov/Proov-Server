@@ -1,6 +1,8 @@
 package proov.domain.promise.repository
 
 import proov.domain.promise.dto.projection.PromiseDetailProjection
+import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import java.time.Instant
 import java.time.LocalDate
 
@@ -37,4 +39,14 @@ interface PromiseRepositoryCustom {
     fun findVerificationCountsByDate(
         promiseId: String,
     ): Map<LocalDate, Long>
+
+    fun findDeletionPreview(
+        promiseId: String,
+    ): PromiseDeletionPreviewProjection?
+
+    fun countGroupMemberRecords(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+    ): GroupMemberRecordCountsProjection
 }
