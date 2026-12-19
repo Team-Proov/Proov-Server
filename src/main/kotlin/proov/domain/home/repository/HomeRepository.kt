@@ -20,12 +20,12 @@ import java.time.LocalDate
 class HomeRepository(
     private val queryFactory: JPQLQueryFactory,
 ) {
-    // 진행 중인 모임에 현재 참여 중인 회원의 공약 가운데 이번 주와 하루라도 겹치는 공약을 누적 인증 수와 함께 읽는다.
+    // 진행 중인 모임에 현재 참여 중인 회원의 공약 가운데 조회 기간과 하루라도 겹치는 공약을 누적 인증 수와 함께 읽는다.
     // 최근에 만들거나 참가한 모임의 공약부터, 같은 모임 안에서는 최근에 만든 공약부터 정렬한다.
-    fun findWeeklyPromises(
+    fun findPromises(
         userId: String,
-        weekStartsOn: LocalDate,
-        weekEndsOn: LocalDate,
+        periodStartsOn: LocalDate,
+        periodEndsOn: LocalDate,
     ): List<HomePromiseProjection> {
         return queryFactory
             .select(
@@ -42,8 +42,8 @@ class HomeRepository(
             .where(
                 groupMember.userId.eq(userId),
                 group.endedAt.isNull,
-                promise.startsOn.loe(weekEndsOn),
-                promise.endsOn.goe(weekStartsOn),
+                promise.startsOn.loe(periodEndsOn),
+                promise.endsOn.goe(periodStartsOn),
             )
             .orderBy(
                 groupMember.id.desc(),
@@ -52,11 +52,11 @@ class HomeRepository(
             .fetch()
     }
 
-    // 인증 당시 저장한 날짜로 이번 주 인증을 읽는다. 현재 시간대로 과거 날짜를 다시 계산하지 않는다.
-    fun findWeeklyVerifications(
+    // 인증 당시 저장한 날짜로 조회 기간의 인증을 읽는다. 현재 시간대로 과거 날짜를 다시 계산하지 않는다.
+    fun findVerifications(
         promiseIds: Collection<String>,
-        weekStartsOn: LocalDate,
-        weekEndsOn: LocalDate,
+        periodStartsOn: LocalDate,
+        periodEndsOn: LocalDate,
     ): List<HomeVerificationProjection> {
         return queryFactory
             .select(
@@ -68,38 +68,9 @@ class HomeRepository(
             .from(verification)
             .where(
                 verification.promiseId.`in`(promiseIds),
-                verification.authorLocalDate.between(weekStartsOn, weekEndsOn),
+                verification.authorLocalDate.between(periodStartsOn, periodEndsOn),
             )
             .fetch()
-    }
-
-    // 진행 중인 모임에 현재 참여 중인지 확인한다. 온보딩의 모임 단계를 마쳤는지 판단하는 데 쓴다.
-    fun existsOngoingGroupMember(
-        userId: String,
-    ): Boolean {
-        return queryFactory.selectOne()
-            .from(groupMember)
-            .join(group).on(group.id.eq(groupMember.groupId))
-            .where(
-                groupMember.userId.eq(userId),
-                group.endedAt.isNull,
-            )
-            .fetchFirst() != null
-    }
-
-    // 진행 중인 모임에 만든 내 공약이 하나라도 있는지 확인한다. 이번 주에 걸치지 않는 공약도 공약 단계를 마친 것으로 본다.
-    fun existsPromiseInOngoingGroup(
-        userId: String,
-    ): Boolean {
-        return queryFactory.selectOne()
-            .from(promise)
-            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
-            .join(group).on(group.id.eq(groupMember.groupId))
-            .where(
-                groupMember.userId.eq(userId),
-                group.endedAt.isNull,
-            )
-            .fetchFirst() != null
     }
 
     // 공약 행마다 전체 기간에 올린 인증 수를 센다. 달성률은 이번 주가 아닌 누적 인증으로 계산하기 때문이다.

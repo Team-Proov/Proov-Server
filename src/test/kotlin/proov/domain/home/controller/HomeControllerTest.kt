@@ -28,6 +28,7 @@ import proov.domain.verification.entity.Verification
 import proov.global.common.time.TimeZones
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ObjectNode
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -51,18 +52,18 @@ class HomeControllerTest(
             clock.reset(Instant.parse("2026-12-16T03:00:00Z"))
         }
 
-        context("홈 조회 API") {
+        context("홈 주간 요약과 내 공약 목록 조회 API") {
             test("모임과 공약이 없는 신규 회원은 0으로 채운 홈과 월요일부터 일요일까지의 캘린더를 받는다") {
-                val home = home(createUser())
+                val userId = createUser()
+                val summary = data("/api/v1/home/weekly-summary", userId)
+                val promiseList = data("/api/v1/home/promises", userId)
 
-                home.properties().map { it.key }.toSet() shouldBe setOf(
-                    "today", "todayVerificationCount", "weeklyAverageAchievementRate", "calendar", "onboardingCompleted", "nextOnboardingStep", "promises",
-                )
+                summary.properties().map { it.key }.toSet() shouldBe setOf("today", "todayVerificationCount", "weeklyAverageAchievementRate", "calendar")
+                promiseList.properties().map { it.key }.toSet() shouldBe setOf("today", "promises")
+                val home = home(userId)
                 home.path("today").asString() shouldBe "2026-12-16"
                 home.path("todayVerificationCount").asInt() shouldBe 0
                 home.path("weeklyAverageAchievementRate").asInt() shouldBe 0
-                home.path("onboardingCompleted").asBoolean() shouldBe false
-                home.path("nextOnboardingStep").asString() shouldBe "JOIN_GROUP"
                 home.path("promises").isEmpty shouldBe true
 
                 val calendar = home.path("calendar").values()
@@ -73,64 +74,6 @@ class HomeControllerTest(
                     day.properties().map { it.key }.toSet() shouldBe setOf("date", "verificationCount", "verifiedPromiseCount", "ongoingPromiseCount")
                     calendarDay(home, day.path("date").asString()) shouldBe listOf(0, 0, 0)
                 }
-            }
-
-            test("신규 회원에게 모임 참여, 공약 만들기, 첫 인증 순서로 다음 온보딩 단계를 안내한다") {
-                val userId = createUser()
-                home(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_GROUP"
-
-                // 초대 코드로 들어온 회원도 모임 단계를 마친 상태에서 시작한다.
-                val groupMemberId = joinGroup(createGroup(), userId)
-                home(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_PROMISE"
-
-                createPromise(groupMemberId, monday, monday.plusDays(6))
-                val home = home(userId)
-                home.path("nextOnboardingStep").asString() shouldBe "VERIFY_PROMISE"
-                home.path("onboardingCompleted").asBoolean() shouldBe false
-            }
-
-            test("온보딩을 마친 회원은 모임을 나가도 온보딩 단계를 다시 받지 않는다") {
-                val userId = createUser()
-                val groupMemberId = joinGroup(createGroup(), userId)
-                createPromise(groupMemberId, monday, monday.plusDays(6))
-                transaction.executeWithoutResult { entityManager.find(User::class.java, userId).completeOnboarding() }
-
-                val completed = home(userId)
-                completed.path("onboardingCompleted").asBoolean() shouldBe true
-                completed.path("nextOnboardingStep").isNull shouldBe true
-
-                softDelete(GroupMember::class.java, groupMemberId)
-                val afterLeaving = home(userId)
-                afterLeaving.path("onboardingCompleted").asBoolean() shouldBe true
-                afterLeaving.path("nextOnboardingStep").isNull shouldBe true
-                afterLeaving.path("promises").isEmpty shouldBe true
-            }
-
-            test("온보딩 단계는 진행 중인 모임과 그 안의 내 공약만으로 판단한다") {
-                val userId = createUser()
-                val friendId = createUser()
-
-                // 종료된 모임과 이미 나간 모임에 공약이 있어도 진행 중인 모임이 없으면 모임 단계부터 안내한다.
-                val endedGroupId = createGroup()
-                createPromise(joinGroup(endedGroupId, userId), monday, monday.plusDays(6))
-                endGroup(endedGroupId)
-                val leftGroupMemberId = joinGroup(createGroup(), userId)
-                createPromise(leftGroupMemberId, monday, monday.plusDays(6))
-                softDelete(GroupMember::class.java, leftGroupMemberId)
-                home(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_GROUP"
-
-                // 친구의 공약과 삭제한 내 공약은 내가 만든 공약으로 세지 않는다.
-                val groupId = createGroup()
-                val groupMemberId = joinGroup(groupId, userId)
-                createPromise(joinGroup(groupId, friendId), monday, monday.plusDays(6))
-                softDelete(Promise::class.java, createPromise(groupMemberId, monday, monday.plusDays(6)))
-                home(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_PROMISE"
-
-                // 다음 주에 시작해 아직 홈 목록에 없는 공약도 만든 공약으로 인정한다.
-                createPromise(groupMemberId, monday.plusDays(7), monday.plusDays(13))
-                val home = home(userId)
-                home.path("nextOnboardingStep").asString() shouldBe "VERIFY_PROMISE"
-                home.path("promises").isEmpty shouldBe true
             }
 
             test("주간 평균 달성률은 이번 주에 기간이 걸치는 공약의 달성률만 평균해 반올림한다") {
@@ -422,19 +365,22 @@ class HomeControllerTest(
                 calendarDay(response, "2026-12-11") shouldBe listOf(0, 0, 1)
             }
 
-            test("온보딩을 마친 회원의 홈은 공약 수와 무관하게 SQL 세 번으로 읽는다") {
+            test("주간 요약과 공약 목록은 공약 수와 무관하게 각각 SQL 세 번으로 읽는다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
                 repeat(10) {
                     createVerification(createPromise(groupMemberId, LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 20)))
                 }
-                transaction.executeWithoutResult { entityManager.find(User::class.java, userId).completeOnboarding() }
 
                 val statistics = entityManager.entityManagerFactory.unwrap(SessionFactory::class.java).statistics
                 statistics.isStatisticsEnabled = true
-                statistics.clear()
                 try {
-                    home(userId).path("promises").size() shouldBe 10
+                    statistics.clear()
+                    data("/api/v1/home/weekly-summary", userId).path("calendar").size() shouldBe 7
+                    statistics.prepareStatementCount shouldBe 3L
+
+                    statistics.clear()
+                    data("/api/v1/home/promises", userId).path("promises").size() shouldBe 10
                     statistics.prepareStatementCount shouldBe 3L
                 } finally {
                     statistics.isStatisticsEnabled = false
@@ -442,19 +388,21 @@ class HomeControllerTest(
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
-                getHome(null).status shouldBe 401
+                request("/api/v1/home/weekly-summary", null).status shouldBe 401
+                request("/api/v1/home/promises", null).status shouldBe 401
 
-                val response = getHome("0000000000000")
+                val response = request("/api/v1/home/promises", "0000000000000")
                 response.status shouldBe 401
                 jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "UNAUTHORIZED"
             }
         }
     }
 
-    private fun getHome(
+    private fun request(
+        path: String,
         userId: String?,
     ): MockHttpServletResponse {
-        val builder = get("/api/v1/home")
+        val builder = get(path)
         if (userId != null) {
             builder.with(jwt().jwt { it.subject(userId) })
         }
@@ -462,13 +410,24 @@ class HomeControllerTest(
         return mockMvc.perform(builder).andReturn().response
     }
 
-    private fun home(
+    private fun data(
+        path: String,
         userId: String,
     ): JsonNode {
-        val response = getHome(userId)
+        val response = request(path, userId)
         response.status shouldBe 200
 
         return jsonMapper.readTree(response.contentAsByteArray).path("data")
+    }
+
+    // 홈 화면처럼 두 API를 함께 불러 검증에서는 한 화면의 값으로 읽는다.
+    private fun home(
+        userId: String,
+    ): JsonNode {
+        val summary = data("/api/v1/home/weekly-summary", userId) as ObjectNode
+        summary.set("promises", data("/api/v1/home/promises", userId).path("promises"))
+
+        return summary
     }
 
     // 캘린더에서 해당 날짜의 인증 수, 인증한 공약 수, 그날이 기간에 드는 공약 수를 차례로 읽는다.

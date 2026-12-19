@@ -98,6 +98,12 @@ class PromiseService(
         return promiseRepository.findDeletionPreview(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
+    fun hasPromiseInOngoingGroup(
+        userId: String,
+    ): Boolean {
+        return promiseRepository.existsInOngoingGroupByAuthorId(userId)
+    }
+
     fun getGroupIdForPromiseAuthor(
         userId: String,
         promiseId: String,

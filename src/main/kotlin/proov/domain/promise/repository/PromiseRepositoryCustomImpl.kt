@@ -47,6 +47,21 @@ class PromiseRepositoryCustomImpl(
         return findGroupIdByPromiseIdAndViewerId(promiseId, viewerId) != null
     }
 
+    // 조회 기간과 무관하게 진행 중인 모임에 만든 공약이 하나라도 있는지 확인한다.
+    override fun existsInOngoingGroupByAuthorId(
+        authorId: String,
+    ): Boolean {
+        return queryFactory.selectOne()
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .where(
+                groupMember.userId.eq(authorId),
+                group.endedAt.isNull,
+            )
+            .fetchFirst() != null
+    }
+
     // 공약 작성자의 참여를 확인하고 해당 모임 ID만 읽는다.
     override fun findGroupIdByPromiseIdAndAuthorId(
         promiseId: String,
