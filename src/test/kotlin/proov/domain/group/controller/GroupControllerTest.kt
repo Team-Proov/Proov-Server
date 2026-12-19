@@ -1102,14 +1102,15 @@ class GroupControllerTest(
                 val firstGroupMemberId = joinGroup(group.groupId, createUser("다람쥐"))
                 val secondGroupMemberId = joinGroup(group.groupId, createUser("가을"))
 
-                // 참여 시각만으로 정렬하지 않는지 보려고 모임장의 참여 시각을 가장 늦게 옮긴다.
-                database.update("update group_members set created_at = created_at + interval '1 day' where id = ?", group.ownerGroupMemberId)
+                // 모임장이 참여 순서와 무관하게 맨 앞인지 보려고 두 번째 참여자를 모임장으로 바꾼다.
+                database.update("update group_members set role = 'MEMBER' where id = ?", group.ownerGroupMemberId)
+                database.update("update group_members set role = 'OWNER' where id = ?", secondGroupMemberId)
 
                 val members = groupDetail(createUserInGroup(group.groupId, "조회 회원"), group.groupId).path("members")
                 members.first().properties().map { it.key }.toSet() shouldBe setOf("groupMemberId", "memberNickname", "memberRole")
-                members.texts("memberNickname") shouldBe listOf("하늘 모임장", "다람쥐", "가을", "조회 회원")
+                members.texts("memberNickname") shouldBe listOf("가을", "하늘 모임장", "다람쥐", "조회 회원")
                 members.texts("memberRole") shouldBe listOf("OWNER", "MEMBER", "MEMBER", "MEMBER")
-                members.texts("groupMemberId").take(3) shouldBe listOf(group.ownerGroupMemberId, firstGroupMemberId, secondGroupMemberId)
+                members.texts("groupMemberId").take(3) shouldBe listOf(secondGroupMemberId, group.ownerGroupMemberId, firstGroupMemberId)
             }
 
             test("내 공약과 친구 공약을 나누고 각각 최근에 만든 공약부터 반환한다") {
