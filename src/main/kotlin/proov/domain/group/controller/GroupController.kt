@@ -1,5 +1,6 @@
 package proov.domain.group.controller
 
+import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
@@ -94,7 +95,7 @@ class GroupController(
 
     @Operation(
         summary = "모임 상세 조회 API",
-        description = "현재 참여자에게 모임 정보, 멤버, 공약과 오늘의 인증 첫 페이지를 반환합니다. 종료된 모임도 조회할 수 있습니다.",
+        description = "현재 참여자에게 모임 정보, 멤버와 공약 탭의 개수를 반환합니다. 공약과 오늘의 인증은 각 목록 API로 조회합니다. 종료된 모임도 조회할 수 있습니다.",
     )
     @GetMapping("/{groupId}")
     fun getGroupDetail(
@@ -130,7 +131,7 @@ class GroupController(
 
     @Operation(
         summary = "모임 오늘의 인증 조회 API",
-        description = "조회한 회원 시간대의 오늘 등록된 인증을 ID 최신순으로 읽습니다. 모임 상세의 nextTodayVerificationsCursor를 cursor로 보내 이어 읽을 수 있습니다.",
+        description = "조회한 회원 시간대의 오늘 등록된 인증을 ID 최신순으로 읽습니다. 응답의 nextCursor를 cursor로 보내 이어 읽을 수 있습니다.",
     )
     @GetMapping("/{groupId}/verifications")
     fun getTodayVerifications(
@@ -155,5 +156,17 @@ class GroupController(
         groupFacade.endGroup(userId, groupId)
 
         return ApiResponse.ok()
+    }
+
+    @Operation(
+        summary = "모임 나가기 미리보기 API",
+        description = "모임장이 아닌 참여자가 나가기를 확인하기 전에, 모임 이름과, 나가면 사라질 내 공약과 인증 수, 받은 응원과 보낸 응원 수를 반환합니다. 이 조회로 기록을 바꾸지 않습니다.",
+    )
+    @GetMapping("/{groupId}/leave-preview")
+    fun getLeavePreview(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<GroupLeavePreviewResponse>> {
+        return ApiResponse.ok(groupFacade.getLeavePreview(userId, groupId))
     }
 }
