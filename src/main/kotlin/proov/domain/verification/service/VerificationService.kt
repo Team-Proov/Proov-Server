@@ -8,7 +8,6 @@ import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
 import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
-import proov.domain.verification.dto.projection.VerificationCountsProjection
 import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.Verification
@@ -117,12 +116,5 @@ class VerificationService(
         verificationId: String,
     ): VerificationDetailProjection {
         return verificationRepository.findVisibleDetail(verificationId, viewerId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
-    }
-
-    fun getVerificationCounts(
-        promiseId: String,
-        verificationDate: LocalDate,
-    ): VerificationCountsProjection {
-        return verificationRepository.countForPromise(promiseId, verificationDate)
     }
 }
