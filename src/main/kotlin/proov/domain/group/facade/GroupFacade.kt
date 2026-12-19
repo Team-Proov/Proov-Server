@@ -1,6 +1,7 @@
 package proov.domain.group.facade
 
 import java.time.Clock
+import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
@@ -146,5 +147,17 @@ class GroupFacade(
         groupService.replaceInviteCode(group)
 
         return InviteCodeResponse.from(group)
+    }
+
+    @Transactional
+    fun endGroup(
+        userId: String,
+        groupId: String,
+    ) {
+        // 모임 잠금을 기다리는 사이 시간이 흘러도 종료 시각은 요청에 진입한 시각으로 남긴다.
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        userService.getById(userId)
+
+        groupService.endGroup(userId, groupId, requestedAt)
     }
 }

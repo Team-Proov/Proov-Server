@@ -13,6 +13,7 @@ import jakarta.persistence.EntityManager
 import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
@@ -44,6 +45,7 @@ import proov.fixtures.verificationFixture
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -1520,12 +1522,50 @@ class GroupControllerTest(
                 }
             }
 
+            context("POST /api/v1/groups/{groupId}/end") {
+                test("모임장이 종료하면 종료 시각을 남기고 참여와 기록은 그대로 둔다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val verificationId = createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
+                    createUserInGroup(group.groupId, "참여 회원")
+
+                    val response = requestGroupEnd(ownerUserId, group.groupId)
+
+                    response.status shouldBe 200
+                    data(response).isNull shouldBe true
+                    groupRepository.findById(group.groupId).orElseThrow().endedAt shouldBe clock.instant()
+                    memberRepository.countByGroupId(group.groupId) shouldBe 2L
+                    todayRecordedAtUtcs(ownerUserId, group.groupId).size shouldBe 1
+
+                    // 종료된 모임의 코드는 새 입장으로 안내하지 않는다.
+                    val newcomer = createUser("새 회원")
+                    assertError(getInviteCodeInfo(newcomer, group.inviteCode), ErrorCode.INVITE_CODE_NOT_FOUND)
+                    assertJoinError(join(newcomer, group.inviteCode, group.groupId), ErrorCode.GROUP_ENDED)
+                }
+
+                test("종료를 다시 요청해도 성공하고 최초 종료 시각을 유지한다") {
+                    val owner = createUser()
+                    val group = data(create(owner))
+                    requestGroupEnd(owner, group.id()).status shouldBe 200
+                    val firstEndedAt = clock.instant()
+                    clock.advance(Duration.ofHours(1))
+
+                    val response = requestGroupEnd(owner, group.id())
+
+                    response.status shouldBe 200
+                    data(response).isNull shouldBe true
+                    groupRepository.findById(group.id()).orElseThrow().endedAt shouldBe firstEndedAt
+                }
+            }
+
             context("권한과 대상 확인") {
                 test("모임장이 아닌 참여자의 종료는 403이고 아무것도 바꾸지 않는다") {
                     val owner = createUser()
                     val friend = createUser()
                     val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
                     join(friend, group.code(), group.id()).status shouldBe 200
+
+                    assertError(requestGroupEnd(friend, group.id()), ErrorCode.GROUP_OWNER_ONLY)
 
                     val stored = groupRepository.findById(group.id()).orElseThrow()
                     stored.name shouldBe "운동 모임"
@@ -1548,7 +1588,7 @@ class GroupControllerTest(
                     }
 
                     // 종료된 모임도 모임 밖 회원에게는 종료 여부를 알려 주지 않는다.
-                    markGroupEnded(group.id())
+                    requestGroupEnd(owner, group.id()).status shouldBe 200
                     managementRequests(stranger, group.id()).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
                     memberRepository.countByGroupId(group.id()) shouldBe 2L
                 }
@@ -1579,13 +1619,38 @@ class GroupControllerTest(
         transactions.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
     }
 
+    private fun requestGroupEnd(
+        userId: String?,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return call(HttpMethod.POST, "/api/v1/groups/$groupId/end", userId)
+    }
+
     // 모임 종료 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
     private fun managementRequests(
         userId: String?,
         groupId: String,
     ): List<() -> MockHttpServletResponse> {
         return listOf(
+            { requestGroupEnd(userId, groupId) },
         )
+    }
+
+    private fun call(
+        method: HttpMethod,
+        path: String,
+        userId: String?,
+        body: Any? = null,
+    ): MockHttpServletResponse {
+        val builder = request(method, path)
+        if (userId != null) {
+            builder.with(jwt().jwt { it.subject(userId) })
+        }
+        if (body != null) {
+            builder.contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(body))
+        }
+
+        return mockMvc.perform(builder).andReturn().response
     }
 
     private fun groupMemberId(

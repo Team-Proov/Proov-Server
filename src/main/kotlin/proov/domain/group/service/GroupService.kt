@@ -131,6 +131,18 @@ class GroupService(
         group.replaceInviteCode(inviteCodeService.issueUniqueCode())
     }
 
+    fun endGroup(
+        userId: String,
+        groupId: String,
+        endedAt: Instant,
+    ) {
+        // 이미 종료된 모임의 재요청도 성공으로 응답하므로 진행 여부는 확인하지 않는다.
+        val group = getOwnedGroupForUpdate(userId, groupId)
+
+        // 최초 종료 시각은 엔티티가 지킨다. 참여와 공약, 인증은 종료 후 기록 조회에 쓰이므로 그대로 둔다.
+        group.markAsEnded(endedAt)
+    }
+
     @Transactional
     fun getOwnedGroupForUpdate(
         userId: String,

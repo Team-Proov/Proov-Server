@@ -142,4 +142,18 @@ class GroupController(
 
         return ApiResponse.ok(groupFacade.getTodayVerifications(userId, getGroupVerificationsCommand))
     }
+
+    @Operation(
+        summary = "모임 종료 API",
+        description = "모임장이 모임을 종료합니다. 이미 종료된 모임에 다시 요청해도 200이며 최초 종료 시각을 유지합니다. 참여와 공약, 인증은 기록 조회를 위해 그대로 둡니다.",
+    )
+    @PostMapping("/{groupId}/end")
+    fun endGroup(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        groupFacade.endGroup(userId, groupId)
+
+        return ApiResponse.ok()
+    }
 }
