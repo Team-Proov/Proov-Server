@@ -3,13 +3,17 @@ package proov.domain.promise.repository
 import com.querydsl.core.types.dsl.BooleanExpression
 import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.jpa.JPAExpressions
+import proov.domain.promise.entity.QPromise
+import proov.domain.promise.dto.projection.QGroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
 import com.querydsl.jpa.JPQLQueryFactory
 import java.time.Instant
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
-import proov.domain.promise.entity.QPromise
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
 
@@ -135,6 +139,59 @@ class PromiseRepositoryCustomImpl(
                 promise.deletedAt.isNull,
             )
             .execute()
+    }
+
+    // 공약 삭제가 숨기는 범위와 같은 인증 수와 응원 수를 제목과 함께 한 번의 SELECT로 읽는다.
+    override fun findDeletionPreview(
+        promiseId: String,
+    ): PromiseDeletionPreviewProjection? {
+        return queryFactory
+            .select(
+                QPromiseDeletionPreviewProjection(
+                    promise.title,
+                    JPAExpressions.select(verification.id.count())
+                        .from(verification)
+                        .where(verification.promiseId.eq(promise.id)),
+                    JPAExpressions.select(cheer.id.count())
+                        .from(cheer)
+                        .where(cheer.promiseId.eq(promise.id)),
+                ),
+            )
+            .from(promise)
+            .where(promise.id.eq(promiseId))
+            .fetchOne()
+    }
+
+    // 참여 하나가 모임에 남긴 기록 수를 센다. 모임 나가기가 숨기는 범위와 같은 조건으로 세어, 안내한 수와 실제로 사라지는 범위를 맞춘다.
+    override fun countGroupMemberRecords(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+    ): GroupMemberRecordCountsProjection {
+        val verificationCount = JPAExpressions.select(verification.id.count())
+            .from(verification)
+            .where(isWrittenBy(verification.promiseId, groupMemberId))
+        val receivedCheerCount = JPAExpressions.select(cheer.id.count())
+            .from(cheer)
+            .where(isWrittenBy(cheer.promiseId, groupMemberId))
+        val sentCheerCount = JPAExpressions.select(cheer.id.count())
+            .from(cheer)
+            .where(isSentToOtherGroupMembers(groupMemberId, groupId, userId))
+
+        // 네 값을 한 번의 SELECT로 읽어 같은 시점을 가리키게 한다. 집계만 조회하므로 공약이 없어도 0이 담긴 한 행이 나온다.
+        return queryFactory
+            .select(
+                QGroupMemberRecordCountsProjection(
+                    promise.id.count(),
+                    verificationCount,
+                    receivedCheerCount,
+                    sentCheerCount,
+                ),
+            )
+            .from(promise)
+            .where(promise.groupMemberId.eq(groupMemberId))
+            .fetch()
+            .single()
     }
 
     // 주어진 공약 ID가 이 참여가 작성한 공약인지 확인한다. 인증과 받은 응원은 모두 공약 ID로 이어져 같은 조건을 쓴다.

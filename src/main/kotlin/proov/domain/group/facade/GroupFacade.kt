@@ -1,5 +1,7 @@
 package proov.domain.group.facade
 
+import proov.domain.promise.service.PromiseService
+import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import java.time.Clock
 import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
@@ -18,7 +20,6 @@ import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
-import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
 import proov.global.common.time.TimeZones
 import proov.global.exception.ErrorCode
@@ -29,8 +30,8 @@ import proov.global.exception.CustomException
 class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
-    private val clock: Clock,
     private val promiseService: PromiseService,
+    private val clock: Clock,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
     @Transactional
@@ -80,26 +81,15 @@ class GroupFacade(
         userId: String,
         groupId: String,
     ): GroupDetailResponse {
-        val requestedAt = clock.instant()
-        val user = userService.getById(userId)
+        userService.getById(userId)
 
-        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버, 공약, 인증은 권한 확인 뒤 읽는다.
+        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버와 공약은 권한 확인 뒤 읽는다.
         val groupSummary = groupService.getJoinedGroupSummary(userId, groupId)
         val memberProfiles = groupService.getGroupMemberProfiles(groupId)
+        // 화면 상단의 평균 달성률과 탭의 공약 개수에만 쓴다. 공약 카드는 탭별 목록 API가 반환한다.
         val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
-        // 요청 중 자정이 지나도 같은 하루를 조회한다. 다음 자정은 날짜로 구해 일광 절약 시간도 반영한다.
-        val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
-        val today = requestedAt.atZone(timeZone).toLocalDate()
-        val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
-        val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
-        val verificationPage = groupService.getTodayVerificationPage(
-            GetGroupVerificationsCommand(groupId, null, TODAY_VERIFICATION_PREVIEW_SIZE),
-            dayStartsAt,
-            nextDayStartsAt,
-        )
-
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage)
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements)
     }
 
     @Transactional(readOnly = true)
@@ -149,6 +139,24 @@ class GroupFacade(
         groupService.replaceInviteCode(group)
 
         return InviteCodeResponse.from(group)
+    }
+
+    // 조회만 하므로 모임 행을 잠그지 않는다. 미리보기 뒤에 상태가 바뀌어도 실제 나가기가 잠금 아래에서 조건을 다시 판정한다.
+    fun getLeavePreview(
+        userId: String,
+        groupId: String,
+    ): GroupLeavePreviewResponse {
+        // 토큰의 회원이 실제로 있는지 먼저 확인한다. 없으면 401이다.
+        userService.getById(userId)
+
+        // 지금 나갈 수 있는 참여인지 확인한다. 모임 밖 회원은 404, 모임장과 종료된 모임은 409로 여기서 끝난다.
+        val leavingGroupMember = groupService.getGroupMemberToLeave(userId, groupId)
+
+        // 팝업에 표시할 모임 이름을 읽는다.
+        val group = groupService.getJoinedGroup(userId, groupId)
+
+        // 모임 이름은 모임 도메인에서, 사라질 공약과 인증, 응원 수는 공약 도메인에서 읽어 합친다.
+        return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
     }
 
     // 권한 확인부터 코드 교체, 기록과 참여 삭제까지 한 트랜잭션으로 묶는다. 하나라도 실패하면 코드와 참여, 기록이 모두 그대로 남는다.

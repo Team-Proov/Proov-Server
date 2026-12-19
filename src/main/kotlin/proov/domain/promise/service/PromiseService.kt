@@ -3,9 +3,11 @@ package proov.domain.promise.service
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
+import proov.domain.group.entity.GroupMember
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
 import proov.domain.promise.entity.Promise
@@ -99,6 +101,13 @@ class PromiseService(
         promiseRepository.deleteGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId, deletedAt)
     }
 
+    // 작성자 확인은 파사드가 먼저 끝낸다. 그 사이 삭제된 공약은 없는 공약으로 응답한다.
+    fun getDeletionPreview(
+        promiseId: String,
+    ): PromiseDeletionPreviewProjection {
+        return promiseRepository.findDeletionPreview(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
     fun getGroupIdForPromiseAuthor(
         userId: String,
         promiseId: String,
@@ -142,5 +151,12 @@ class PromiseService(
         promiseId: String,
     ): String {
         return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
+    // 참여가 이 모임에 남긴 기록 수를 한 번의 SELECT로 읽으므로 서비스 트랜잭션을 별도로 열지 않는다.
+    fun countGroupMemberRecords(
+        groupMember: GroupMember,
+    ): GroupMemberRecordCountsProjection {
+        return promiseRepository.countGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId)
     }
 }
