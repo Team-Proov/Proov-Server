@@ -103,8 +103,10 @@ class PromiseFacade(
     ): PromiseDeletionPreviewResponse {
         userService.getById(userId)
 
-        // 모임 밖 회원과 삭제한 모임은 404, 같은 모임의 다른 참여자는 403이다.
+        // 볼 수 없는 공약은 있는지도 알리지 않는다. 모임 밖 회원, 삭제한 공약과 모임은 404로 끝난다.
         promiseService.validatePromiseViewer(userId, promiseId)
+
+        // 삭제는 작성자만 할 수 있어 같은 모임의 다른 참여자는 403으로 막는다. 여기서는 모임 ID를 쓰지 않고 작성자 검사만 한다.
         promiseService.getGroupIdForPromiseAuthor(userId, promiseId)
 
         // 팝업에 표시할 공약 제목과 함께 사라질 인증, 응원 수를 읽는다.
