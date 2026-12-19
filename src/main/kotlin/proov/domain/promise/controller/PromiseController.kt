@@ -1,5 +1,6 @@
 package proov.domain.promise.controller
 
+import proov.domain.promise.dto.response.PromiseDeletionPreviewResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
@@ -71,6 +72,18 @@ class PromiseController(
         @PathVariable groupId: String,
     ): ResponseEntity<ApiResponse<FriendGroupPromiseListResponse>> {
         return ApiResponse.ok(promiseFacade.getFriendGroupPromises(userId, groupId))
+    }
+
+    @Operation(
+        summary = "공약 삭제 미리보기 API",
+        description = "작성자가 삭제를 확인하기 전에 공약 제목과 함께 사라질 인증 수, 받은 응원 수를 반환합니다. 이 조회로 기록을 바꾸지 않습니다.",
+    )
+    @GetMapping("/promises/{promiseId}/deletion-preview")
+    fun getDeletionPreview(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable promiseId: String,
+    ): ResponseEntity<ApiResponse<PromiseDeletionPreviewResponse>> {
+        return ApiResponse.ok(promiseFacade.getDeletionPreview(userId, promiseId))
     }
 
     @Operation(
