@@ -9,7 +9,6 @@ import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
-import proov.domain.group.dto.command.UpdateGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
@@ -27,6 +26,7 @@ import proov.domain.group.repository.GroupRepository
 import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
+import java.time.LocalDate
 
 // TODO: 회원탈퇴 API에서 모임 참여 정리와 모임장이 소유한 모임의 종료 처리를 연동한다.
 @Service
@@ -130,27 +130,11 @@ class GroupService(
     }
 
     @Transactional
-    fun updateGroup(
-        userId: String,
-        command: UpdateGroupCommand,
-    ): Group {
-        // 입장과 같은 모임 한 행을 잠근다. 정원을 바꾸는 동안 새 입장이 같은 행에서 기다리고 커밋이나 롤백 시 풀린다.
-        val group = getOwnedGroupForUpdate(userId, command.groupId)
-
-        // 종료된 모임은 기록만 볼 수 있어 이름과 정원을 바꾸지 않는다.
-        if (group.endedAt != null) {
-            throw CustomException(ErrorCode.GROUP_ENDED)
-        }
-
-        // 모임장을 포함한 현재 인원보다 작은 정원은 받지 않는다. 이미 들어온 참여자를 정원 변경으로 밀어내지 않는다.
-        if (command.capacity < groupMemberRepository.countByGroupId(group.id)) {
-            throw CustomException(ErrorCode.GROUP_CAPACITY_BELOW_MEMBER_COUNT)
-        }
-
-        // 이름은 생성할 때와 같은 규칙으로 정리해 저장하고 응답에도 저장한 값을 담는다.
-        group.update(command.name, command.capacity)
-
-        return group
+    fun replaceInviteCode(
+        group: Group,
+    ) {
+        // 호출자가 잠근 모임의 코드를 새로 발급한 코드로 바꾼다. 이전 코드는 발급 이력에 남아 어느 모임에도 다시 발급되지 않는다.
+        group.replaceInviteCode(inviteCodeService.issueUniqueCode())
     }
 
     @Transactional
@@ -158,7 +142,7 @@ class GroupService(
         userId: String,
         groupId: String,
     ): Group {
-        // 모임 한 행을 잠근 뒤 역할을 확인한다. 정보 수정과 종료가 입장과 같은 행에서 차례를 기다린다.
+        // 모임 한 행을 잠근 뒤 역할을 확인한다. 종료가 입장과 같은 행에서 차례를 기다린다.
         val group = getGroupForUpdate(groupId)
 
         // 모임 밖 회원에게는 없는 모임과 같은 응답을 주어 모임의 존재를 드러내지 않는다.
@@ -233,6 +217,7 @@ class GroupService(
         return groupRepository.findJoinedGroupSummary(userId, groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
     }
 
+    // 회원이 현재 참여 중인 모임을 읽는다. 참여하지 않은 모임과 없는 모임은 같은 404로 응답한다.
     fun getJoinedGroup(
         userId: String,
         groupId: String,
@@ -271,6 +256,21 @@ class GroupService(
         return groupRepository.findGroupPromiseAchievements(groupIds)
     }
 
+    fun getFriendPromiseCards(
+        groupId: String,
+        viewerUserId: String,
+        cheerDate: LocalDate,
+    ): List<GroupPromiseAchievementProjection> {
+        return groupRepository.findFriendPromiseCards(groupId, viewerUserId, cheerDate)
+    }
+
+    fun getMyPromiseAchievements(
+        groupId: String,
+        viewerUserId: String,
+    ): List<GroupPromiseAchievementProjection> {
+        return groupRepository.findMyPromiseAchievements(groupId, viewerUserId)
+    }
+
     fun getTodayVerificationPage(
         command: GetGroupVerificationsCommand,
         dayStartsAt: Instant,
@@ -286,6 +286,31 @@ class GroupService(
         )
 
         return CursorPage.of(verificationRecords, command.size) { it.verificationId }
+    }
+
+    // 모임에서 나갈 수 있는 참여를 찾는다. 나가기 미리보기가 실제 나가기와 같은 조건으로 거절하도록 여기 한 곳에서 판정한다.
+    fun getGroupMemberToLeave(
+        userId: String,
+        groupId: String,
+    ): GroupMember {
+        // 미리보기는 잠금 없이 현재 상태를 읽는다.
+        val group = groupRepository.findById(groupId).orElseThrow { CustomException(ErrorCode.GROUP_NOT_FOUND) }
+
+        // 모임 밖 회원에게는 없는 모임과 같은 응답을 주어 모임의 존재를 드러내지 않는다.
+        val groupMember = groupMemberRepository.findByGroupIdAndUserId(group.id, userId)
+            ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+
+        // 모임장은 승계 없이 고정이라 나갈 수 없다. 모임을 그만하려면 종료해야 한다.
+        if (groupMember.role == GroupMemberRole.OWNER) {
+            throw CustomException(ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+        }
+
+        // 종료된 모임은 기록만 볼 수 있어 참여를 바꾸지 않는다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        return groupMember
     }
 
     fun getGroupMemberById(

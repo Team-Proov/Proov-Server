@@ -4,12 +4,9 @@ import proov.domain.s3.dto.response.PhotoResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
-import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.enums.GroupMemberRole
-import proov.global.common.pagination.CursorPage
 import java.time.Instant
-import java.time.LocalDate
 
 @Schema(description = "모임 상세 화면과 더보기 메뉴, 멤버 관리 화면에 필요한 모임 정보")
 class GroupDetailResponse private constructor(
@@ -39,31 +36,15 @@ class GroupDetailResponse private constructor(
 
     @field:Schema(description = "현재 참여 중인 멤버. 모임장이 맨 앞이고 나머지는 참여한 순서")
     val members: List<MemberProfile>,
-
-    @field:Schema(description = "요청한 회원이 만든 공약. 공약 생성 최신순")
-    val myPromises: List<PromiseSummary>,
-
-    @field:Schema(description = "다른 멤버가 만든 공약. 공약 생성 최신순")
-    val friendPromises: List<PromiseSummary>,
-
-    @field:Schema(description = "요청한 회원의 시간대로 오늘 등록된 인증 첫 페이지. ID 최신순, 기본 20개")
-    val todayVerifications: List<GroupVerificationResponse>,
-
-    // 다음 인증은 모임 오늘의 인증 조회 API의 cursor로 이어 읽는다. 마지막 페이지면 null이다.
-    val nextTodayVerificationsCursor: String?,
 ) {
     companion object {
         fun from(
             groupSummary: JoinedGroupSummaryProjection,
             members: List<GroupMemberProfileProjection>,
             promises: List<GroupPromiseAchievementProjection>,
-            verificationPage: CursorPage<GroupVerificationRecordProjection>,
             coverPhoto: PhotoResponse?,
             profilePhotos: Map<String, PhotoResponse>,
-            verificationPhotos: Map<String, PhotoResponse>,
         ): GroupDetailResponse {
-            val (myPromises, friendPromises) = promises.partition { it.groupMemberId == groupSummary.myGroupMemberId }
-
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
@@ -75,17 +56,11 @@ class GroupDetailResponse private constructor(
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
                 members = members.map { MemberProfile.from(it, profilePhotos[it.userId]) },
-                myPromises = myPromises.map(PromiseSummary::from),
-                friendPromises = friendPromises.map(PromiseSummary::from),
-                todayVerifications = verificationPage.items.map {
-                    GroupVerificationResponse.from(it, verificationPhotos[it.verificationId])
-                },
-                nextTodayVerificationsCursor = verificationPage.nextCursor,
             )
         }
     }
 
-    // 상세 응답에서만 사용하는 멤버와 공약 카드다. 공유 인증 카드는 별도 DTO를 사용한다.
+    // 상세 응답에서만 사용하는 멤버 카드다. 공약과 인증 카드는 각 목록 API의 DTO를 사용한다.
     @Schema(description = "멤버 관리 화면에 표시할 모임 멤버")
     class MemberProfile private constructor(
         @field:Schema(description = "회원 ID가 아닌 모임 참여 ID. 멤버 관리에서 대상 멤버를 가리킬 때 사용")
@@ -107,40 +82,6 @@ class GroupDetailResponse private constructor(
                     memberNickname = memberProfile.memberNickname,
                     memberRole = memberProfile.memberRole,
                     profilePhoto = profilePhoto,
-                )
-            }
-        }
-    }
-
-    @Schema(description = "모임 상세의 공약 탭에 표시할 공약 카드")
-    class PromiseSummary private constructor(
-        val promiseId: String,
-        val promiseTitle: String,
-
-        @field:Schema(description = "공약을 만든 멤버의 닉네임")
-        val authorNickname: String,
-
-        val weeklyTargetDays: Int,
-        val dailyTargetCount: Int,
-        val startsOn: LocalDate,
-        val endsOn: LocalDate,
-
-        @field:Schema(description = "누적 인증 횟수를 전체 목표 인증 횟수로 나눠 반올림한 정수 백분율. 최대 100")
-        val achievementRate: Int,
-    ) {
-        companion object {
-            fun from(
-                promiseAchievement: GroupPromiseAchievementProjection,
-            ): PromiseSummary {
-                return PromiseSummary(
-                    promiseId = promiseAchievement.promiseId,
-                    promiseTitle = promiseAchievement.promiseTitle,
-                    authorNickname = promiseAchievement.authorNickname,
-                    weeklyTargetDays = promiseAchievement.weeklyTargetDays,
-                    dailyTargetCount = promiseAchievement.dailyTargetCount,
-                    startsOn = promiseAchievement.startsOn,
-                    endsOn = promiseAchievement.endsOn,
-                    achievementRate = promiseAchievement.achievementRate(),
                 )
             }
         }

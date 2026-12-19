@@ -1,5 +1,7 @@
 package proov.domain.group.facade
 
+import proov.domain.promise.service.PromiseService
+import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import proov.domain.s3.service.PhotoAttachmentService
 import proov.domain.s3.enums.PhotoTargetType
 import proov.domain.s3.dto.response.PhotoResponse
@@ -10,11 +12,9 @@ import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
-import proov.domain.group.dto.command.UpdateGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
-import proov.domain.group.dto.response.GroupUpdatedResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -22,14 +22,16 @@ import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
 import proov.domain.user.service.UserService
-import proov.global.common.pagination.CursorPage
 import proov.global.common.time.TimeZones
+import proov.global.exception.ErrorCode
+import proov.global.exception.CustomException
 
 // 회원 정책 확인과 모임 처리를 연결한다. 회원 관련 조건이 늘어나도 모임 서비스가 회원 저장소를 직접 다루지 않는다.
 @Component
 class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
+    private val promiseService: PromiseService,
     private val clock: Clock,
     private val photoAttachmentService: PhotoAttachmentService,
 ) {
@@ -92,39 +94,19 @@ class GroupFacade(
         userId: String,
         groupId: String,
     ): GroupDetailResponse {
-        val requestedAt = clock.instant()
-        val user = userService.getById(userId)
+        userService.getById(userId)
 
-        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버, 공약, 인증은 권한 확인 뒤 읽는다.
+        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버와 공약은 권한 확인 뒤 읽는다.
         val groupSummary = groupService.getJoinedGroupSummary(userId, groupId)
         val memberProfiles = groupService.getGroupMemberProfiles(groupId)
+        // 화면 상단의 평균 달성률과 탭의 공약 개수에만 쓴다. 공약 카드는 탭별 목록 API가 반환한다.
         val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
-        // 요청 중 자정이 지나도 같은 하루를 조회한다. 다음 자정은 날짜로 구해 일광 절약 시간도 반영한다.
-        val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
-        val today = requestedAt.atZone(timeZone).toLocalDate()
-        val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
-        val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
-        val verificationPage = groupService.getTodayVerificationPage(
-            GetGroupVerificationsCommand(groupId, null, CursorPage.DEFAULT_SIZE),
-            dayStartsAt,
-            nextDayStartsAt,
-        )
-
-        // 사진은 대상 종류별로 한 번씩 읽어 참여자나 인증 수가 늘어도 조회 횟수가 같다.
+        // 사진은 대상 종류별로 한 번씩 읽어 참여자가 늘어도 조회 횟수가 같다.
         val coverPhoto = getCoverPhoto(groupId)
         val profilePhotos = getPhotos(PhotoTargetType.PROFILE, memberProfiles.map { it.userId })
-        val verificationPhotos = getPhotos(PhotoTargetType.VERIFICATION, verificationPage.items.map { it.verificationId })
 
-        return GroupDetailResponse.from(
-            groupSummary,
-            memberProfiles,
-            promiseAchievements,
-            verificationPage,
-            coverPhoto,
-            profilePhotos,
-            verificationPhotos,
-        )
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, coverPhoto, profilePhotos)
     }
 
     @Transactional(readOnly = true)
@@ -160,27 +142,40 @@ class GroupFacade(
         return GroupVerificationListResponse.from(verificationPage, photos)
     }
 
-    // 모임 행 잠금부터 권한과 정원 확인, 저장까지 한 트랜잭션으로 묶는다. 입장이 같은 행에서 기다리므로 인원 판단이 어긋나지 않는다.
+    // 모임 한 행을 잠근 채 권한과 종료 여부를 확인하고 코드를 바꾼다. 같은 행에서 기다린 입장은 새 코드로 판정한다.
     @Transactional
-    fun updateGroup(
+    fun reissueInviteCode(
         userId: String,
-        command: UpdateGroupCommand,
-    ): GroupUpdatedResponse {
+        groupId: String,
+    ): InviteCodeResponse {
+        userService.getById(userId)
+        val group = groupService.getOwnedGroupForUpdate(userId, groupId)
+
+        // 종료된 모임은 새 멤버를 받지 않으므로 코드를 발급하지 않는다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+        groupService.replaceInviteCode(group)
+
+        return InviteCodeResponse.from(group)
+    }
+
+    // 조회만 하므로 모임 행을 잠그지 않는다. 미리보기 뒤에 상태가 바뀌어도 실제 나가기가 잠금 아래에서 조건을 다시 판정한다.
+    fun getLeavePreview(
+        userId: String,
+        groupId: String,
+    ): GroupLeavePreviewResponse {
+        // 토큰의 회원이 실제로 있는지 먼저 확인한다. 없으면 401이다.
         userService.getById(userId)
 
-        val group = groupService.updateGroup(userId, command)
+        // 지금 나갈 수 있는 참여인지 확인한다. 모임 밖 회원은 404, 모임장과 종료된 모임은 409로 여기서 끝난다.
+        val leavingGroupMember = groupService.getGroupMemberToLeave(userId, groupId)
 
-        // 모임 행을 잠근 동안 바꾸므로 같은 모임의 동시 교체가 차례를 기다리고, 사진 행은 모임 행 다음에 잠근다.
-        // 사진을 쓸 수 없으면 이름과 정원 변경도 함께 롤백된다.
-        if (command.changesCoverPhoto) {
-            if (command.coverPhotoId == null) {
-                photoAttachmentService.detachAll(PhotoTargetType.GROUP_COVER, group.id)
-            } else {
-                photoAttachmentService.replaceSingle(userId, command.coverPhotoId, PhotoTargetType.GROUP_COVER, group.id)
-            }
-        }
+        // 팝업에 표시할 모임 이름을 읽는다.
+        val group = groupService.getJoinedGroup(userId, groupId)
 
-        return GroupUpdatedResponse.from(group, getCoverPhoto(group.id))
+        // 모임 이름은 모임 도메인에서, 사라질 공약과 인증, 응원 수는 공약 도메인에서 읽어 합친다.
+        return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
     }
 
     // 모임 한 곳의 대표 이미지를 읽는다. 기본 이미지를 쓰는 모임은 null이다.

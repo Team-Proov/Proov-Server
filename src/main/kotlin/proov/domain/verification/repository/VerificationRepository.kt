@@ -8,8 +8,4 @@ interface VerificationRepository : JpaRepository<Verification, String>, Verifica
         id: String,
         promiseId: String,
     ): Verification?
-
-    fun countByPromiseId(
-        promiseId: String,
-    ): Long
 }

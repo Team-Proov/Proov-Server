@@ -6,7 +6,7 @@ import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import java.time.Instant
 import java.time.LocalDate
 
-@Schema(description = "모임 상세의 오늘의 인증 카드")
+@Schema(description = "모임의 오늘의 인증 카드")
 class GroupVerificationResponse private constructor(
     val verificationId: String,
     val promiseId: String,
