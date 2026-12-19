@@ -17,9 +17,6 @@ data class GroupPromiseAchievementProjection @QueryProjection constructor(
     val endsOn: LocalDate,
     val authorNickname: String,
     val verificationCount: Long,
-
-    // 조회한 회원이 이 공약에 오늘 직접 응원했는지다. 응원 여부를 묻지 않는 조회에서는 false다.
-    val cheeredToday: Boolean,
 ) {
     fun achievementRate(): Int {
         val targetCount = Promise.targetVerificationCount(startsOn, endsOn, weeklyTargetDays, dailyTargetCount)
