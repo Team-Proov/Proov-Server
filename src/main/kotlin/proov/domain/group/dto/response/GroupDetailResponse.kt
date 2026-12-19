@@ -3,7 +3,6 @@ package proov.domain.group.dto.response
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
-import proov.domain.group.dto.projection.GroupPromiseCardProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.enums.GroupMemberRole
@@ -53,22 +52,22 @@ class GroupDetailResponse private constructor(
         fun from(
             groupSummary: JoinedGroupSummaryProjection,
             members: List<GroupMemberProfileProjection>,
-            promises: List<GroupPromiseCardProjection>,
+            promises: List<GroupPromiseAchievementProjection>,
             verificationPage: CursorPage<GroupVerificationRecordProjection>,
         ): GroupDetailResponse {
-            val (myPromises, friendPromises) = promises.partition { it.achievement.groupMemberId == groupSummary.myGroupMemberId }
+            val (myPromises, friendPromises) = promises.partition { it.groupMemberId == groupSummary.myGroupMemberId }
 
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,
-                averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises.map { it.achievement }),
+                averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
                 endedAt = groupSummary.endedAt,
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
                 members = members.map(MemberProfile::from),
-                myPromises = myPromises.map { PromiseSummary.from(it.achievement) },
+                myPromises = myPromises.map(PromiseSummary::from),
                 friendPromises = friendPromises.map(FriendPromiseSummary::from),
                 todayVerifications = verificationPage.items.map(GroupVerificationResponse::from),
                 nextTodayVerificationsCursor = verificationPage.nextCursor,
@@ -131,6 +130,7 @@ class GroupDetailResponse private constructor(
             }
         }
     }
+
     // 친구 공약 카드에만 응원 버튼이 있어 내 공약 카드와 나눈다.
     @Schema(description = "모임의 친구의 공약 탭에 표시할 공약 카드")
     class FriendPromiseSummary private constructor(
@@ -153,20 +153,18 @@ class GroupDetailResponse private constructor(
     ) {
         companion object {
             fun from(
-                promiseCard: GroupPromiseCardProjection,
+                promiseAchievement: GroupPromiseAchievementProjection,
             ): FriendPromiseSummary {
-                val achievement = promiseCard.achievement
-
                 return FriendPromiseSummary(
-                    promiseId = achievement.promiseId,
-                    promiseTitle = achievement.promiseTitle,
-                    authorNickname = achievement.authorNickname,
-                    weeklyTargetDays = achievement.weeklyTargetDays,
-                    dailyTargetCount = achievement.dailyTargetCount,
-                    startsOn = achievement.startsOn,
-                    endsOn = achievement.endsOn,
-                    achievementRate = achievement.achievementRate(),
-                    cheeredToday = promiseCard.cheeredToday,
+                    promiseId = promiseAchievement.promiseId,
+                    promiseTitle = promiseAchievement.promiseTitle,
+                    authorNickname = promiseAchievement.authorNickname,
+                    weeklyTargetDays = promiseAchievement.weeklyTargetDays,
+                    dailyTargetCount = promiseAchievement.dailyTargetCount,
+                    startsOn = promiseAchievement.startsOn,
+                    endsOn = promiseAchievement.endsOn,
+                    achievementRate = promiseAchievement.achievementRate(),
+                    cheeredToday = promiseAchievement.cheeredToday,
                 )
             }
         }
