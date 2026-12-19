@@ -18,7 +18,7 @@ interface CheerRepository : JpaRepository<Cheer, String>, CheerRepositoryCustom 
     ): Set<String>
 
     // 주어진 인증 중 응원을 보낸 적이 있는 인증의 ID다. 인증 응원은 한 번뿐이라 날짜를 보지 않는다.
-    @Query("select distinct cheer.verificationId from Cheer cheer where cheer.senderUserId = :senderUserId and cheer.verificationId in :verificationIds")
+    @Query("select cheer.verificationId from Cheer cheer where cheer.senderUserId = :senderUserId and cheer.verificationId in :verificationIds")
     fun findCheeredVerificationIds(
         senderUserId: String,
         verificationIds: List<String>,
