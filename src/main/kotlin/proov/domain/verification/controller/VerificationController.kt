@@ -19,6 +19,7 @@ import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.dto.response.VerificationStreakResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.facade.VerificationFacade
 import proov.global.common.response.ApiResponse
 
@@ -91,5 +92,17 @@ class VerificationController(
         @AuthenticationPrincipal(expression = "subject") userId: String,
     ): ResponseEntity<ApiResponse<VerificationStreakResponse>> {
         return ApiResponse.ok(verificationFacade.getVerificationStreak(userId))
+    }
+
+    @Operation(
+        summary = "인증 상세 조회 API",
+        description = "같은 모임의 현재 참여자가 인증 한 건을 조회합니다. 인증 내용과 공약, 모임, 작성자, 받은 응원의 유형별 건수를 반환하며 isMine으로 내 인증인지 구분합니다.",
+    )
+    @GetMapping("/verifications/{verificationId}")
+    fun getVerificationDetail(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable verificationId: String,
+    ): ResponseEntity<ApiResponse<VerificationDetailResponse>> {
+        return ApiResponse.ok(verificationFacade.getVerificationDetail(userId, verificationId))
     }
 }

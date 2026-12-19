@@ -9,11 +9,11 @@ import java.time.LocalDate
 // 인증 날짜를 지정하지 않으면 기본 시간대로 계산한다.
 fun verificationFixture(
     promiseId: String,
-    recordedAt: Instant,
+    recordedAtUtc: Instant,
     content: String = "오늘도 책을 읽고 인증 기록을 남겼어요",
-    verificationDate: LocalDate = recordedAt.atZone(TimeZones.DEFAULT_USER_ZONE).toLocalDate(),
+    authorLocalDate: LocalDate = recordedAtUtc.atZone(TimeZones.DEFAULT_USER_ZONE).toLocalDate(),
 ): Verification {
-    return Verification.create(promiseId, content, recordedAt, verificationDate)
+    return Verification.create(promiseId, content, recordedAtUtc, authorLocalDate)
 }
 
 fun createVerificationRequestFixture(

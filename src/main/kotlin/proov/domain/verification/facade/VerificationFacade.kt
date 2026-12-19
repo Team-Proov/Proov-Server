@@ -15,6 +15,7 @@ import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.dto.response.VerificationStreakResponse
+import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.service.VerificationService
 import proov.global.common.time.TimeZones
 
@@ -33,9 +34,9 @@ class VerificationFacade(
         command: CreateVerificationCommand,
     ): VerificationCreatedResponse {
         // 잠금을 기다리는 사이 자정이 지나도 요청에 진입한 시각의 날짜로 공약 기간을 판정한다.
-        val recordedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        val recordedAtUtc = clock.instant().truncatedTo(ChronoUnit.MICROS)
         val user = userService.getById(userId)
-        val verificationDate = recordedAt.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
+        val authorLocalDate = recordedAtUtc.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
         // 작성자 확인 후 모임 한 행을 잠근다. 종료와 참여 변경이 인증 저장과 겹치지 않게 하고 현재 참여를 다시 확인한다.
         val groupId = promiseService.getGroupIdForPromiseAuthor(userId, command.promiseId)
@@ -44,7 +45,7 @@ class VerificationFacade(
 
         // 공약 수정과 삭제, 응원과 같은 모임 다음 공약 순서로 잠근다. 기간과 인증 방식은 잠근 뒤의 값으로 검증한다.
         val promise = promiseService.getPromiseForUpdate(command.promiseId)
-        val verification = verificationService.createVerification(command, promise, recordedAt, verificationDate)
+        val verification = verificationService.createVerification(command, promise, recordedAtUtc, authorLocalDate)
 
         // 첫 인증이면 모임, 공약, 인증까지 온보딩을 모두 마친 회원으로 남긴다. 이미 마친 회원은 회원 행을 다시 쓰지 않는다.
         if (!user.onboardingCompleted) {
@@ -98,6 +99,18 @@ class VerificationFacade(
         val today = requestedAt.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
         return verificationService.getVerificationStreak(userId, today)
+    }
+
+    // 인증 한 건의 상세다. 같은 모임의 현재 참여자만 볼 수 있고, 없는 인증과 모임 밖 회원은 같은 404로 응답한다.
+    @Transactional(readOnly = true)
+    fun getVerificationDetail(
+        userId: String,
+        verificationId: String,
+    ): VerificationDetailResponse {
+        userService.getById(userId)
+        val detail = verificationService.getVerificationDetail(userId, verificationId)
+
+        return VerificationDetailResponse.from(detail, userId)
     }
 
     fun getVerificationCount(
