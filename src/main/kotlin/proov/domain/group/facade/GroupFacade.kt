@@ -2,7 +2,6 @@ package proov.domain.group.facade
 
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.cheer.service.CheerService
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
@@ -26,7 +25,6 @@ import java.time.Clock
 class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
-    private val cheerService: CheerService,
     private val clock: Clock,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
@@ -83,25 +81,21 @@ class GroupFacade(
         // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버, 공약, 인증은 권한 확인 뒤 읽는다.
         val groupSummary = groupService.getJoinedGroupSummary(userId, groupId)
         val memberProfiles = groupService.getGroupMemberProfiles(groupId)
-        val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
         // 요청 중 자정이 지나도 같은 하루를 조회한다. 다음 자정은 날짜로 구해 일광 절약 시간도 반영한다.
         val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
         val today = requestedAt.atZone(timeZone).toLocalDate()
         val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
+        val promiseCards = groupService.getGroupPromiseCards(groupId, userId, today)
         val verificationPage = groupService.getTodayVerificationPage(
             GetGroupVerificationsCommand(groupId, null, CursorPage.DEFAULT_SIZE),
+            userId,
             dayStartsAt,
             nextDayStartsAt,
         )
 
-        // 화면에 표시할 대상들의 당일 전송 여부를 묶어서 읽는다. 공약 수만큼 조회하거나 별도 상태 API를 호출하지 않는다.
-        val promiseIds = promiseAchievements.map { it.promiseId }
-        val cheeredPromiseIds = cheerService.getCheeredPromiseIds(userId, promiseIds, requestedAt, timeZone)
-        val cheeredVerificationIds = cheerService.getCheeredVerificationIds(userId, verificationPage.items.map { it.verificationId })
-
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage, cheeredPromiseIds, cheeredVerificationIds)
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseCards, verificationPage)
     }
 
     @Transactional(readOnly = true)
@@ -130,10 +124,8 @@ class GroupFacade(
         val today = requestedAt.atZone(timeZone).toLocalDate()
         val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
-        val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
+        val verificationPage = groupService.getTodayVerificationPage(command, userId, dayStartsAt, nextDayStartsAt)
 
-        val cheeredVerificationIds = cheerService.getCheeredVerificationIds(userId, verificationPage.items.map { it.verificationId })
-
-        return GroupVerificationListResponse.from(verificationPage, cheeredVerificationIds)
+        return GroupVerificationListResponse.from(verificationPage)
     }
 }

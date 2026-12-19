@@ -23,7 +23,6 @@ class GroupVerificationResponse private constructor(
     companion object {
         fun from(
             verificationRecord: GroupVerificationRecordProjection,
-            cheered: Boolean = false,
         ): GroupVerificationResponse {
             return GroupVerificationResponse(
                 verificationId = verificationRecord.verificationId,
@@ -33,7 +32,7 @@ class GroupVerificationResponse private constructor(
                 content = verificationRecord.content,
                 recordedAt = verificationRecord.recordedAt,
                 verificationDate = verificationRecord.verificationDate,
-                cheered = cheered,
+                cheered = verificationRecord.cheered,
             )
         }
     }

@@ -8,4 +8,6 @@ import proov.domain.cheer.enums.CheerType
 data class VerificationCheerCountProjection @QueryProjection constructor(
     val cheerType: CheerType?,
     val count: Long,
+    // 이 유형 중 조회한 회원이 보낸 건수다.
+    val viewerCount: Long,
 )

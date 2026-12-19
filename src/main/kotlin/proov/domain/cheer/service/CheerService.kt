@@ -59,33 +59,6 @@ class CheerService(
         return summaries
     }
 
-    // 목록에 표시된 공약만 한 번에 확인한다. 카드마다 쿼리를 보내지 않는다.
-    fun getCheeredPromiseIds(
-        senderUserId: String,
-        promiseIds: List<String>,
-        requestedAt: Instant,
-        senderTimeZone: ZoneId,
-    ): Set<String> {
-        if (promiseIds.isEmpty()) {
-            return emptySet()
-        }
-        val today = requestedAt.atZone(senderTimeZone).toLocalDate()
-
-        return cheerRepository.findCheeredPromiseIds(senderUserId, promiseIds, today)
-    }
-
-    // 현재 페이지에 있는 인증의 ID만 확인한다.
-    fun getCheeredVerificationIds(
-        senderUserId: String,
-        verificationIds: List<String>,
-    ): Set<String> {
-        if (verificationIds.isEmpty()) {
-            return emptySet()
-        }
-
-        return cheerRepository.findCheeredVerificationIds(senderUserId, verificationIds)
-    }
-
     // 먼저 조회하지 않고 바로 저장한다. 중복이면 유니크 제약 위반을 응원 오류로 바꾼다.
     private fun saveUnlessDuplicated(
         cheer: Cheer,

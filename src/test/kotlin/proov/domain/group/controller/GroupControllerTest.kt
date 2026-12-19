@@ -1398,8 +1398,8 @@ class GroupControllerTest(
                     }
                 }
 
-                // 회원 확인과 모임 요약, 멤버, 인증 수를 포함한 공약, 오늘의 인증을 각각 한 번씩 읽는다.
-                statementCount shouldBe 7L
+                // 회원 확인과 모임 요약, 멤버, 응원 여부를 담은 공약과 오늘의 인증을 각각 한 번씩 읽는다.
+                statementCount shouldBe 5L
                 countStatements { requestGroupDetail(viewerUserId, group.groupId) } shouldBe statementCount
                 groupDetail(viewerUserId, group.groupId).path("friendPromises").size() shouldBe 12
             }
@@ -1505,7 +1505,7 @@ class GroupControllerTest(
                 countStatements { requestGroupVerifications(ownerId, group.groupId) } shouldBe 3L
 
                 createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
-                countStatements { requestGroupVerifications(ownerId, group.groupId) } shouldBe 4L
+                countStatements { requestGroupVerifications(ownerId, group.groupId) } shouldBe 3L
             }
 
             test("비참여자와 없는 모임은 인증 조회 전에 거절하고 미인증 요청은 401로 응답한다") {

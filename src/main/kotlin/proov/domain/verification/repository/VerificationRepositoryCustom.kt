@@ -9,6 +9,7 @@ interface VerificationRepositoryCustom {
     // 공약 하나의 인증을 응원 집계와 함께 limit건 읽는다. cursor가 있으면 그 ID보다 오래된 인증부터 읽는다.
     fun findPromiseVerifications(
         promiseId: String,
+        viewerUserId: String,
         cursor: String?,
         limit: Int,
     ): List<VerificationProjection>
@@ -24,6 +25,7 @@ interface VerificationRepositoryCustom {
     // 여러 공약의 최신 인증을 공약마다 limitPerPromise건씩, 응원 집계와 함께 한 번에 읽는다.
     fun findLatestVerifications(
         promiseIds: List<String>,
+        viewerUserId: String,
         limitPerPromise: Int,
     ): List<VerificationProjection>
 

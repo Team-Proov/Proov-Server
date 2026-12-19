@@ -46,7 +46,7 @@ class MyVerificationListResponse private constructor(
                 verificationPage: CursorPage<VerificationProjection>?,
             ): PromiseVerifications {
                 // 요약을 읽은 직후 인증이 모두 삭제되면 페이지가 없을 수 있다. 그때는 빈 목록으로 응답한다.
-                val records = verificationPage?.items.orEmpty().map { VerificationResponse.from(it) }
+                val records = verificationPage?.items.orEmpty().map(VerificationResponse::from)
 
                 return PromiseVerifications(
                     promiseId = summary.promiseId,
