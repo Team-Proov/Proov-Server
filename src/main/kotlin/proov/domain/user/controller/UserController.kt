@@ -76,7 +76,6 @@ class UserController(
         return ApiResponse.ok(UserProfileResponse.from(userService.updateProfile(userId, updateProfileCommand)))
     }
 
-
     @Operation(
         summary = "회원가입용 익명 닉네임 추천 API",
         description = "가입 화면에 기본으로 채울 닉네임 한 개를 추천합니다. 추천한 닉네임은 예약하지 않으며 사용 가능 여부는 가입할 때 최종 판정합니다.",
@@ -86,6 +85,4 @@ class UserController(
     fun suggestNickname(): ResponseEntity<ApiResponse<NicknameSuggestionResponse>> {
         return ApiResponse.ok(NicknameSuggestionResponse.of(userService.suggestNickname()))
     }
-
-
 }

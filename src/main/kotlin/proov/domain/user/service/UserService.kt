@@ -150,5 +150,4 @@ class UserService(
             throw CustomException(errorCode, cause = exception)
         }
     }
-
 }

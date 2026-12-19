@@ -1004,7 +1004,6 @@ class UserControllerTest(
         }
     }
 
-
     private fun updateNickname(
         accessToken: String,
         nickname: String,
