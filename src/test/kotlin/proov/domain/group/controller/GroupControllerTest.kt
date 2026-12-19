@@ -13,6 +13,7 @@ import jakarta.persistence.EntityManager
 import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
@@ -1520,12 +1521,118 @@ class GroupControllerTest(
                 }
             }
 
+            context("PUT /api/v1/groups/{groupId}") {
+                test("모임장이 이름과 정원을 수정하면 정리해 저장한 값을 반환하고 초대 정보에도 반영한다") {
+                    val owner = createUser()
+                    val viewer = createUser()
+                    val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
+
+                    val response = updateGroup(owner, group.id(), groupUpdateRequest("  새     모임  ", 5))
+
+                    response.status shouldBe 200
+                    val updated = data(response)
+                    updated.properties().map { it.key }.toSet() shouldBe setOf("groupId", "groupName", "maxMemberCount")
+                    updated.id() shouldBe group.id()
+                    updated.path("groupName").asString() shouldBe "새 모임"
+                    updated.path("maxMemberCount").asInt() shouldBe 5
+                    val stored = groupRepository.findById(group.id()).orElseThrow()
+                    stored.name shouldBe "새 모임"
+                    stored.capacity shouldBe 5
+                    stored.inviteCode shouldBe group.code()
+
+                    // 초대 코드는 그대로이고, 이후 조회와 입장은 바뀐 이름과 정원을 기준으로 한다.
+                    val info = data(getInviteCodeInfo(viewer, group.code()))
+                    info.path("groupName").asString() shouldBe "새 모임"
+                    info.path("maxMemberCount").asInt() shouldBe 5
+                }
+
+                test("정원은 모임장을 포함한 현재 인원까지만 줄일 수 있다") {
+                    val owner = createUser()
+                    val friend = createUser()
+                    val viewer = createUser()
+                    val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
+                    join(friend, group.code(), group.id()).status shouldBe 200
+
+                    assertError(updateGroup(owner, group.id(), groupUpdateRequest("줄인 모임", 1)), ErrorCode.GROUP_CAPACITY_BELOW_MEMBER_COUNT)
+                    val unchanged = groupRepository.findById(group.id()).orElseThrow()
+                    unchanged.name shouldBe "운동 모임"
+                    unchanged.capacity shouldBe 3
+
+                    updateGroup(owner, group.id(), groupUpdateRequest("줄인 모임", 2)).status shouldBe 200
+                    groupRepository.findById(group.id()).orElseThrow().capacity shouldBe 2
+                    assertJoinError(join(viewer, group.code(), group.id()), ErrorCode.GROUP_CAPACITY_REACHED)
+                    memberRepository.countByGroupId(group.id()) shouldBe 2L
+                }
+
+                test("정원 축소와 마지막 자리 입장은 같은 모임 행에서 차례를 기다려 인원이 정원을 넘지 않는다") {
+                    val owner = createUser()
+                    val firstViewer = createUser()
+                    val secondViewer = createUser()
+                    val reducedFirst = data(create(owner, createGroupRequestFixture(capacity = 2)))
+                    val joinedFirst = data(create(owner, createGroupRequestFixture(capacity = 2)))
+
+                    // 정원 축소가 먼저 잠금을 얻으면 기다리던 입장은 줄어든 정원으로 판정한다.
+                    val (reduced, rejectedJoin) = sendWhileGroupLocked(
+                        reducedFirst.id(),
+                        listOf(
+                            { updateGroup(owner, reducedFirst.id(), groupUpdateRequest("줄인 모임", 1)) },
+                            { join(firstViewer, reducedFirst.code(), reducedFirst.id()) },
+                        ),
+                    )
+                    reduced.status shouldBe 200
+                    assertJoinError(rejectedJoin, ErrorCode.GROUP_CAPACITY_REACHED)
+                    data(rejectedJoin).path("groupInfo").path("maxMemberCount").asInt() shouldBe 1
+                    memberRepository.countByGroupId(reducedFirst.id()) shouldBe 1L
+
+                    // 입장이 먼저 잠금을 얻으면 기다리던 정원 축소는 늘어난 인원으로 판정한다.
+                    val (joined, rejectedUpdate) = sendWhileGroupLocked(
+                        joinedFirst.id(),
+                        listOf(
+                            { join(secondViewer, joinedFirst.code(), joinedFirst.id()) },
+                            { updateGroup(owner, joinedFirst.id(), groupUpdateRequest("줄인 모임", 1)) },
+                        ),
+                    )
+                    assertJoinSuccess(joined)
+                    assertError(rejectedUpdate, ErrorCode.GROUP_CAPACITY_BELOW_MEMBER_COUNT)
+                    groupRepository.findById(joinedFirst.id()).orElseThrow().capacity shouldBe 2
+                    memberRepository.countByGroupId(joinedFirst.id()) shouldBe 2L
+                }
+
+                test("이름과 정원이 생성할 때와 같은 규칙을 벗어나면 400이고 모임을 바꾸지 않는다") {
+                    val owner = createUser()
+                    val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
+                    val invalidRequests = listOf<Map<String, Any?>>(
+                        mapOf("capacity" to 3),
+                        mapOf("name" to null, "capacity" to 3),
+                        mapOf("name" to "   ", "capacity" to 3),
+                        mapOf("name" to "가".repeat(16), "capacity" to 3),
+                        mapOf("name" to "모임😀", "capacity" to 3),
+                        mapOf("name" to " ".repeat(100) + "가", "capacity" to 3),
+                        mapOf("name" to "새 모임"),
+                        mapOf("name" to "새 모임", "capacity" to null),
+                        mapOf("name" to "새 모임", "capacity" to 0),
+                        mapOf("name" to "새 모임", "capacity" to 11),
+                    )
+
+                    invalidRequests.forEach { request ->
+                        assertError(updateGroup(owner, group.id(), request), ErrorCode.INVALID_INPUT)
+                    }
+
+                    val unchanged = groupRepository.findById(group.id()).orElseThrow()
+                    unchanged.name shouldBe "운동 모임"
+                    unchanged.capacity shouldBe 3
+                    updateGroup(owner, group.id(), groupUpdateRequest("가".repeat(15), 10)).status shouldBe 200
+                }
+            }
+
             context("권한과 대상 확인") {
-                test("모임장이 아닌 참여자의 종료는 403이고 아무것도 바꾸지 않는다") {
+                test("모임장이 아닌 참여자의 수정과 종료는 403이고 아무것도 바꾸지 않는다") {
                     val owner = createUser()
                     val friend = createUser()
                     val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
                     join(friend, group.code(), group.id()).status shouldBe 200
+
+                    assertError(updateGroup(friend, group.id()), ErrorCode.GROUP_OWNER_ONLY)
 
                     val stored = groupRepository.findById(group.id()).orElseThrow()
                     stored.name shouldBe "운동 모임"
@@ -1573,19 +1680,52 @@ class GroupControllerTest(
         }
     }
 
+    private fun updateGroup(
+        userId: String?,
+        groupId: String,
+        request: Any = groupUpdateRequest(),
+    ): MockHttpServletResponse {
+        return call(HttpMethod.PUT, "/api/v1/groups/$groupId", userId, request)
+    }
+
+    private fun groupUpdateRequest(
+        name: String = "새 모임",
+        capacity: Int = 5,
+    ): Map<String, Any> {
+        return mapOf("name" to name, "capacity" to capacity)
+    }
+
     private fun markGroupEnded(
         groupId: String,
     ) {
         transactions.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
     }
 
-    // 모임 종료 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
+    // 모임 정보 수정과 종료 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
     private fun managementRequests(
         userId: String?,
         groupId: String,
     ): List<() -> MockHttpServletResponse> {
         return listOf(
+            { updateGroup(userId, groupId) },
         )
+    }
+
+    private fun call(
+        method: HttpMethod,
+        path: String,
+        userId: String?,
+        body: Any? = null,
+    ): MockHttpServletResponse {
+        val builder = request(method, path)
+        if (userId != null) {
+            builder.with(jwt().jwt { it.subject(userId) })
+        }
+        if (body != null) {
+            builder.contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(body))
+        }
+
+        return mockMvc.perform(builder).andReturn().response
     }
 
     private fun groupMemberId(
@@ -1593,6 +1733,52 @@ class GroupControllerTest(
         userId: String,
     ): String {
         return requireNotNull(memberRepository.findByGroupIdAndUserId(groupId, userId)).id
+    }
+
+    // 테스트가 모임 행을 잠근 동안 요청을 차례로 보내 모두 같은 행을 기다리게 한 뒤 잠금을 푼다.
+    // PostgreSQL은 한 행의 잠금을 기다린 순서대로 넘겨주므로 먼저 보낸 요청이 먼저 처리된다.
+    private fun sendWhileGroupLocked(
+        groupId: String,
+        requests: List<() -> MockHttpServletResponse>,
+        whileWaiting: () -> Unit = {},
+    ): List<MockHttpServletResponse> {
+        val executor = Executors.newFixedThreadPool(requests.size)
+        try {
+            val pendingResponses = transactions.execute {
+                database.queryForObject("select id from groups where id = ? for update", String::class.java, groupId)
+                val submittedResponses = requests.mapIndexed { index, request ->
+                    val pendingResponse = executor.submit(Callable { request() })
+                    awaitGroupLockWaiters(index + 1)
+                    pendingResponse
+                }
+                whileWaiting()
+                submittedResponses
+            }
+
+            return pendingResponses.map { it.get(10, TimeUnit.SECONDS) }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    // 다른 연결의 요청이 모임 행 잠금을 기다리는 수를 확인한다. 잠금을 쥔 트랜잭션 안에서 부르므로 통계 스냅샷을 비워 최신 상태를 읽는다.
+    private fun awaitGroupLockWaiters(
+        waiterCount: Int,
+    ) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < deadline) {
+            database.execute("select pg_stat_clear_snapshot()")
+            val waiting = database.queryForObject(
+                "select count(*) from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and query ilike '%groups%'",
+                Int::class.java,
+            )
+            if (waiting == waiterCount) {
+                return
+            }
+            Thread.sleep(20)
+        }
+
+        error("모임 행 잠금을 기다리는 요청이 ${waiterCount}개가 되지 않았습니다.")
     }
 
     private fun createUser(
