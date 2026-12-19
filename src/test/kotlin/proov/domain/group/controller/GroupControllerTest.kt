@@ -31,11 +31,14 @@ import proov.domain.group.policy.InviteCodePolicy
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
 import proov.domain.promise.entity.Promise
-import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
 import proov.domain.verification.entity.Verification
+import proov.fixtures.GroupFixture
 import proov.fixtures.createGroupRequestFixture
+import proov.fixtures.promiseFixture
+import proov.fixtures.userFixture
+import proov.fixtures.verificationFixture
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -1491,7 +1494,7 @@ class GroupControllerTest(
         timeZone: ZoneId? = null,
     ): String {
         userSequence++
-        val user = User.create(SocialProvider.GOOGLE, "group-user-$userSequence", nickname ?: "모임회원$userSequence")
+        val user = userFixture(SocialProvider.GOOGLE, "group-user-$userSequence", nickname ?: "모임회원$userSequence")
         timeZone?.let(user::updateTimeZone)
 
         return userRepository.saveAndFlush(user).id
@@ -1690,7 +1693,7 @@ class GroupControllerTest(
     ): String {
         return transactions.execute {
             // 시작일을 요청한 날로 넘겨 지난 날짜에 시작한 공약도 생성 규칙을 그대로 거치게 한다.
-            val promise = Promise.create(groupMemberId, title, weeklyTargetDays, dailyTargetCount, startsOn, endsOn, startsOn)
+            val promise = promiseFixture(groupMemberId, title, startsOn, endsOn, weeklyTargetDays, dailyTargetCount)
             entityManager.persist(promise)
 
             promise.id
@@ -1704,7 +1707,7 @@ class GroupControllerTest(
     ): String {
         return transactions.execute {
             val verifiedOn = recordedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = Verification.create(promiseId, content, recordedAt, verifiedOn)
+            val verification = verificationFixture(promiseId, recordedAt, content, verifiedOn)
             entityManager.persist(verification)
 
             verification.id
@@ -1831,10 +1834,4 @@ class GroupControllerTest(
             statistics.isStatisticsEnabled = false
         }
     }
-
-    private data class GroupFixture(
-        val groupId: String,
-        val inviteCode: String,
-        val ownerGroupMemberId: String,
-    )
 }
