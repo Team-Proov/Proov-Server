@@ -7,6 +7,7 @@ import com.querydsl.jpa.JPQLQueryFactory
 import java.time.LocalDate
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
+import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
@@ -22,6 +23,23 @@ class VerificationRepositoryCustomImpl(
 ) : VerificationRepositoryCustom {
     // 읽을 인증의 ID를 고르는 하위 쿼리 전용 별칭이다. 응원과 조인하는 바깥 조회의 verification과 구별한다.
     private val pickedVerification = QVerification("pickedVerification")
+
+    // 삭제된 인증, 공약, 참여와 모임은 각 엔티티의 삭제 조건으로 빠진다.
+    override fun findPromiseIdByIdAndViewerId(
+        verificationId: String,
+        viewerUserId: String,
+    ): String? {
+        val viewerMember = QGroupMember("viewerMember")
+
+        return queryFactory.select(promise.id)
+            .from(verification)
+            .join(promise).on(promise.id.eq(verification.promiseId))
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(viewerMember).on(viewerMember.groupId.eq(group.id), viewerMember.userId.eq(viewerUserId))
+            .where(verification.id.eq(verificationId))
+            .fetchOne()
+    }
 
     override fun findPromiseVerifications(
         promiseId: String,
