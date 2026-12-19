@@ -15,7 +15,7 @@ import java.time.Clock
 import java.time.temporal.ChronoUnit
 
 // 일회용 로그인 시도의 발급, 조회, 사용 처리를 담당한다.
-// 소셜 토큰 검증은 외부 호출이라 AuthFacade가 트랜잭션 밖에서 하고, 그 앞뒤의 DB 작업만 여기서 짧은 트랜잭션으로 처리한다.
+// 소셜 토큰 검증은 로그인과 회원가입 파사드가 트랜잭션 밖에서 하고, 그 앞뒤의 DB 작업만 여기서 짧은 트랜잭션으로 처리한다.
 // 외부 검증에 걸린 시간만큼 만료 판정이 달라져야 하므로 각 메서드가 실행 시점의 시각을 직접 읽는다.
 @Service
 class LoginAttemptService(
@@ -66,7 +66,7 @@ class LoginAttemptService(
     }
 
     // 기존 회원 로그인은 AuthFacade가 직접 호출해 여기서 사용 처리를 커밋한다. 이후 토큰 발급이 실패해도 시도는 되살아나지 않는다.
-    // 회원가입은 AuthService.signUp의 트랜잭션에 참여해, 가입이 롤백되면 사용 처리도 함께 되돌린다.
+    // 회원가입은 UserService.signUp의 트랜잭션에 참여해, 가입이 롤백되면 사용 처리도 함께 되돌린다.
     @Transactional
     fun consume(
         loginAttemptId: String,

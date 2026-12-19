@@ -48,6 +48,23 @@ class AppleOAuthClient(
     // Apple 로그인을 켠 환경에서는 키 파일의 오류를 첫 로그인 요청이 아니라 서버를 시작할 때 발견한다.
     private val privateKey: ECPrivateKey? = properties.apple.privateKeyPath.takeIf { it.isNotBlank() }?.let { loadPrivateKey(it) }
 
+    // Apple 로그인과 가입에서만 인가 코드를 교환한다. 다른 제공자는 서버가 보관할 재발급 토큰이 없다.
+    fun exchangeIfApple(
+        provider: SocialProvider,
+        authorizationCode: String?,
+        verifiedSocialAccount: VerifiedSocialAccount,
+    ): AppleCredential? {
+        if (provider != SocialProvider.APPLE) {
+            return null
+        }
+
+        // 요청 DTO가 Apple의 인가 코드를 필수로 확인한다. 다른 경로로 만든 커맨드에도 같은 조건을 지킨다.
+        val appleAuthorizationCode = authorizationCode?.takeIf { it.isNotBlank() }
+            ?: throw CustomException(ErrorCode.INVALID_INPUT)
+
+        return exchange(appleAuthorizationCode, verifiedSocialAccount)
+    }
+
     fun exchange(
         authorizationCode: String,
         identity: VerifiedSocialAccount,

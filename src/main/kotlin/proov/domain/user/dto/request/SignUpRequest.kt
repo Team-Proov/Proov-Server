@@ -1,9 +1,9 @@
-package proov.domain.auth.dto.request
+package proov.domain.user.dto.request
 
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
-import proov.domain.auth.dto.command.SignUpCommand
+import proov.domain.user.dto.command.SignUpCommand
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.extension.ofIgnoreCase

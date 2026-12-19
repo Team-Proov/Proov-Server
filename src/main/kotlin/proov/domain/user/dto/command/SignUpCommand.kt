@@ -1,4 +1,4 @@
-package proov.domain.auth.dto.command
+package proov.domain.user.dto.command
 
 import proov.domain.user.enums.SocialProvider
 

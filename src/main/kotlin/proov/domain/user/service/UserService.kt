@@ -1,13 +1,23 @@
 package proov.domain.user.service
 
+import org.hibernate.exception.ConstraintViolationException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.auth.dto.AppleCredential
+import proov.domain.auth.dto.VerifiedSocialAccount
+import proov.domain.auth.dto.response.TokenResponse
+import proov.domain.auth.service.LoginAttemptService
+import proov.domain.auth.service.RefreshTokenService
+import proov.domain.auth.service.SocialCredentialService
+import proov.domain.auth.service.SocialUnlinkService
+import proov.domain.user.dto.command.UpdateProfileCommand
 import proov.domain.user.entity.User
+import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
+import proov.domain.user.entity.User.Companion.normalizeAndValidateNickname
 import proov.domain.user.entity.UserWithdrawal
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.enums.WithdrawalReason
-import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
-import proov.domain.user.entity.User.Companion.normalizeAndValidateNickname
 import proov.domain.user.repository.UserRepository
 import proov.domain.user.repository.UserWithdrawalRepository
 import proov.global.exception.CustomException
@@ -17,23 +27,39 @@ import proov.global.exception.ErrorCode
 class UserService(
     private val userRepository: UserRepository,
     private val userWithdrawalRepository: UserWithdrawalRepository,
+    private val loginAttemptService: LoginAttemptService,
+    private val refreshTokenService: RefreshTokenService,
+    private val socialUnlinkService: SocialUnlinkService,
+    private val socialCredentialService: SocialCredentialService,
 ) {
     @Transactional
-    fun register(
-        socialProvider: SocialProvider,
-        socialId: String,
+    fun signUp(
+        verifiedSocialAccount: VerifiedSocialAccount,
         nickname: String,
-    ): User {
+        loginAttemptId: String,
+        appleCredential: AppleCredential?,
+    ): TokenResponse {
+        // 로그인 시도 사용, 회원 생성과 첫 토큰 발급을 한 트랜잭션에 묶는다.
+        // 닉네임 중복이나 토큰 발급 오류로 실패하면 사용 처리도 되돌아가 같은 가입 요청을 재시도할 수 있다.
+        loginAttemptService.consume(loginAttemptId)
+
+        // 탈퇴한 계정의 소셜 연결 해제가 끝나기 전에는 같은 계정으로 다시 가입할 수 없다.
+        socialUnlinkService.validateUnlinkCompleted(verifiedSocialAccount.provider, verifiedSocialAccount.socialId)
+
         // 중복 조회와 같은 보정 및 검증을 거친 값만 회원에 저장한다.
-        val user = User(socialProvider, socialId, nickname)
-        if (userRepository.findBySocialProviderAndSocialId(socialProvider, socialId) != null
-        ) {
+        val user = User.create(verifiedSocialAccount.provider, verifiedSocialAccount.socialId, nickname)
+
+        if (userRepository.findBySocialProviderAndSocialId(verifiedSocialAccount.provider, verifiedSocialAccount.socialId) != null) {
             throw CustomException(ErrorCode.ALREADY_SIGNED_UP)
         }
 
-        // INSERT를 먼저 보내 같은 소셜 계정이나 닉네임의 동시 가입을 DB 유니크 제약으로 거절한다.
-        // flush는 커밋이 아니므로, 이후 토큰 발급이 실패하면 회원 생성도 함께 롤백된다.
-        return userRepository.saveAndFlush(user)
+        userRepository.save(user)
+        flushAndTranslateUserConflict()
+        if (appleCredential != null) {
+            socialCredentialService.saveAppleCredential(user.id, appleCredential)
+        }
+
+        return refreshTokenService.issueTokens(user.id)
     }
 
     // 기본 REQUIRED 전파로 AuthService가 연 트랜잭션에 참여한다. 별도 트랜잭션을 하나 더 열지 않는다.
@@ -53,6 +79,29 @@ class UserService(
     ) {
         // 같은 트랜잭션에서 이미 읽은 회원을 다시 사용하며, 바뀐 값은 커밋할 때 한 번 저장된다.
         getById(userId).completeOnboarding()
+    }
+
+    @Transactional
+    fun updateProfile(
+        userId: String,
+        command: UpdateProfileCommand,
+    ): User {
+        // 같은 회원의 수정은 회원 한 행의 잠금으로 차례대로 처리한다. 이 트랜잭션이 끝나면 잠금이 풀린다.
+        val user = userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
+        val normalizedNickname = normalizeAndValidateNickname(command.nickname)
+        val nicknameKey = createNicknameComparisonKey(normalizedNickname)
+
+        // 이미 다른 회원이 쓰는 이름은 변경 전에 거절한다. 서로의 현재 이름을 동시에 교환하다 DB에서 교착되는 것도 막는다.
+        if (nicknameKey != user.nicknameKey && userRepository.existsByNicknameKey(nicknameKey)) {
+            throw CustomException(ErrorCode.NICKNAME_TAKEN)
+        }
+
+        user.updateNickname(normalizedNickname)
+
+        // 동시 저장의 중복은 가입과 같은 DB 제약으로 판정한다. 이전 이름은 커밋 후 다른 회원이 사용할 수 있다.
+        flushAndTranslateUserConflict()
+
+        return user
     }
 
     @Transactional(readOnly = true)
@@ -101,5 +150,27 @@ class UserService(
         // 뒤이은 로직이 삭제된 회원을 다시 조회하지 않도록 UPDATE를 바로 보낸다.
         userRepository.delete(user)
         userRepository.flush()
+    }
+
+    // 회원 변경 SQL을 실행하고 닉네임 또는 소셜 계정의 중복 제약 위반을 회원 오류 코드로 바꾼다.
+    // 사전 조회 이후의 동시 저장도 판별한다. flush는 커밋이 아니며 실패하면 호출 중인 트랜잭션은 롤백된다.
+    private fun flushAndTranslateUserConflict() {
+        try {
+            userRepository.flush()
+        } catch (exception: DataIntegrityViolationException) {
+            val constraintName = generateSequence<Throwable>(exception) { it.cause }
+                .filterIsInstance<ConstraintViolationException>()
+                .firstOrNull()
+                ?.constraintName
+
+            // 회원의 두 유니크 제약만 도메인 오류로 바꾸고, 다른 저장소 오류는 그대로 전달한다.
+            val errorCode = when (constraintName) {
+                User.NICKNAME_UNIQUE_CONSTRAINT -> ErrorCode.NICKNAME_TAKEN
+                User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT -> ErrorCode.ALREADY_SIGNED_UP
+                else -> throw exception
+            }
+
+            throw CustomException(errorCode, cause = exception)
+        }
     }
 }
