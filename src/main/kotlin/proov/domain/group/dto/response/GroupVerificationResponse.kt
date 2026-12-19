@@ -5,7 +5,7 @@ import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import java.time.Instant
 import java.time.LocalDate
 
-@Schema(description = "모임 상세의 오늘의 인증 카드")
+@Schema(description = "모임의 오늘의 인증 카드")
 class GroupVerificationResponse private constructor(
     val verificationId: String,
     val promiseId: String,
@@ -15,8 +15,8 @@ class GroupVerificationResponse private constructor(
     val authorNickname: String,
 
     val content: String,
-    val recordedAt: Instant,
-    val verificationDate: LocalDate,
+    val recordedAtUtc: Instant,
+    val authorLocalDate: LocalDate,
 ) {
     companion object {
         fun from(
@@ -28,8 +28,8 @@ class GroupVerificationResponse private constructor(
                 promiseTitle = verificationRecord.promiseTitle,
                 authorNickname = verificationRecord.authorNickname,
                 content = verificationRecord.content,
-                recordedAt = verificationRecord.recordedAt,
-                verificationDate = verificationRecord.verificationDate,
+                recordedAtUtc = verificationRecord.recordedAtUtc,
+                authorLocalDate = verificationRecord.authorLocalDate,
             )
         }
     }

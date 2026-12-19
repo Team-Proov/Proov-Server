@@ -32,16 +32,17 @@ enum class ErrorCode(
 
     // 403 Forbidden
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    GROUP_OWNER_ONLY(HttpStatus.FORBIDDEN, "모임장만 할 수 있는 작업이에요. 모임장에게 요청해 주세요."),
     CHEER_TO_SELF_NOT_ALLOWED(HttpStatus.FORBIDDEN, "내 공약에는 응원을 보낼 수 없어요. 모임 친구의 공약을 선택해 주세요."),
 
     // 404 Not Found
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
     PROMISE_NOT_FOUND(HttpStatus.NOT_FOUND, "공약을 찾을 수 없거나 참여 중인 모임의 공약이 아니에요."),
     GROUP_NOT_FOUND(HttpStatus.NOT_FOUND, "모임을 찾을 수 없어요. 초대 코드를 다시 확인해 주세요."),
+    GROUP_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "모임에서 해당 멤버를 찾을 수 없어요."),
     VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "인증을 찾을 수 없거나 해당 공약에 속한 인증이 아니에요."),
     INVITE_CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "사용할 수 있는 초대 코드를 찾지 못했어요. 코드를 다시 확인하거나 모임장에게 새 코드를 받아 주세요."),
     PHOTO_NOT_FOUND(HttpStatus.NOT_FOUND, "사진을 찾을 수 없어요. 사진을 다시 올려 주세요."),
-    GROUP_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "모임에서 해당 멤버를 찾을 수 없어요."),
 
     // 405 Method Not Allowed
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
@@ -59,6 +60,7 @@ enum class ErrorCode(
     GROUP_CAPACITY_REACHED(HttpStatus.CONFLICT, "정원이 가득 차 입장할 수 없어요. 다른 모임에 참여하거나 새 모임을 만들어 주세요."),
     INVITE_CODE_CHANGED(HttpStatus.CONFLICT, "초대 코드가 변경되어 입장할 수 없어요. 모임장에게 새 초대 코드를 받아 주세요."),
     GROUP_ENDED(HttpStatus.CONFLICT, "종료된 모임에서는 요청을 처리할 수 없어요."),
+    GROUP_OWNER_CANNOT_LEAVE(HttpStatus.CONFLICT, "모임장은 모임에서 나갈 수 없어요. 모임을 그만하려면 모임을 종료해 주세요."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
     PHOTO_NOT_UPLOADED(HttpStatus.CONFLICT, "사진 업로드가 아직 끝나지 않았어요. 업로드를 마친 뒤 다시 시도해 주세요."),
