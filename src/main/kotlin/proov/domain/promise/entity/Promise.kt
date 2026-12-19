@@ -1,8 +1,8 @@
 package proov.domain.promise.entity
 
 import io.hypersistence.utils.hibernate.id.Tsid
-import jakarta.persistence.Column
 import jakarta.persistence.CollectionTable
+import jakarta.persistence.Column
 import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -23,6 +23,7 @@ import proov.global.exception.ErrorCode
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 
 // 생성과 수정 규칙을 우회하지 않도록 팩터리로 생성한다. JPA 기본 생성자는 kotlin-jpa가 만든다.
 @Entity
@@ -106,6 +107,36 @@ class Promise private constructor(
         const val MAX_PERIOD_DAYS = 84
         const val MAX_START_ADVANCE_DAYS = 30
         const val MAX_REVISIONS = 3
+
+        // 누적 인증 횟수를 목표 횟수로 나눈 정수 백분율이다. 목표보다 많이 인증해도 100을 넘지 않는다.
+        fun achievementRate(
+            verificationCount: Long,
+            targetCount: Long,
+        ): Int {
+            return (verificationCount * 100.0 / targetCount).coerceAtMost(100.0).roundToInt()
+        }
+
+        // 공약 전체 기간에 채워야 하는 목표 인증 횟수다. 월요일부터 일요일까지를 한 주로 보고,
+        // 공약에 포함된 날이 주간 목표 일수보다 적은 주는 포함된 날만큼만 목표에 넣는다.
+        fun targetVerificationCount(
+            startsOn: LocalDate,
+            endsOn: LocalDate,
+            weeklyTargetDays: Int,
+            dailyTargetCount: Int,
+        ): Long {
+            var weekStart = startsOn
+            var targetDays = 0L
+
+            // 첫 주와 마지막 주는 공약에 포함된 날짜 수만큼만 목표에 넣는다.
+            while (!weekStart.isAfter(endsOn)) {
+                val weekEnd = minOf(weekStart.with(DayOfWeek.SUNDAY), endsOn)
+                val daysInPromise = ChronoUnit.DAYS.between(weekStart, weekEnd) + 1
+                targetDays += minOf(weeklyTargetDays.toLong(), daysInPromise)
+                weekStart = weekEnd.plusDays(1)
+            }
+
+            return targetDays * dailyTargetCount
+        }
 
         fun create(
             groupMemberId: String,
