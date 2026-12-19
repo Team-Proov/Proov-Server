@@ -1,9 +1,9 @@
 package proov.domain.verification.repository
 
 import com.querydsl.core.group.GroupBy
-import com.querydsl.core.types.dsl.CaseBuilder
 import com.querydsl.core.types.Predicate
 import com.querydsl.core.types.dsl.CaseBuilder
+import com.querydsl.core.types.dsl.NumberExpression
 import com.querydsl.jpa.JPAExpressions
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
@@ -68,6 +68,7 @@ class VerificationRepositoryCustomImpl(
                             QVerificationCheerCountProjection(
                                 cheer.type,
                                 cheer.id.count(),
+                                countSentBy(viewerId),
                             ),
                         ),
                     ),
@@ -188,8 +189,6 @@ class VerificationRepositoryCustomImpl(
         condition: Predicate,
         viewerUserId: String,
     ): List<VerificationProjection> {
-        val sentByViewer = CaseBuilder().`when`(cheer.senderUserId.eq(viewerUserId)).then(1L).otherwise(0L).sumLong()
-
         return queryFactory.from(verification)
             .leftJoin(cheer).on(cheer.verificationId.eq(verification.id))
             .where(condition)
@@ -217,11 +216,18 @@ class VerificationRepositoryCustomImpl(
                             QVerificationCheerCountProjection(
                                 cheer.type,
                                 cheer.id.count(),
-                                sentByViewer,
+                                countSentBy(viewerUserId),
                             ),
                         ),
                     ),
                 ),
             )
+    }
+
+    // 유형별 응원 수를 세는 행에서 그 회원이 보낸 건수도 함께 센다.
+    private fun countSentBy(
+        userId: String,
+    ): NumberExpression<Long> {
+        return CaseBuilder().`when`(cheer.senderUserId.eq(userId)).then(1L).otherwise(0L).sumLong()
     }
 }

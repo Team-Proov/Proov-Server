@@ -97,10 +97,7 @@ class VerificationFacade(
         userService.getById(userId)
         val detail = verificationService.getVerificationDetail(userId, verificationId)
 
-        // 친구 인증의 응원 버튼 상태를 복원한다. 인증 응원은 한 번뿐이라 날짜를 보지 않는다.
-        val cheered = verificationId in cheerService.getCheeredVerificationIds(userId, listOf(verificationId))
-
-        return VerificationDetailResponse.from(detail, userId, cheered)
+        return VerificationDetailResponse.from(detail, userId)
     }
 
     fun getVerificationCount(

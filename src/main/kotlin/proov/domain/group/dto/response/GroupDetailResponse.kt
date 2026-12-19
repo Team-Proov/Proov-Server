@@ -113,6 +113,7 @@ class GroupDetailResponse private constructor(
 
         @field:Schema(description = "누적 인증 횟수를 전체 목표 인증 횟수로 나눠 반올림한 정수 백분율. 최대 100")
         val achievementRate: Int,
+
         // 요청한 회원이 이 공약에 오늘 직접 응원을 보냈는지 여부다. 인증에 보낸 응원과는 구분한다.
         val cheeredToday: Boolean,
     ) {
