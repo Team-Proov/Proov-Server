@@ -1,6 +1,7 @@
 package proov.domain.auth.controller
 
 import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.crypto.ECDSAVerifier
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import com.ninjasquad.springmockk.MockkBean
@@ -15,9 +16,11 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldHaveLength
 import io.kotest.matchers.string.shouldNotBeBlank
+import io.kotest.matchers.string.shouldNotContain
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.verify
+import jakarta.validation.Validator
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.doThrow
@@ -43,19 +46,34 @@ import org.springframework.transaction.TransactionSystemException
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestOperations
+import io.mockk.slot
+import org.springframework.http.HttpEntity
+import org.springframework.util.MultiValueMap
+import org.springframework.web.client.HttpClientErrorException
 import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
+import proov.config.TestOAuthCredentials
+import proov.domain.auth.client.AppleOAuthClient
+import proov.domain.auth.client.KakaoOAuthClient
 import proov.domain.auth.component.RandomTokenGenerator
+import proov.domain.auth.component.SocialUnlinkProcessor
 import proov.domain.auth.dto.TokenRefreshResult
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.entity.LoginAttempt
 import proov.domain.auth.entity.RefreshToken
+import proov.domain.auth.entity.SocialUnlinkTask
+import proov.domain.auth.enums.RevocationStatus
+import proov.domain.auth.enums.UnlinkTaskStatus
 import proov.domain.auth.repository.LoginAttemptRepository
 import proov.domain.auth.repository.RefreshTokenRepository
+import proov.domain.auth.repository.SocialCredentialRepository
+import proov.domain.auth.repository.SocialUnlinkTaskRepository
 import proov.domain.auth.scheduler.RefreshTokenScheduler
+import proov.domain.auth.scheduler.SocialUnlinkScheduler
 import proov.domain.auth.service.RefreshTokenService
+import proov.domain.auth.service.SocialUnlinkService
 import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
@@ -65,9 +83,12 @@ import proov.fixtures.loginRequestFixture
 import proov.fixtures.signUpRequestFixture
 import proov.fixtures.userFixture
 import proov.global.auth.jwt.components.AccessTokenGenerator
+import proov.global.config.OAuthProperties
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ObjectNode
+import java.nio.charset.StandardCharsets
 import java.sql.SQLException
 import java.sql.SQLTransientConnectionException
 import java.time.Duration
@@ -87,6 +108,12 @@ class AuthControllerTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val refreshTokenScheduler: RefreshTokenScheduler,
+    @Autowired private val socialUnlinkScheduler: SocialUnlinkScheduler,
+    @Autowired private val socialUnlinkProcessor: SocialUnlinkProcessor,
+    @Autowired private val socialUnlinkService: SocialUnlinkService,
+    @Autowired private val socialUnlinkTaskRepository: SocialUnlinkTaskRepository,
+    @Autowired private val socialCredentialRepository: SocialCredentialRepository,
+    @Autowired private val validator: Validator,
     @Autowired private val refreshTokenService: RefreshTokenService,
     @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
@@ -122,6 +149,12 @@ class AuthControllerTest(
                 // 테스트 트랜잭션으로 외부 호출을 감싸 운영에서의 경계를 가리지 않는다.
                 TransactionSynchronizationManager.isActualTransactionActive() shouldBe false
                 ResponseEntity.ok(tokens.publicKeys)
+            }
+
+            // Apple 로그인과 가입은 인가 코드를 교환한다. 기본 응답은 fixture의 기본 계정으로 두고 필요한 테스트만 바꾼다.
+            every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } answers {
+                TransactionSynchronizationManager.isActualTransactionActive() shouldBe false
+                appleTokenResponse("social-user")
             }
         }
 
@@ -386,6 +419,16 @@ class AuthControllerTest(
                         .map { it.asString() }.shouldContainExactlyInAnyOrder("APPLE", "KAKAO", "GOOGLE")
                     schemas.path("LoginStartResponse").path("properties").properties().map { it.key }
                         .shouldContainExactlyInAnyOrder("loginToken", "nonce", "expiresAt")
+
+                    // 회원탈퇴는 공개 API가 모인 인증 컨트롤러에서 유일하게 Access Token이 필요한 경로로 문서에 나온다.
+                    val withdrawalSecurity = paths.path("/api/v1/auth/withdrawal").path("post").path("security")
+                    withdrawalSecurity.toList().map { it.has("bearer") } shouldBe listOf(true)
+                    schemas.path("WithdrawalRequest").path("properties").path("reason").path("enum").toList()
+                        .map { it.asString() }
+                        .shouldContainExactlyInAnyOrder("NOT_USING", "VERIFICATION_INCONVENIENT", "FREQUENT_ERRORS", "OTHER")
+                    schemas.path("WithdrawalRequest").path("properties").properties().map { it.key }
+                        .shouldContainExactlyInAnyOrder("reason", "detail", "confirmed")
+                    schemas.path("LoginRequest").path("properties").has("authorizationCode") shouldBe true
                 }
             }
 
@@ -865,6 +908,429 @@ class AuthControllerTest(
             }
         }
 
+        context("POST /api/v1/auth/withdrawal") {
+            test("Access Token 없이 탈퇴할 수 없다") {
+                val response = postJson("/api/v1/auth/withdrawal", mapOf("reason" to "NOT_USING", "confirmed" to true))
+
+                assertError(response, ErrorCode.UNAUTHORIZED)
+            }
+
+            test("회원 행은 남기고 소셜 계정 ID와 닉네임 정보를 지우며 탈퇴 이유를 저장한다") {
+                val session = signUpAndGetTokens("withdraw-account", "떠나는 수달", SocialProvider.GOOGLE)
+                val userId = userRepository.findAll().single().id
+
+                val response = withdraw(session.accessToken)
+
+                val withdrawnUser = jdbcTemplate.queryForMap("select * from users where id = ?", userId)
+                val withdrawal = jdbcTemplate.queryForMap("select * from user_withdrawals where user_id = ?", userId)
+                assertSoftly {
+                    response.status shouldBe 200
+
+                    // Google은 서버가 해제할 연결이 없어 안내 주소 없이 상태만 반환한다.
+                    data(response).properties().map { it.key } shouldBe listOf("revocationStatus")
+                    data(response).path("revocationStatus").asString() shouldBe "NOT_REQUIRED"
+                    (withdrawnUser["deleted_at"] != null) shouldBe true
+                    withdrawnUser["social_id"] shouldBe null
+                    withdrawnUser["nickname_key"] shouldBe null
+                    withdrawnUser["time_zone"] shouldBe null
+                    withdrawnUser["nickname"] shouldBe "탈퇴한 사용자"
+                    withdrawal["reason"] shouldBe "NOT_USING"
+                    withdrawal["detail"] shouldBe null
+                    userRepository.count() shouldBe 0L
+                    socialUnlinkTaskRepository.count() shouldBe 0L
+                }
+            }
+
+            test("모든 기기의 세션을 폐기해 탈퇴 전에 받은 Access Token과 Refresh Token을 거절한다") {
+                val firstSession = signUpAndGetTokens("withdraw-sessions", provider = SocialProvider.GOOGLE)
+                val secondSession = tokenResponse(loginSocialAccount("withdraw-sessions", SocialProvider.GOOGLE), signedIn = true)
+
+                withdraw(firstSession.accessToken).status shouldBe 200
+
+                assertError(me(firstSession.accessToken), ErrorCode.INVALID_TOKEN)
+                assertError(me(secondSession.accessToken), ErrorCode.INVALID_TOKEN)
+                assertError(refresh(firstSession.refreshToken), ErrorCode.REFRESH_TOKEN_INVALID)
+                assertError(refresh(secondSession.refreshToken), ErrorCode.REFRESH_TOKEN_INVALID)
+
+                // 같은 토큰으로 다시 탈퇴를 요청해도 인증 단계에서 거절되고 탈퇴 이유는 한 번만 남는다.
+                assertError(withdraw(firstSession.accessToken), ErrorCode.INVALID_TOKEN)
+                jdbcTemplate.queryForObject("select count(*) from user_withdrawals", Long::class.java) shouldBe 1L
+            }
+
+            test("탈퇴한 소셜 계정과 닉네임으로 다시 가입하면 새 회원 ID를 받는다") {
+                val session = signUpAndGetTokens("rejoin-account", "돌아온 수달", SocialProvider.GOOGLE)
+                val withdrawnUserId = data(me(session.accessToken)).path("id").asString()
+                withdraw(session.accessToken).status shouldBe 200
+
+                val rejoinedTokens = signUpAndGetTokens("rejoin-account", "돌아온 수달", SocialProvider.GOOGLE)
+
+                val rejoinedUserId = data(me(rejoinedTokens.accessToken)).path("id").asString()
+                (rejoinedUserId != withdrawnUserId) shouldBe true
+                userRepository.count() shouldBe 1L
+                jdbcTemplate.queryForObject("select count(*) from users", Long::class.java) shouldBe 2L
+                assertError(me(session.accessToken), ErrorCode.INVALID_TOKEN)
+            }
+
+            test("탈퇴 안내를 확인하지 않으면 400이며 회원과 세션을 유지한다") {
+                val session = signUpAndGetTokens("unconfirmed")
+
+                assertError(withdraw(session.accessToken, confirmed = false), ErrorCode.WITHDRAWAL_CONFIRMATION_REQUIRED)
+                assertError(withdraw(session.accessToken, confirmed = null), ErrorCode.INVALID_INPUT)
+
+                me(session.accessToken).status shouldBe 200
+                userRepository.count() shouldBe 1L
+            }
+
+            test("탈퇴 이유는 정해진 값만 받고 기타가 아닌 이유에 상세 내용을 붙이면 거절한다") {
+                val session = signUpAndGetTokens("withdraw-reason")
+
+                assertError(withdraw(session.accessToken, reason = "BORED"), ErrorCode.INVALID_INPUT)
+                assertError(withdraw(session.accessToken, reason = null), ErrorCode.INVALID_INPUT)
+                assertError(withdraw(session.accessToken, detail = "기타가 아닌데 적은 상세 내용입니다"), ErrorCode.INVALID_INPUT)
+
+                me(session.accessToken).status shouldBe 200
+            }
+
+            test("기타 이유의 상세 내용은 앞뒤 공백을 뺀 15~300자이며 이모지도 한 글자로 센다") {
+                val session = signUpAndGetTokens("withdraw-detail", provider = SocialProvider.GOOGLE)
+                val invalidDetails = listOf(null, "   ", "가".repeat(14), "  " + "가".repeat(14) + "  ", "가".repeat(301))
+
+                invalidDetails.forEach { detail ->
+                    assertError(withdraw(session.accessToken, "OTHER", detail), ErrorCode.WITHDRAWAL_DETAIL_INVALID)
+                }
+                me(session.accessToken).status shouldBe 200
+
+                // UTF-16으로는 600자인 이모지 300개도 300자로 세어 받는다.
+                withdraw(session.accessToken, "OTHER", "😀".repeat(300)).status shouldBe 200
+                val storedDetail = jdbcTemplate.queryForObject("select detail from user_withdrawals", String::class.java)
+                storedDetail shouldBe "😀".repeat(300)
+            }
+
+            test("Kakao는 Admin Key와 회원번호로 연결을 해제하고 완료되면 바로 다시 가입할 수 있다") {
+                val session = signUpAndGetTokens("1234567890")
+                val unlinkRequest = slot<HttpEntity<MultiValueMap<String, String>>>()
+                every { restOperations.postForObject(KakaoOAuthClient.UNLINK_ENDPOINT, capture(unlinkRequest), JsonNode::class.java) } answers {
+                    // 탈퇴를 커밋한 뒤 트랜잭션 밖에서 호출해야 제공자 장애가 탈퇴를 되돌리지 않는다.
+                    TransactionSynchronizationManager.isActualTransactionActive() shouldBe false
+                    userRepository.count() shouldBe 0L
+                    jsonMapper.readTree("""{"id":1234567890}""")
+                }
+
+                val response = withdraw(session.accessToken)
+
+                data(response).path("revocationStatus").asString() shouldBe "COMPLETED"
+                data(response).has("revocationUrl") shouldBe false
+                unlinkRequest.captured.headers.getFirst(HttpHeaders.AUTHORIZATION)?.startsWith("KakaoAK ") shouldBe true
+                unlinkRequest.captured.body?.getFirst("target_id_type") shouldBe "user_id"
+                unlinkRequest.captured.body?.getFirst("target_id") shouldBe "1234567890"
+                socialUnlinkTaskRepository.count() shouldBe 0L
+                signUpAndGetTokens("1234567890").accessToken.shouldNotBeBlank()
+            }
+
+            test("Kakao 연결 해제가 실패해도 탈퇴는 유지하고 해제가 끝날 때까지 로그인과 재가입을 막는다") {
+                val session = signUpAndGetTokens("kakao-pending")
+                stubKakaoUnlinkFailure()
+
+                val response = withdraw(session.accessToken)
+
+                response.status shouldBe 200
+                data(response).path("revocationStatus").asString() shouldBe "PENDING"
+                userRepository.count() shouldBe 0L
+                assertError(me(session.accessToken), ErrorCode.INVALID_TOKEN)
+                val unlinkTask = socialUnlinkTaskRepository.findAll().single()
+                unlinkTask.status shouldBe UnlinkTaskStatus.PENDING
+                unlinkTask.attempts shouldBe 1
+                unlinkTask.lastFailureType shouldBe ResourceAccessException::class.java.name
+                assertError(loginSocialAccount("kakao-pending"), ErrorCode.WITHDRAWAL_PENDING)
+                assertError(signUp(request("kakao-pending")), ErrorCode.WITHDRAWAL_PENDING)
+                userRepository.count() shouldBe 0L
+            }
+
+            test("이미 연결이 끊긴 Kakao 계정의 -101 응답은 해제 완료로 처리한다") {
+                val session = signUpAndGetTokens("kakao-unlinked")
+
+                // PostgreSQL이 저장하지 않는 나노초가 붙은 시각에 탈퇴해도 작업을 바로 시작한다.
+                clock.reset(Instant.parse("2026-01-01T00:00:00.123456700Z"))
+                every { restOperations.postForObject(KakaoOAuthClient.UNLINK_ENDPOINT, any(), JsonNode::class.java) } throws
+                    HttpClientErrorException.create(
+                        HttpStatus.BAD_REQUEST,
+                        "",
+                        HttpHeaders(),
+                        """{"code":-101}""".toByteArray(),
+                        StandardCharsets.UTF_8,
+                    )
+
+                val response = withdraw(session.accessToken)
+
+                data(response).path("revocationStatus").asString() shouldBe "COMPLETED"
+                socialUnlinkTaskRepository.count() shouldBe 0L
+            }
+
+            test("Kakao가 Admin Key를 거절한 응답은 해제 완료로 처리하지 않고 재시도 대상으로 남긴다") {
+                val session = signUpAndGetTokens("kakao-unauthorized")
+                every { restOperations.postForObject(KakaoOAuthClient.UNLINK_ENDPOINT, any(), JsonNode::class.java) } throws
+                    HttpClientErrorException.create(
+                        HttpStatus.UNAUTHORIZED,
+                        "",
+                        HttpHeaders(),
+                        """{"code":-401}""".toByteArray(),
+                        StandardCharsets.UTF_8,
+                    )
+
+                data(withdraw(session.accessToken)).path("revocationStatus").asString() shouldBe "PENDING"
+                socialUnlinkTaskRepository.count() shouldBe 1L
+            }
+        }
+
+        context("소셜 연결 해제 설정") {
+            test("Client ID를 설정한 제공자는 연결 해제 키가 없으면 설정 검증에서 거절하고 비워 둔 제공자는 키 없이 통과한다") {
+                val enabledWithoutKeys = OAuthProperties(
+                    apple = OAuthProperties.Apple(clientIds = listOf("apple-client")),
+                    kakao = OAuthProperties.Kakao(clientIds = listOf("kakao-client")),
+                )
+                val enabledWithInvalidEncryptionKey = OAuthProperties(
+                    apple = OAuthProperties.Apple(listOf("apple-client"), "team", "key", "AuthKey.p8"),
+                    tokenEncryptionKey = "not-32-bytes",
+                )
+
+                // Apple 서명 키, Kakao Admin Key, 토큰 암호화 키가 각각 한 건씩 거절된다.
+                validator.validate(enabledWithoutKeys).size shouldBe 3
+                validator.validate(enabledWithInvalidEncryptionKey).size shouldBe 1
+                validator.validate(OAuthProperties()).size shouldBe 0
+            }
+        }
+
+        context("소셜 연결 해제 재시도") {
+            test("스케줄러는 시도 시각이 된 작업만 다시 시도하고 성공하면 작업을 지워 재가입을 허용한다") {
+                val session = signUpAndGetTokens("kakao-retry")
+                stubKakaoUnlinkFailure()
+                withdraw(session.accessToken).status shouldBe 200
+                every { restOperations.postForObject(KakaoOAuthClient.UNLINK_ENDPOINT, any(), JsonNode::class.java) } returns
+                    jsonMapper.readTree("""{"id":"kakao-retry"}""")
+
+                // 첫 실패 뒤 1분은 기다린다. 그 전의 실행은 작업을 건드리지 않는다.
+                clock.advance(Duration.ofSeconds(59))
+                socialUnlinkScheduler.retryPendingUnlinks()
+                socialUnlinkTaskRepository.count() shouldBe 1L
+
+                clock.advance(Duration.ofSeconds(1))
+                socialUnlinkScheduler.retryPendingUnlinks()
+
+                socialUnlinkTaskRepository.count() shouldBe 0L
+                signUpAndGetTokens("kakao-retry").accessToken.shouldNotBeBlank()
+            }
+
+            test("다섯 번 실패하면 자동 시도를 멈추고 수동 확인 전까지 로그인과 재가입을 막는다") {
+                val session = signUpAndGetTokens("kakao-manual")
+                stubKakaoUnlinkFailure()
+                withdraw(session.accessToken).status shouldBe 200
+                val taskId = socialUnlinkTaskRepository.findAll().single().id
+
+                repeat(SocialUnlinkTask.MAX_ATTEMPTS - 1) {
+                    clock.advance(Duration.ofHours(2))
+                    socialUnlinkProcessor.process(taskId)
+                }
+
+                val unlinkTask = socialUnlinkTaskRepository.findById(taskId).orElseThrow()
+                unlinkTask.status shouldBe UnlinkTaskStatus.MANUAL_REQUIRED
+                unlinkTask.attempts shouldBe SocialUnlinkTask.MAX_ATTEMPTS
+                clock.advance(Duration.ofHours(2))
+                socialUnlinkService.findReadyTaskIds().shouldNotContain(taskId)
+                socialUnlinkProcessor.processAfterWithdrawal(listOf(taskId)) shouldBe RevocationStatus.MANUAL_REQUIRED
+                assertError(loginSocialAccount("kakao-manual"), ErrorCode.WITHDRAWAL_MANUAL_REQUIRED)
+                assertError(signUp(request("kakao-manual")), ErrorCode.WITHDRAWAL_MANUAL_REQUIRED)
+                verify(exactly = SocialUnlinkTask.MAX_ATTEMPTS) {
+                    restOperations.postForObject(KakaoOAuthClient.UNLINK_ENDPOINT, any(), JsonNode::class.java)
+                }
+            }
+
+            test("외부 호출 중 임대가 만료돼 다른 작업자가 가져간 작업은 완료로 응답하지 않는다") {
+                val session = signUpAndGetTokens("lease-transfer")
+                every { restOperations.postForObject(KakaoOAuthClient.UNLINK_ENDPOINT, any(), JsonNode::class.java) } answers {
+                    // 응답을 기다리는 사이 임대 시간 30초가 지나 다른 작업자가 같은 작업을 가져간 상황이다.
+                    clock.advance(Duration.ofSeconds(31))
+                    val taskId = socialUnlinkTaskRepository.findAll().single().id
+                    requireNotNull(socialUnlinkService.claim(taskId))
+                    jsonMapper.readTree("""{"id":"lease-transfer"}""")
+                }
+
+                val response = withdraw(session.accessToken)
+
+                response.status shouldBe 200
+                data(response).path("revocationStatus").asString() shouldBe "PENDING"
+                socialUnlinkTaskRepository.count() shouldBe 1L
+            }
+
+            test("임대가 만료된 작업자의 완료 기록은 새로 임대한 작업자의 작업을 지우지 않는다") {
+                val session = signUpAndGetTokens("lease-fencing")
+                stubKakaoUnlinkFailure()
+                withdraw(session.accessToken).status shouldBe 200
+                val taskId = socialUnlinkTaskRepository.findAll().single().id
+                clock.advance(Duration.ofHours(2))
+                val expiredClaim = requireNotNull(socialUnlinkService.claim(taskId))
+
+                // 임대 중에는 다른 작업자가 가져갈 수 없고, 30초가 지나면 가져갈 수 있다.
+                socialUnlinkService.claim(taskId) shouldBe null
+                clock.advance(Duration.ofSeconds(30))
+                val currentClaim = requireNotNull(socialUnlinkService.claim(taskId))
+
+                socialUnlinkService.complete(expiredClaim)
+                socialUnlinkTaskRepository.existsById(taskId) shouldBe true
+
+                socialUnlinkService.complete(currentClaim)
+                socialUnlinkTaskRepository.existsById(taskId) shouldBe false
+                socialUnlinkProcessor.processAfterWithdrawal(listOf(taskId)) shouldBe RevocationStatus.COMPLETED
+            }
+        }
+
+        context("Apple 로그인과 탈퇴") {
+            test("Apple 로그인과 회원가입은 인가 코드가 없으면 400 INVALID_INPUT을 반환한다") {
+                val loginRequest = loginRequestWithAttempt(SocialProvider.APPLE, "apple-without-code")
+                val requestWithoutCode = loginRequestFixture(
+                    loginRequest.idToken,
+                    "APPLE",
+                    loginRequest.loginToken,
+                    authorizationCode = null,
+                )
+
+                assertError(login(requestWithoutCode), ErrorCode.INVALID_INPUT)
+                assertError(signUp(signUpRequestFixture(requestWithoutCode)), ErrorCode.INVALID_INPUT)
+                userRepository.count() shouldBe 0L
+            }
+
+            test("인가 코드를 ES256으로 서명한 요청으로 교환해 암호화 보관하고 탈퇴 때 그 토큰의 폐기를 요청한다") {
+                val exchangeRequest = slot<HttpEntity<MultiValueMap<String, String>>>()
+                val revokeRequest = slot<HttpEntity<MultiValueMap<String, String>>>()
+                every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, capture(exchangeRequest), JsonNode::class.java) } answers {
+                    TransactionSynchronizationManager.isActualTransactionActive() shouldBe false
+                    appleTokenResponse("apple-account")
+                }
+                every { restOperations.postForEntity(AppleOAuthClient.REVOKE_ENDPOINT, capture(revokeRequest), Void::class.java) } answers {
+                    TransactionSynchronizationManager.isActualTransactionActive() shouldBe false
+                    ResponseEntity.ok().build()
+                }
+
+                val session = signUpAndGetTokens("apple-account", provider = SocialProvider.APPLE)
+
+                val exchangeForm = requireNotNull(exchangeRequest.captured.body)
+                val clientSecret = SignedJWT.parse(exchangeForm.getFirst("client_secret"))
+                val socialCredential = socialCredentialRepository.findAll().single()
+                assertSoftly {
+                    exchangeForm.getFirst("grant_type") shouldBe "authorization_code"
+                    exchangeForm.getFirst("code") shouldBe "integration-authorization-code"
+                    exchangeForm.getFirst("client_id") shouldBe "integration-client"
+                    exchangeForm.containsKey("redirect_uri") shouldBe false
+                    clientSecret.verify(ECDSAVerifier(TestOAuthCredentials.applePublicKey)) shouldBe true
+                    clientSecret.header.algorithm shouldBe JWSAlgorithm.ES256
+                    clientSecret.header.keyID shouldBe TestOAuthCredentials.APPLE_KEY_ID
+                    clientSecret.jwtClaimsSet.issuer shouldBe TestOAuthCredentials.APPLE_TEAM_ID
+                    clientSecret.jwtClaimsSet.subject shouldBe "integration-client"
+                    clientSecret.jwtClaimsSet.audience shouldBe listOf("https://appleid.apple.com")
+                    socialCredential.encryptedRefreshToken.startsWith("v1.") shouldBe true
+                    socialCredential.encryptedRefreshToken.shouldNotContain(APPLE_REFRESH_TOKEN)
+                }
+
+                val response = withdraw(session.accessToken)
+
+                val revokeForm = requireNotNull(revokeRequest.captured.body)
+                assertSoftly {
+                    data(response).path("revocationStatus").asString() shouldBe "COMPLETED"
+                    revokeForm.getFirst("token") shouldBe APPLE_REFRESH_TOKEN
+                    revokeForm.getFirst("token_type_hint") shouldBe "refresh_token"
+                    socialCredentialRepository.count() shouldBe 0L
+                    socialUnlinkTaskRepository.count() shouldBe 0L
+                }
+            }
+
+            test("Apple 회원이 다시 로그인하면 새로 교환한 재발급 토큰으로 바꿔 한 건만 보관한다") {
+                every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } returns
+                    appleTokenResponse("apple-relogin")
+                signUpAndGetTokens("apple-relogin", provider = SocialProvider.APPLE)
+                val firstEncryptedToken = socialCredentialRepository.findAll().single().encryptedRefreshToken
+
+                loginSocialAccount("apple-relogin", SocialProvider.APPLE).status shouldBe 200
+
+                val socialCredential = socialCredentialRepository.findAll().single()
+                (socialCredential.encryptedRefreshToken != firstEncryptedToken) shouldBe true
+            }
+
+            test("재발급 토큰을 보관하지 않은 Apple 회원은 직접 해제하는 주소를 안내하고 로그인과 재가입을 막는다") {
+                val socialId = "apple-without-credential"
+                every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } returns
+                    appleTokenResponse(socialId)
+                val session = signUpAndGetTokens(socialId, provider = SocialProvider.APPLE)
+                socialCredentialRepository.deleteAllInBatch()
+
+                val response = withdraw(session.accessToken)
+
+                response.status shouldBe 200
+                data(response).path("revocationStatus").asString() shouldBe "MANUAL_REQUIRED"
+                data(response).path("revocationUrl").asString() shouldBe "https://support.apple.com/102571"
+                val unlinkTask = socialUnlinkTaskRepository.findAll().single()
+                unlinkTask.status shouldBe UnlinkTaskStatus.MANUAL_REQUIRED
+                socialUnlinkService.findReadyTaskIds().shouldNotContain(unlinkTask.id)
+                assertError(loginSocialAccount(socialId, SocialProvider.APPLE), ErrorCode.WITHDRAWAL_MANUAL_REQUIRED)
+                val signUpRequest = signUpRequestFixture(loginRequestWithAttempt(SocialProvider.APPLE, socialId))
+                assertError(signUp(signUpRequest), ErrorCode.WITHDRAWAL_MANUAL_REQUIRED)
+                userRepository.count() shouldBe 0L
+
+                // 거절될 가입에는 한 번만 쓸 수 있는 인가 코드를 교환하지 않는다. 교환은 처음 가입할 때 한 번뿐이다.
+                verify(exactly = 1) {
+                    restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java)
+                }
+            }
+
+            listOf("id_token", "refresh_token").forEach { field ->
+                test("Apple 코드 교환 응답에 ${field}이 없거나 문자열이 아니면 503이며 회원을 저장하지 않는다") {
+                    val socialId = "apple-incomplete"
+                    val validResponse = appleTokenResponse(socialId)
+                    val responseWithoutField = validResponse.deepCopy().apply { remove(field) }
+                    val responseWithNumber = validResponse.deepCopy().put(field, 42)
+
+                    listOf(responseWithoutField, responseWithNumber).forEach { providerResponse ->
+                        every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } returns
+                            providerResponse
+                        val signUpRequest = signUpRequestFixture(loginRequestWithAttempt(SocialProvider.APPLE, socialId))
+
+                        assertError(signUp(signUpRequest), ErrorCode.SOCIAL_LOGIN_UNAVAILABLE)
+                        userRepository.count() shouldBe 0L
+                        socialCredentialRepository.count() shouldBe 0L
+                    }
+                }
+            }
+
+            mapOf(
+                """{"error":"invalid_grant"}""" to ErrorCode.INVALID_ID_TOKEN,
+                """{"error":"invalid_client","error_description":"invalid_grant"}""" to ErrorCode.SOCIAL_LOGIN_UNAVAILABLE,
+            ).forEach { (providerError, errorCode) ->
+                test("Apple 코드 교환의 400 응답은 error 필드가 invalid_grant일 때만 401이다: ${errorCode.name}") {
+                    every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } throws
+                        HttpClientErrorException.create(
+                            HttpStatus.BAD_REQUEST,
+                            "",
+                            HttpHeaders(),
+                            providerError.toByteArray(),
+                            StandardCharsets.UTF_8,
+                        )
+                    val signUpRequest = signUpRequestFixture(loginRequestWithAttempt(SocialProvider.APPLE, "apple-error"))
+
+                    assertError(signUp(signUpRequest), errorCode)
+                    userRepository.count() shouldBe 0L
+                    socialCredentialRepository.count() shouldBe 0L
+                }
+            }
+
+            test("다른 Apple 계정의 인가 코드를 섞어 보내면 401이며 재발급 토큰을 저장하지 않는다") {
+                every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } returns
+                    appleTokenResponse("other-account")
+                val signUpRequest = signUpRequestFixture(loginRequestWithAttempt(SocialProvider.APPLE, "apple-account"))
+
+                assertError(signUp(signUpRequest), ErrorCode.INVALID_ID_TOKEN)
+                userRepository.count() shouldBe 0L
+                socialCredentialRepository.count() shouldBe 0L
+            }
+        }
+
         context("만료 토큰 정리") {
             test("만료된 이력만 배치로 지우고 활성 세션은 유지한다") {
                 val initialTokens = signUpAndGetTokens("cleanup-account")
@@ -1303,6 +1769,34 @@ class AuthControllerTest(
         }.andReturn().response
     }
 
+    // 값을 생략하거나 잘못 보낸 요청도 만들 수 있게 모든 필드를 null로 바꿔 보낼 수 있다.
+    private fun withdraw(
+        accessToken: String,
+        reason: String? = "NOT_USING",
+        detail: String? = null,
+        confirmed: Boolean? = true,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/auth/withdrawal") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(mapOf("reason" to reason, "detail" to detail, "confirmed" to confirmed))
+        }.andReturn().response
+    }
+
+    // Apple 토큰 엔드포인트가 인가 코드를 교환해 돌려주는 응답이다. ID 토큰은 앱이 보낸 것과 같은 테스트 키로 서명한다.
+    private fun appleTokenResponse(
+        socialId: String,
+    ): ObjectNode {
+        return jsonMapper.createObjectNode()
+            .put("id_token", tokens.idToken(SocialProvider.APPLE, socialId))
+            .put("refresh_token", APPLE_REFRESH_TOKEN)
+    }
+
+    private fun stubKakaoUnlinkFailure() {
+        every { restOperations.postForObject(KakaoOAuthClient.UNLINK_ENDPOINT, any(), JsonNode::class.java) } throws
+            ResourceAccessException("unavailable")
+    }
+
     private fun tokenResponse(
         response: MockHttpServletResponse,
         signedIn: Boolean = false,
@@ -1346,3 +1840,5 @@ class AuthControllerTest(
         }
     }
 }
+
+private const val APPLE_REFRESH_TOKEN = "apple-provider-refresh"

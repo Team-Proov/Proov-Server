@@ -1,28 +1,38 @@
 package proov.domain.auth.facade
 
 import org.springframework.stereotype.Component
+import proov.domain.auth.client.AppleOAuthClient
+import proov.domain.auth.component.SocialUnlinkProcessor
 import proov.domain.auth.dto.TokenRefreshResult
 import proov.domain.auth.dto.command.LoginCommand
 import proov.domain.auth.dto.command.LoginStartCommand
+import proov.domain.auth.dto.command.WithdrawalCommand
 import proov.domain.auth.dto.response.LoginResponse
 import proov.domain.auth.dto.response.LoginStartResponse
 import proov.domain.auth.dto.response.TokenResponse
+import proov.domain.auth.dto.response.WithdrawalResponse
+import proov.domain.auth.enums.RevocationStatus
 import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.auth.service.AuthService
 import proov.domain.auth.service.LoginAttemptService
 import proov.domain.auth.service.RefreshTokenService
+import proov.domain.auth.service.WithdrawalService
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
+import java.time.temporal.ChronoUnit
 
 // 외부 공개키 조회가 DB 커넥션을 점유하지 않도록 소셜 검증을 트랜잭션 밖에서 끝낸다.
 // 그래서 이 파사드에는 트랜잭션을 걸지 않고, 검증 앞뒤의 DB 작업은 각 서비스가 짧은 트랜잭션으로 처리한다.
 @Component
 class AuthFacade(
     private val socialTokenVerifier: SocialTokenVerifier,
+    private val appleOAuthClient: AppleOAuthClient,
     private val authService: AuthService,
     private val loginAttemptService: LoginAttemptService,
     private val refreshTokenService: RefreshTokenService,
+    private val withdrawalService: WithdrawalService,
+    private val socialUnlinkProcessor: SocialUnlinkProcessor,
     private val clock: Clock,
 ) {
     fun startLogin(
@@ -56,9 +66,40 @@ class AuthFacade(
 
         // 기존 회원은 사용 처리를 먼저 커밋한 뒤 토큰을 발급한다. 발급이 실패해도 같은 로그인 요청을 다시 쓸 수 없다.
         loginAttemptService.consume(loginAttempt.id)
-        val tokenResponse = authService.login(verifiedSocialAccount)
+
+        // Apple은 인가 코드를 재발급 토큰으로 교환한다. 외부 호출이므로 회원 행을 잠그는 트랜잭션을 열기 전에 끝낸다.
+        val appleCredential = appleOAuthClient.exchangeIfApple(command.provider, command.authorizationCode, verifiedSocialAccount)
+        val tokenResponse = authService.login(verifiedSocialAccount, appleCredential)
 
         return LoginResponse.from(tokenResponse)
+    }
+
+    fun withdraw(
+        userId: String,
+        command: WithdrawalCommand,
+    ): WithdrawalResponse {
+        // 회원 삭제와 세션 폐기, 연결 해제 작업 저장을 서비스의 한 트랜잭션으로 먼저 커밋한다.
+        // 이 요청에서 저장하는 시각은 여기서 한 번만 읽어 넘긴다.
+        val withdrawnAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        val withdrawalResult = withdrawalService.withdraw(userId, command, withdrawnAt)
+
+        // 커밋 뒤 트랜잭션 밖에서 소셜 연결 해제를 한 번 시도한다. 제공자 장애로 실패해도 탈퇴는 유지되고 작업이 남아 재시도된다.
+        val revocationStatus = when {
+            // 저장한 Apple 재발급 토큰이 없어 서버가 해제할 수 없다. 회원이 직접 해제하도록 안내 주소를 함께 준다.
+            withdrawalResult.isManualRevocationRequired -> RevocationStatus.MANUAL_REQUIRED
+
+            // Google처럼 서버가 해제할 연결이 없는 경우다.
+            withdrawalResult.unlinkTaskIds.isEmpty() -> RevocationStatus.NOT_REQUIRED
+
+            else -> socialUnlinkProcessor.processAfterWithdrawal(withdrawalResult.unlinkTaskIds)
+        }
+        val revocationUrl = if (withdrawalResult.isManualRevocationRequired) {
+            APPLE_MANUAL_REVOCATION_URL
+        } else {
+            null
+        }
+
+        return WithdrawalResponse.of(revocationStatus, revocationUrl)
     }
 
     fun refresh(
@@ -82,5 +123,10 @@ class AuthFacade(
         refreshToken: String,
     ) {
         refreshTokenService.logout(refreshToken)
+    }
+
+    companion object {
+        // 저장한 재발급 토큰이 없는 Apple 계정은 회원이 Apple 계정 설정에서 직접 앱 연결을 끊어야 한다.
+        private const val APPLE_MANUAL_REVOCATION_URL = "https://support.apple.com/102571"
     }
 }

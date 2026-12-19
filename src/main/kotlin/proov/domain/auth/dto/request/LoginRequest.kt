@@ -1,11 +1,14 @@
 package proov.domain.auth.dto.request
 
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import proov.domain.auth.dto.command.LoginCommand
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.extension.ofIgnoreCase
 import proov.global.common.validation.ValidEnum
+import proov.global.exception.CustomException
+import proov.global.exception.ErrorCode
 
 class LoginRequest(
     @field:NotBlank
@@ -20,12 +23,25 @@ class LoginRequest(
     @field:NotBlank
     @field:Size(max = 128)
     val loginToken: String,
+
+    // Apple 로그인에서 ID 토큰과 함께 받은 인가 코드다. Apple일 때만 필수이고 다른 제공자는 보내지 않는다.
+    @field:Schema(description = "provider가 APPLE일 때 필수. Apple 로그인에서 ID 토큰과 함께 받은 인가 코드")
+    @field:Size(max = 2_048)
+    val authorizationCode: String? = null,
 ) {
     fun toCommand(): LoginCommand {
+        val socialProvider = ofIgnoreCase<SocialProvider>(provider)
+
+        // Apple은 인가 코드가 있어야 탈퇴 때 연결을 해제할 수 있어 코드 없는 로그인을 받지 않는다.
+        if (socialProvider == SocialProvider.APPLE && authorizationCode.isNullOrBlank()) {
+            throw CustomException(ErrorCode.INVALID_INPUT)
+        }
+
         return LoginCommand.of(
-            provider = ofIgnoreCase<SocialProvider>(provider),
+            provider = socialProvider,
             idToken = idToken,
             loginToken = loginToken,
+            authorizationCode = authorizationCode,
         )
     }
 }

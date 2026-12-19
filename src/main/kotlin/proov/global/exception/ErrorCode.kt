@@ -18,6 +18,8 @@ enum class ErrorCode(
     NICKNAME_LENGTH(HttpStatus.BAD_REQUEST, "닉네임은 1~15자로 입력해 주세요."),
     NICKNAME_INVALID_CHAR(HttpStatus.BAD_REQUEST, "닉네임에 사용할 수 없는 문자가 있습니다."),
     NICKNAME_EMOJI_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "닉네임에는 이모지를 사용할 수 없습니다."),
+    WITHDRAWAL_CONFIRMATION_REQUIRED(HttpStatus.BAD_REQUEST, "탈퇴 안내를 확인해야 탈퇴할 수 있어요. 안내 내용을 확인하고 체크한 뒤 다시 시도해 주세요."),
+    WITHDRAWAL_DETAIL_INVALID(HttpStatus.BAD_REQUEST, "기타 탈퇴 이유는 15자 이상 300자 이하로 입력해 주세요."),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
@@ -58,6 +60,8 @@ enum class ErrorCode(
     GROUP_ENDED(HttpStatus.CONFLICT, "종료된 모임에서는 요청을 처리할 수 없어요."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
+    WITHDRAWAL_PENDING(HttpStatus.CONFLICT, "탈퇴한 계정의 소셜 연결 해제가 아직 진행 중이에요. 잠시 후 다시 로그인해 주세요."),
+    WITHDRAWAL_MANUAL_REQUIRED(HttpStatus.CONFLICT, "탈퇴한 계정의 소셜 연결 해제를 확인하고 있어요. 다시 가입하려면 문의하기로 알려 주세요."),
 
     // 413 Payload Too Large
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "요청 크기가 너무 큽니다."),

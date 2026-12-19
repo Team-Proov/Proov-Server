@@ -4,34 +4,47 @@ import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.auth.dto.AppleCredential
 import proov.domain.auth.dto.VerifiedSocialAccount
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.service.LoginAttemptService
 import proov.domain.auth.service.RefreshTokenService
+import proov.domain.auth.service.SocialCredentialService
+import proov.domain.auth.service.SocialUnlinkService
 import proov.domain.user.dto.command.UpdateProfileCommand
 import proov.domain.user.entity.User
 import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
 import proov.domain.user.entity.User.Companion.normalizeAndValidateNickname
+import proov.domain.user.entity.UserWithdrawal
 import proov.domain.user.enums.SocialProvider
+import proov.domain.user.enums.WithdrawalReason
 import proov.domain.user.repository.UserRepository
+import proov.domain.user.repository.UserWithdrawalRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 
 @Service
 class UserService(
     private val userRepository: UserRepository,
+    private val userWithdrawalRepository: UserWithdrawalRepository,
     private val loginAttemptService: LoginAttemptService,
     private val refreshTokenService: RefreshTokenService,
+    private val socialUnlinkService: SocialUnlinkService,
+    private val socialCredentialService: SocialCredentialService,
 ) {
     @Transactional
     fun signUp(
         verifiedSocialAccount: VerifiedSocialAccount,
         nickname: String,
         loginAttemptId: String,
+        appleCredential: AppleCredential?,
     ): TokenResponse {
         // 로그인 시도 사용, 회원 생성과 첫 토큰 발급을 한 트랜잭션에 묶는다.
         // 닉네임 중복이나 토큰 발급 오류로 실패하면 사용 처리도 되돌아가 같은 가입 요청을 재시도할 수 있다.
         loginAttemptService.consume(loginAttemptId)
+
+        // 탈퇴한 계정의 소셜 연결 해제가 끝나기 전에는 같은 계정으로 다시 가입할 수 없다.
+        socialUnlinkService.validateUnlinkCompleted(verifiedSocialAccount.provider, verifiedSocialAccount.socialId)
 
         // 중복 조회와 같은 보정 및 검증을 거친 값만 회원에 저장한다.
         val user = User.create(verifiedSocialAccount.provider, verifiedSocialAccount.socialId, nickname)
@@ -42,6 +55,9 @@ class UserService(
 
         userRepository.save(user)
         flushAndTranslateUserConflict()
+        if (appleCredential != null) {
+            socialCredentialService.saveAppleCredential(user.id, appleCredential)
+        }
 
         return refreshTokenService.issueTokens(user.id)
     }
@@ -108,6 +124,32 @@ class UserService(
         nickname: String,
     ): Boolean {
         return !userRepository.existsByNicknameKey(createNicknameComparisonKey(normalizeAndValidateNickname(nickname)))
+    }
+
+    // 회원 한 행을 잠근다. 기본 REQUIRED 전파로 호출한 서비스의 트랜잭션에 참여하고 그 트랜잭션이 끝날 때 잠금이 풀린다.
+    // 토큰 재발급과 로그아웃도 같은 회원 행을 먼저 잠그므로, 탈퇴가 세션을 폐기하는 동안 새 토큰이 발급되지 않는다.
+    @Transactional
+    fun getByIdForUpdate(
+        userId: String,
+    ): User {
+        return userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
+    }
+
+    // 탈퇴 이유 저장과 회원 삭제를 호출한 서비스의 트랜잭션에서 함께 처리해 한쪽만 반영되지 않게 한다.
+    @Transactional
+    fun withdraw(
+        user: User,
+        reason: WithdrawalReason,
+        detail: String?,
+    ) {
+        userWithdrawalRepository.save(
+            UserWithdrawal.create(user.id, reason, detail),
+        )
+
+        // JPA 삭제를 호출하면 User의 @SQLDelete가 삭제 일시를 남기고 소셜 계정 ID와 닉네임 정보를 지운다.
+        // 뒤이은 로직이 삭제된 회원을 다시 조회하지 않도록 UPDATE를 바로 보낸다.
+        userRepository.delete(user)
+        userRepository.flush()
     }
 
     // 회원 변경 SQL을 실행하고 닉네임 또는 소셜 계정의 중복 제약 위반을 회원 오류 코드로 바꾼다.

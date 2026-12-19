@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import org.hibernate.annotations.SQLDelete
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.entity.BaseEntity
 import proov.global.common.validation.DisplayNamePolicy
@@ -24,6 +25,12 @@ import java.util.Locale
         UniqueConstraint(name = User.SOCIAL_ACCOUNT_UNIQUE_CONSTRAINT, columnNames = ["social_provider", "social_id"]),
         UniqueConstraint(name = User.NICKNAME_UNIQUE_CONSTRAINT, columnNames = ["nickname_key"]),
     ],
+)
+// 탈퇴한 회원의 행과 ID는 남기고 소셜 계정 ID, 닉네임과 비교 키, 시간대를 지운다.
+// 두 유니크 제약의 값이 비므로 같은 소셜 계정과 닉네임으로 새 회원이 가입할 수 있고, 이전 기록은 새 회원에 이어지지 않는다.
+@SQLDelete(
+    sql = "UPDATE users SET deleted_at = statement_timestamp(), updated_at = statement_timestamp(), " +
+        "social_id = NULL, nickname = '탈퇴한 사용자', nickname_key = NULL, time_zone = NULL WHERE id = ?",
 )
 class User(
     socialProvider: SocialProvider,
@@ -42,16 +49,18 @@ class User(
     var socialProvider: SocialProvider = socialProvider
         protected set
 
-    @Column(nullable = false, comment = "소셜 계정 ID")
-    var socialId: String = socialId
+    // 탈퇴하면 비운다. 가입한 회원에게는 항상 값이 있다.
+    @Column(comment = "소셜 계정 ID")
+    var socialId: String? = socialId
         protected set
 
     @Column(nullable = false, length = DisplayNamePolicy.MAX_STORAGE_LENGTH, comment = "닉네임")
     var nickname: String = normalizeAndValidateNickname(nickname)
         protected set
 
-    @Column(nullable = false, length = 512, comment = "닉네임 비교 키")
-    var nicknameKey: String = createNicknameComparisonKey(this.nickname)
+    // 탈퇴하면 비워 다른 회원이 같은 닉네임을 쓸 수 있게 한다.
+    @Column(length = 512, comment = "닉네임 비교 키")
+    var nicknameKey: String? = createNicknameComparisonKey(this.nickname)
         protected set
 
     // 첫 인증까지 끝낸 사실을 남겨 모임을 나간 뒤에도 온보딩을 다시 표시하지 않게 한다.
