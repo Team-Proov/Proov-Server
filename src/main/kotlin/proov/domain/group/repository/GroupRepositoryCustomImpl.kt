@@ -145,8 +145,8 @@ class GroupRepositoryCustomImpl(
                 promise.title,
                 user.nickname,
                 verification.content,
-                verification.recordedAt,
-                verification.verificationDate,
+                verification.recordedAtUtc,
+                verification.authorLocalDate,
             ),
         )
             .from(verification)
@@ -155,8 +155,8 @@ class GroupRepositoryCustomImpl(
             .join(user).on(user.id.eq(groupMember.userId))
             .where(
                 groupMember.groupId.eq(groupId),
-                verification.recordedAt.goe(dayStartsAt),
-                verification.recordedAt.lt(nextDayStartsAt),
+                verification.recordedAtUtc.goe(dayStartsAt),
+                verification.recordedAtUtc.lt(nextDayStartsAt),
                 cursor?.let { verification.id.lt(it) },
             )
             .orderBy(verification.id.desc())

@@ -10,7 +10,7 @@ data class MyPromiseVerificationSummaryProjection @QueryProjection constructor(
     val groupId: String,
     val groupName: String,
     val verificationCount: Long,
-    val latestRecordedAt: Instant,
+    val latestRecordedAtUtc: Instant,
     // 이 공약의 가장 최근 인증 ID다. 공약 묶음을 최근 인증 순으로 정렬하고 다음 페이지의 커서로 쓴다.
     val latestVerificationId: String,
 )
