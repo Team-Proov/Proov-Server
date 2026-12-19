@@ -1,0 +1,26 @@
+package proov.domain.verification.policy
+
+import java.time.LocalDate
+
+// 인증한 날짜로 연속 인증 일수를 계산한다. 같은 날 여러 번 인증해도 하루로 세며, 날짜는 호출부가 회원 시간대로 바꿔 전달한다.
+object VerificationStreakPolicy {
+    // 오늘 또는 어제까지 하루도 빠지지 않고 이어진 일수다. 어제와 오늘 모두 인증이 없으면 0이다.
+    fun currentStreakDays(
+        authorLocalDates: Collection<LocalDate>,
+        today: LocalDate,
+    ): Int {
+        val dates = authorLocalDates.filter { !it.isAfter(today) }.toSet()
+        var expectedDate = if (today in dates) {
+            today
+        } else {
+            today.minusDays(1)
+        }
+        var streakDays = 0
+        while (expectedDate in dates) {
+            streakDays++
+            expectedDate = expectedDate.minusDays(1)
+        }
+
+        return streakDays
+    }
+}
