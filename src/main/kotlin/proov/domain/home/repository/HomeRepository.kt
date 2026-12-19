@@ -46,9 +46,7 @@ class HomeRepository(
                 promise.endsOn.goe(weekStartsOn),
             )
             .orderBy(
-                groupMember.createdAt.desc(),
                 groupMember.id.desc(),
-                promise.createdAt.desc(),
                 promise.id.desc(),
             )
             .fetch()

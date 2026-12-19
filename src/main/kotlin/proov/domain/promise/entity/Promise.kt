@@ -30,7 +30,7 @@ import proov.global.exception.ErrorCode
 @Table(
     name = "promises",
     comment = "공약",
-    indexes = [Index(columnList = "group_member_id, created_at DESC, id DESC")],
+    indexes = [Index(columnList = "group_member_id, id DESC")],
 )
 // 삭제 SQL도 읽었던 버전과 일치해야 한 행을 바꾼다. 0행이면 동시 변경 충돌로 처리한다.
 @SQLDelete(

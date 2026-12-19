@@ -40,7 +40,6 @@ class GroupRepositoryCustomImpl(
             GroupStatus.ONGOING -> joinedGroupSummaryQuery(viewerUserId)
                 .where(group.endedAt.isNull)
                 .orderBy(
-                    viewerMember.createdAt.desc(),
                     viewerMember.id.desc(),
                 )
                 .fetch()
@@ -94,7 +93,6 @@ class GroupRepositoryCustomImpl(
             .where(groupMember.groupId.eq(groupId))
             .orderBy(
                 ownerFirst(),
-                groupMember.createdAt.asc(),
                 groupMember.id.asc(),
             )
             .fetch()
@@ -126,7 +124,6 @@ class GroupRepositoryCustomImpl(
             .where(groupMember.groupId.`in`(groupIds))
             .groupBy(promise.id, groupMember.groupId, user.nickname)
             .orderBy(
-                promise.createdAt.desc(),
                 promise.id.desc(),
             )
             .fetch()
