@@ -1,5 +1,8 @@
 package proov.domain.group.facade
 
+import proov.domain.s3.service.PhotoAttachmentService
+import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.dto.response.PhotoResponse
 import java.time.Clock
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -28,6 +31,7 @@ class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
     private val clock: Clock,
+    private val photoAttachmentService: PhotoAttachmentService,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
     @Transactional
@@ -37,14 +41,23 @@ class GroupFacade(
     ): GroupCreatedResponse {
         userService.getById(userId)
 
-        return groupService.create(userId, command)
+        val createdGroup = groupService.create(userId, command)
+
+        // 대표 이미지를 고른 경우 모임 저장과 같은 트랜잭션에서 연결한다. 쓸 수 없는 사진이면 모임과 참여, 코드 이력도 함께 롤백된다.
+        if (command.coverPhotoId != null) {
+            photoAttachmentService.attach(userId, command.coverPhotoId, PhotoTargetType.GROUP_COVER, createdGroup.groupId)
+        }
+
+        return createdGroup
     }
 
     fun getInviteCodeInfo(
         userId: String,
         command: GetInviteCodeInfoCommand,
     ): InviteCodeInfoResponse {
-        return groupService.getInviteCodeInfo(userId, command)
+        val inviteCodeInfo = groupService.getInviteCodeInfo(userId, command)
+
+        return InviteCodeInfoResponse.from(inviteCodeInfo, getCoverPhoto(inviteCodeInfo.targetGroup.id))
     }
 
     // 회원 확인부터 입장 판정과 참여 저장까지 한 트랜잭션으로 묶고, 모임 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -55,7 +68,7 @@ class GroupFacade(
     ): JoinedGroupResponse {
         userService.getById(userId)
 
-        return groupService.join(userId, command)
+        return groupService.join(userId, command, ::getCoverPhoto)
     }
 
     @Transactional(readOnly = true)
@@ -69,7 +82,9 @@ class GroupFacade(
         val groupSummaries = groupService.getJoinedGroupSummaries(userId, status)
         val promiseAchievements = groupService.getGroupPromiseAchievements(groupSummaries.map { it.groupId })
 
-        return GroupListResponse.from(groupSummaries, promiseAchievements)
+        val coverPhotos = getPhotos(PhotoTargetType.GROUP_COVER, groupSummaries.map { it.groupId })
+
+        return GroupListResponse.from(groupSummaries, promiseAchievements, coverPhotos)
     }
 
     @Transactional(readOnly = true)
@@ -96,7 +111,20 @@ class GroupFacade(
             nextDayStartsAt,
         )
 
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage)
+        // 사진은 대상 종류별로 한 번씩 읽어 참여자나 인증 수가 늘어도 조회 횟수가 같다.
+        val coverPhoto = getCoverPhoto(groupId)
+        val profilePhotos = getPhotos(PhotoTargetType.PROFILE, memberProfiles.map { it.userId })
+        val verificationPhotos = getPhotos(PhotoTargetType.VERIFICATION, verificationPage.items.map { it.verificationId })
+
+        return GroupDetailResponse.from(
+            groupSummary,
+            memberProfiles,
+            promiseAchievements,
+            verificationPage,
+            coverPhoto,
+            profilePhotos,
+            verificationPhotos,
+        )
     }
 
     @Transactional(readOnly = true)
@@ -127,7 +155,9 @@ class GroupFacade(
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
-        return GroupVerificationListResponse.from(verificationPage)
+        val photos = getPhotos(PhotoTargetType.VERIFICATION, verificationPage.items.map { it.verificationId })
+
+        return GroupVerificationListResponse.from(verificationPage, photos)
     }
 
     // 모임 행 잠금부터 권한과 정원 확인, 저장까지 한 트랜잭션으로 묶는다. 입장이 같은 행에서 기다리므로 인원 판단이 어긋나지 않는다.
@@ -138,6 +168,33 @@ class GroupFacade(
     ): GroupUpdatedResponse {
         userService.getById(userId)
 
-        return groupService.updateGroup(userId, command)
+        val group = groupService.updateGroup(userId, command)
+
+        // 모임 행을 잠근 동안 바꾸므로 같은 모임의 동시 교체가 차례를 기다리고, 사진 행은 모임 행 다음에 잠근다.
+        // 사진을 쓸 수 없으면 이름과 정원 변경도 함께 롤백된다.
+        if (command.changesCoverPhoto) {
+            if (command.coverPhotoId == null) {
+                photoAttachmentService.detachAll(PhotoTargetType.GROUP_COVER, group.id)
+            } else {
+                photoAttachmentService.replaceSingle(userId, command.coverPhotoId, PhotoTargetType.GROUP_COVER, group.id)
+            }
+        }
+
+        return GroupUpdatedResponse.from(group, getCoverPhoto(group.id))
+    }
+
+    // 모임 한 곳의 대표 이미지를 읽는다. 기본 이미지를 쓰는 모임은 null이다.
+    private fun getCoverPhoto(
+        groupId: String,
+    ): PhotoResponse? {
+        return getPhotos(PhotoTargetType.GROUP_COVER, listOf(groupId))[groupId]
+    }
+
+    // 여기서 다루는 대상은 사진을 한 장만 가지므로 대상 ID마다 첫 장을 쓴다.
+    private fun getPhotos(
+        targetType: PhotoTargetType,
+        targetIds: List<String>,
+    ): Map<String, PhotoResponse> {
+        return photoAttachmentService.readByTargets(targetType, targetIds).mapValues { it.value.first() }
     }
 }

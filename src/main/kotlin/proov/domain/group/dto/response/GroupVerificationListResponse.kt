@@ -1,5 +1,6 @@
 package proov.domain.group.dto.response
 
+import proov.domain.s3.dto.response.PhotoResponse
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.global.common.pagination.CursorPage
 
@@ -10,8 +11,11 @@ class GroupVerificationListResponse private constructor(
     companion object {
         fun from(
             page: CursorPage<GroupVerificationRecordProjection>,
+            photos: Map<String, PhotoResponse>,
         ): GroupVerificationListResponse {
-            return GroupVerificationListResponse(page.items.map(GroupVerificationResponse::from), page.nextCursor)
+            val records = page.items.map { GroupVerificationResponse.from(it, photos[it.verificationId]) }
+
+            return GroupVerificationListResponse(records, page.nextCursor)
         }
     }
 }

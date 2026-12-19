@@ -1,5 +1,6 @@
 package proov.domain.group.dto.request
 
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.Size
@@ -17,8 +18,11 @@ data class CreateGroupRequest(
     @field:Min(Group.MIN_CAPACITY.toLong())
     @field:Max(Group.MAX_CAPACITY.toLong())
     val capacity: Int = Group.DEFAULT_CAPACITY,
+
+    @field:Schema(description = "업로드를 마친 대표 이미지의 사진 ID. 생략하면 기본 이미지를 사용")
+    val coverPhotoId: String? = null,
 ) {
     fun toCommand(): CreateGroupCommand {
-        return CreateGroupCommand(name, capacity)
+        return CreateGroupCommand(name, capacity, coverPhotoId)
     }
 }
