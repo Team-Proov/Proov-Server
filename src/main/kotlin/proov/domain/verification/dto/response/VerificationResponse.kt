@@ -20,7 +20,6 @@ class VerificationResponse private constructor(
     companion object {
         fun from(
             projection: VerificationProjection,
-            cheered: Boolean = false,
         ): VerificationResponse {
             return VerificationResponse(
                 verificationId = projection.verificationId,
@@ -28,7 +27,7 @@ class VerificationResponse private constructor(
                 recordedAt = projection.recordedAt,
                 verificationDate = projection.verificationDate,
                 cheers = VerificationCheerCountResponse.listFrom(projection.cheers),
-                cheered = cheered,
+                cheered = projection.cheered,
             )
         }
     }

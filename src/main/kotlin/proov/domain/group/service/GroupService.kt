@@ -8,6 +8,7 @@ import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.GroupPromiseCardProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
@@ -24,6 +25,7 @@ import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Instant
+import java.time.LocalDate
 
 // TODO: 회원탈퇴 API에서 모임 참여 정리와 모임장이 소유한 모임의 종료 처리를 연동한다.
 @Service
@@ -221,14 +223,24 @@ class GroupService(
         return groupRepository.findGroupPromiseAchievements(groupIds)
     }
 
+    fun getGroupPromiseCards(
+        groupId: String,
+        viewerUserId: String,
+        cheerDate: LocalDate,
+    ): List<GroupPromiseCardProjection> {
+        return groupRepository.findGroupPromiseCards(groupId, viewerUserId, cheerDate)
+    }
+
     fun getTodayVerificationPage(
         command: GetGroupVerificationsCommand,
+        viewerUserId: String,
         dayStartsAt: Instant,
         nextDayStartsAt: Instant,
     ): CursorPage<GroupVerificationRecordProjection> {
         // 한 건 더 읽어 다음 페이지를 판단한다. 전체 인증 건수 조회는 하지 않는다.
         val verificationRecords = groupRepository.findGroupVerifications(
             command.groupId,
+            viewerUserId,
             dayStartsAt,
             nextDayStartsAt,
             command.cursor,

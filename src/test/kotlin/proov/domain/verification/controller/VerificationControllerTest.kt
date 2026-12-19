@@ -833,8 +833,8 @@ class VerificationControllerTest(
                     }
                 }
 
-                // 회원 확인과 권한 확인, 인증과 받은 응원, 현재 페이지의 당일 전송 여부를 각각 한 번씩 읽는다.
-                val promisePage = withQueryCount(4) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
+                // 회원 확인과 권한 확인, 인증과 받은 응원(내가 보냈는지 포함)을 각각 한 번씩 읽는다.
+                val promisePage = withQueryCount(3) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
                 promisePage.status shouldBe 200
                 val records = data(promisePage).path("records")
                 records.size() shouldBe 2

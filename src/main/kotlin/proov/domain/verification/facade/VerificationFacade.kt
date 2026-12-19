@@ -2,7 +2,6 @@ package proov.domain.verification.facade
 
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.cheer.service.CheerService
 import proov.domain.group.service.GroupService
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
@@ -25,7 +24,6 @@ class VerificationFacade(
     private val promiseService: PromiseService,
     private val groupService: GroupService,
     private val verificationService: VerificationService,
-    private val cheerService: CheerService,
     private val clock: Clock,
 ) {
     // 회원 확인부터 인증 저장과 온보딩 완료까지 한 트랜잭션으로 묶고, 모임과 공약 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -70,10 +68,7 @@ class VerificationFacade(
         // 같은 모임의 현재 참여자만 볼 수 있다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
         promiseService.validatePromiseViewer(userId, command.promiseId)
 
-        val verificationPage = verificationService.getPromiseVerifications(command)
-        val cheeredVerificationIds = cheerService.getCheeredVerificationIds(userId, verificationPage.items.map { it.verificationId })
-
-        return PromiseVerificationListResponse.from(verificationPage, cheeredVerificationIds)
+        return PromiseVerificationListResponse.from(verificationService.getPromiseVerifications(userId, command))
     }
 
     // 나의 인증 기록 조회다. 공약 묶음의 머리 정보와 공약별 최신 인증을 한 번씩 읽어 조립한다.
@@ -88,7 +83,7 @@ class VerificationFacade(
         // 공약 수가 늘어도 조회는 요약 한 번과 인증 한 번이다.
         val summaryPage = verificationService.getMyPromiseSummaries(userId, command)
         val promiseIds = summaryPage.items.map { it.promiseId }
-        val verificationPages = verificationService.getLatestVerificationPages(promiseIds, command.recordSize)
+        val verificationPages = verificationService.getLatestVerificationPages(userId, promiseIds, command.recordSize)
 
         return MyVerificationListResponse.from(summaryPage, verificationPages)
     }
