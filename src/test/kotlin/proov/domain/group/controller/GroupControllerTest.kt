@@ -1374,6 +1374,50 @@ class GroupControllerTest(
             }
         }
 
+        context("GET /api/v1/groups/{groupId}/promises/me") {
+            test("내 공약만 최신 생성순으로 반환하고 친구 공약과 삭제한 공약은 제외한다") {
+                val ownerUserId = createUser("모임장")
+                val group = createGroup(ownerUserId)
+                val friendUserId = createUser("친구")
+                val friendGroupMemberId = joinGroup(group.groupId, friendUserId)
+                val firstPromiseId = createPromise(group.ownerGroupMemberId, "아침 달리기")
+                val secondPromiseId = createPromise(group.ownerGroupMemberId, "저녁 독서")
+                val deletedPromiseId = createPromise(group.ownerGroupMemberId, "지운 공약")
+                createPromise(friendGroupMemberId, "친구 공약")
+                softDelete(Promise::class.java, deletedPromiseId)
+
+                val response = requestReadEndpoint(ownerUserId, "/api/v1/groups/${group.groupId}/promises/me")
+
+                response.status shouldBe 200
+                val promises = data(response).path("promises")
+                promises.texts("promiseId") shouldBe listOf(secondPromiseId, firstPromiseId)
+                promises.first().properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId", "promiseTitle", "authorNickname", "weeklyTargetDays", "dailyTargetCount", "startsOn", "endsOn", "achievementRate",
+                )
+            }
+
+            test("종료된 모임도 조회하며 공약이 없으면 빈 목록을 반환한다") {
+                val ownerUserId = createUser("모임장")
+                val group = createGroup(ownerUserId)
+                endGroup(group.groupId, clock.instant())
+
+                val response = requestReadEndpoint(ownerUserId, "/api/v1/groups/${group.groupId}/promises/me")
+
+                response.status shouldBe 200
+                data(response).path("promises").isEmpty shouldBe true
+            }
+
+            test("로그인하지 않았거나 없는 회원, 참여하지 않은 모임의 요청은 거절한다") {
+                val group = createGroup(createUser("모임장"))
+                val path = "/api/v1/groups/${group.groupId}/promises/me"
+
+                requestReadEndpoint(null, path).status shouldBe 401
+                assertError(requestReadEndpoint("0000000000000", path), ErrorCode.UNAUTHORIZED)
+                assertError(requestReadEndpoint(createUser("외부 회원"), path), ErrorCode.GROUP_NOT_FOUND)
+                assertError(requestReadEndpoint(createUser("다른 회원"), "/api/v1/groups/0000000000000/promises/me"), ErrorCode.GROUP_NOT_FOUND)
+            }
+        }
+
         context("GET /api/v1/groups/{groupId}/invite-code") {
             test("모임장과 현재 멤버에게 현재 코드를 반환하고 교체된 코드도 새로 읽는다") {
                 val ownerId = createUser("모임장")

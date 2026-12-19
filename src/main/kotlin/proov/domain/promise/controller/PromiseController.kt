@@ -6,6 +6,7 @@ import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
@@ -14,18 +15,19 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
+import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.facade.PromiseFacade
 import proov.global.common.response.ApiResponse
 
 @Tag(name = "Promise", description = "공약 API")
 @RestController
-@RequestMapping("/api/v1/promises")
+@RequestMapping("/api/v1")
 class PromiseController(
     private val promiseFacade: PromiseFacade,
 ) {
     @Operation(summary = "공약 생성 API")
-    @PostMapping
+    @PostMapping("/promises")
     fun createPromise(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @Valid @RequestBody request: CreatePromiseRequest,
@@ -36,7 +38,7 @@ class PromiseController(
     }
 
     @Operation(summary = "공약 수정 API")
-    @PutMapping("/{promiseId}")
+    @PutMapping("/promises/{promiseId}")
     fun updatePromise(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @PathVariable promiseId: String,
@@ -48,7 +50,7 @@ class PromiseController(
     }
 
     @Operation(summary = "공약 삭제 API")
-    @DeleteMapping("/{promiseId}")
+    @DeleteMapping("/promises/{promiseId}")
     fun deletePromise(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @PathVariable promiseId: String,
@@ -56,5 +58,17 @@ class PromiseController(
         promiseFacade.deletePromise(userId, promiseId)
 
         return ApiResponse.ok()
+    }
+
+    @Operation(
+        summary = "모임의 내 공약 목록 조회 API",
+        description = "모임 화면의 나의 공약 탭에 표시할 공약을 최신 생성순으로 반환합니다. 종료된 모임도 조회할 수 있습니다.",
+    )
+    @GetMapping("/groups/{groupId}/promises/me")
+    fun getMyGroupPromises(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<MyGroupPromiseListResponse>> {
+        return ApiResponse.ok(promiseFacade.getMyGroupPromises(userId, groupId))
     }
 }

@@ -40,7 +40,6 @@ class GroupRepositoryCustomImpl(
             GroupStatus.ONGOING -> joinedGroupSummaryQuery(viewerUserId)
                 .where(group.endedAt.isNull)
                 .orderBy(
-                    viewerMember.createdAt.desc(),
                     viewerMember.id.desc(),
                 )
                 .fetch()
@@ -94,7 +93,6 @@ class GroupRepositoryCustomImpl(
             .where(groupMember.groupId.eq(groupId))
             .orderBy(
                 ownerFirst(),
-                groupMember.createdAt.asc(),
                 groupMember.id.asc(),
             )
             .fetch()
@@ -104,30 +102,19 @@ class GroupRepositoryCustomImpl(
     override fun findGroupPromiseAchievements(
         groupIds: List<String>,
     ): List<GroupPromiseAchievementProjection> {
-        return queryFactory
-            .select(
-                QGroupPromiseAchievementProjection(
-                    groupMember.groupId,
-                    promise.id,
-                    promise.groupMemberId,
-                    promise.title,
-                    promise.weeklyTargetDays,
-                    promise.dailyTargetCount,
-                    promise.startsOn,
-                    promise.endsOn,
-                    user.nickname,
-                    verification.id.count(),
-                ),
-            )
-            .from(promise)
-            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
-            .join(user).on(user.id.eq(groupMember.userId))
-            .leftJoin(verification).on(verification.promiseId.eq(promise.id))
+        return promiseAchievementQuery()
             .where(groupMember.groupId.`in`(groupIds))
-            .groupBy(promise.id, groupMember.groupId, user.nickname)
-            .orderBy(
-                promise.createdAt.desc(),
-                promise.id.desc(),
+            .fetch()
+    }
+
+    override fun findMyPromiseAchievements(
+        groupId: String,
+        viewerUserId: String,
+    ): List<GroupPromiseAchievementProjection> {
+        return promiseAchievementQuery()
+            .where(
+                groupMember.groupId.eq(groupId),
+                groupMember.userId.eq(viewerUserId),
             )
             .fetch()
     }
@@ -194,6 +181,33 @@ class GroupRepositoryCustomImpl(
             )
             .where(viewerMember.userId.eq(viewerUserId))
             .groupBy(group.id, viewerMember.id)
+    }
+
+    // 공약마다 작성자와 인증 수를 묶어 최신 생성순으로 읽는 공통 부분이다.
+    private fun promiseAchievementQuery(): JPQLQuery<GroupPromiseAchievementProjection> {
+        return queryFactory
+            .select(
+                QGroupPromiseAchievementProjection(
+                    groupMember.groupId,
+                    promise.id,
+                    promise.groupMemberId,
+                    promise.title,
+                    promise.weeklyTargetDays,
+                    promise.dailyTargetCount,
+                    promise.startsOn,
+                    promise.endsOn,
+                    user.nickname,
+                    verification.id.count(),
+                ),
+            )
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(user).on(user.id.eq(groupMember.userId))
+            .leftJoin(verification).on(verification.promiseId.eq(promise.id))
+            .groupBy(promise.id, groupMember.groupId, user.nickname)
+            .orderBy(
+                promise.id.desc(),
+            )
     }
 
     private fun ownerFirst(): OrderSpecifier<Int> {
