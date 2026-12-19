@@ -21,7 +21,6 @@ import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
-import proov.global.common.pagination.CursorPage
 import proov.global.common.time.TimeZones
 import proov.global.exception.ErrorCode
 import proov.global.exception.CustomException
@@ -96,7 +95,7 @@ class GroupFacade(
         val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
         val verificationPage = groupService.getTodayVerificationPage(
-            GetGroupVerificationsCommand(groupId, null, CursorPage.DEFAULT_SIZE),
+            GetGroupVerificationsCommand(groupId, null, TODAY_VERIFICATION_PREVIEW_SIZE),
             dayStartsAt,
             nextDayStartsAt,
         )
@@ -206,5 +205,10 @@ class GroupFacade(
         // 공약 도메인의 기록을 먼저 숨긴 뒤 참여를 지운다. 같은 코드로 다시 입장해도 새 참여라 이전 기록과 이어지지 않는다.
         promiseService.deleteGroupMemberRecords(leavingGroupMember, requestedAt)
         groupService.deleteGroupMember(leavingGroupMember)
+    }
+
+    companion object {
+        // 모임 상세 화면은 오늘의 인증을 최신순으로 10개까지만 보여 준다.
+        private const val TODAY_VERIFICATION_PREVIEW_SIZE = 10
     }
 }

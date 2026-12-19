@@ -24,6 +24,7 @@ import proov.domain.group.repository.GroupRepository
 import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
+import java.time.LocalDate
 
 // TODO: 회원탈퇴 API에서 모임 참여 정리와 모임장이 소유한 모임의 종료 처리를 연동한다.
 @Service
@@ -255,6 +256,21 @@ class GroupService(
         }
 
         return groupRepository.findGroupPromiseAchievements(groupIds)
+    }
+
+    fun getFriendPromiseCards(
+        groupId: String,
+        viewerUserId: String,
+        cheerDate: LocalDate,
+    ): List<GroupPromiseAchievementProjection> {
+        return groupRepository.findFriendPromiseCards(groupId, viewerUserId, cheerDate)
+    }
+
+    fun getMyPromiseAchievements(
+        groupId: String,
+        viewerUserId: String,
+    ): List<GroupPromiseAchievementProjection> {
+        return groupRepository.findMyPromiseAchievements(groupId, viewerUserId)
     }
 
     fun getTodayVerificationPage(
