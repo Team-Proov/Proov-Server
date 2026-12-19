@@ -1001,7 +1001,8 @@ class VerificationControllerTest(
             test("내역과 나의 기록, 상세가 사진 인증의 사진을 담고 사진만 올린 인증의 내용은 null이다") {
                 val owner = user("owner")
                 val friend = user("friend")
-                val promiseId = promise(group(owner, friend), owner.id)
+                val groupId = group(owner, friend)
+                val promiseId = promise(groupId, owner.id)
                 val textVerificationId = verification(promiseId, clock.instant().minusSeconds(2))
                 val bothVerificationId = verification(promiseId, clock.instant().minusSeconds(1))
                 val photoVerificationId = verification(promiseId, clock.instant(), null)
@@ -1026,6 +1027,12 @@ class VerificationControllerTest(
                 val detail = data(getVerification(photoVerificationId, friend.id))
                 detail.path("content").isNull shouldBe true
                 assertPhoto(detail.path("photo"), photoId)
+
+                // 사진만 올린 인증은 content가 없다. 모임의 오늘의 인증도 그 인증을 포함해 정상 응답해야 한다.
+                val groupRecords = data(getPage("/api/v1/groups/$groupId/verifications", friend.id)).path("records")
+                groupRecords[0].path("verificationId").asString() shouldBe photoVerificationId
+                groupRecords[0].path("content").isNull shouldBe true
+                getPage("/api/v1/groups/$groupId", friend.id).status shouldBe 200
             }
 
             test("다른 대상에 연결한 사진과 정리 대상이 된 사진은 인증 사진으로 내려주지 않는다") {
