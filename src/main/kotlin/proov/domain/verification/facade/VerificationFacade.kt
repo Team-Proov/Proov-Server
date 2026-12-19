@@ -13,7 +13,6 @@ import proov.domain.verification.dto.command.GetMyVerificationsCommand
 import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
 import proov.domain.verification.dto.response.MyVerificationListResponse
 import proov.domain.verification.dto.response.PromiseVerificationListResponse
-import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.service.VerificationService
@@ -114,16 +113,6 @@ class VerificationFacade(
         val photos = getVerificationPhotos(listOf(verificationId))
 
         return VerificationDetailResponse.from(detail, userId, photos[verificationId]?.firstOrNull())
-    }
-
-    fun getVerificationCount(
-        userId: String,
-        promiseId: String,
-    ): VerificationCountResponse {
-        userService.getById(userId)
-        promiseService.validatePromiseViewer(userId, promiseId)
-
-        return VerificationCountResponse.of(verificationService.countByPromiseId(promiseId))
     }
 
     // 인증 ID별 사진이다. 사진이 없는 인증은 결과에 없다.

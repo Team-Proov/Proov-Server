@@ -113,12 +113,6 @@ class VerificationService(
             .mapValues { CursorPage.of(it.value, recordSize) { verification -> verification.verificationId } }
     }
 
-    fun countByPromiseId(
-        promiseId: String,
-    ): Long {
-        return verificationRepository.countByPromiseId(promiseId)
-    }
-
     fun getVerificationDetail(
         viewerId: String,
         verificationId: String,
