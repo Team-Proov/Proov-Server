@@ -23,6 +23,7 @@ import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
+import proov.domain.group.dto.response.MyGroupPromiseListResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.facade.GroupFacade
 import proov.global.common.response.ApiResponse
@@ -102,6 +103,18 @@ class GroupController(
         @PathVariable groupId: String,
     ): ResponseEntity<ApiResponse<GroupDetailResponse>> {
         return ApiResponse.ok(groupFacade.getGroupDetail(userId, groupId))
+    }
+
+    @Operation(
+        summary = "모임의 내 공약 목록 조회 API",
+        description = "모임 화면의 나의 공약 탭에 표시할 공약을 최신 생성순으로 반환합니다. 종료된 모임도 조회할 수 있습니다.",
+    )
+    @GetMapping("/{groupId}/promises/me")
+    fun getMyGroupPromises(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<MyGroupPromiseListResponse>> {
+        return ApiResponse.ok(groupFacade.getMyGroupPromises(userId, groupId))
     }
 
     @Operation(
