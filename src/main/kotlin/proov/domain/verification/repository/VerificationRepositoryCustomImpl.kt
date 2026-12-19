@@ -87,6 +87,23 @@ class VerificationRepositoryCustomImpl(
             .fetchOne() ?: VerificationCountsProjection(0, 0)
     }
 
+    // 삭제된 인증, 공약, 참여와 모임은 각 엔티티의 삭제 조건으로 빠진다.
+    override fun findPromiseIdByIdAndViewerId(
+        verificationId: String,
+        viewerUserId: String,
+    ): String? {
+        val viewerMember = QGroupMember("viewerMember")
+
+        return queryFactory.select(promise.id)
+            .from(verification)
+            .join(promise).on(promise.id.eq(verification.promiseId))
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(viewerMember).on(viewerMember.groupId.eq(group.id), viewerMember.userId.eq(viewerUserId))
+            .where(verification.id.eq(verificationId))
+            .fetchOne()
+    }
+
     override fun findPromiseVerifications(
         promiseId: String,
         cursor: String?,

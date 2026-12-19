@@ -14,12 +14,14 @@ class PromiseVerificationListResponse private constructor(
         fun from(
             page: CursorPage<VerificationProjection>,
             photos: Map<String, List<PhotoResponse>>,
+            cheeredVerificationIds: Set<String> = emptySet(),
         ): PromiseVerificationListResponse {
             // 인증 한 건에는 사진을 한 장만 붙인다. 사진이 없는 인증은 photos에 없어 null이 된다.
             val records = page.items.map { verification ->
                 VerificationResponse.from(
                     verification,
                     photos[verification.verificationId]?.firstOrNull(),
+                    verification.verificationId in cheeredVerificationIds,
                 )
             }
 

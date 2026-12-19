@@ -1,6 +1,7 @@
 package proov.domain.verification.dto.response
 
 import proov.domain.s3.dto.response.PhotoResponse
+import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.verification.dto.projection.VerificationProjection
 import java.time.Instant
 import java.time.LocalDate
@@ -17,11 +18,14 @@ class VerificationResponse private constructor(
     // 등록 당시 작성자의 시간대로 확정한 날짜다. 조회자의 시간대나 이후 회원 설정으로 다시 계산하지 않는다.
     val verificationDate: LocalDate,
     val cheers: List<VerificationCheerCountResponse>,
+    @field:Schema(description = "요청한 회원이 이 인증에 응원을 보낸 적이 있는지 여부")
+    val cheered: Boolean,
 ) {
     companion object {
         fun from(
             projection: VerificationProjection,
             photo: PhotoResponse?,
+            cheered: Boolean = false,
         ): VerificationResponse {
             return VerificationResponse(
                 verificationId = projection.verificationId,
@@ -30,6 +34,7 @@ class VerificationResponse private constructor(
                 recordedAt = projection.recordedAt,
                 verificationDate = projection.verificationDate,
                 cheers = VerificationCheerCountResponse.listFrom(projection.cheers),
+                cheered = cheered,
             )
         }
     }

@@ -7,7 +7,7 @@ import proov.domain.verification.dto.projection.VerificationProjection
 import java.time.LocalDate
 
 // 조인과 집계가 필요한 인증 조회다. 구현은 VerificationRepositoryCustomImpl(QueryDSL)에 둔다.
-// 세 메서드 모두 최근 순(ID 내림차순)으로 읽고, 다음 페이지가 있는지는 호출한 서비스가 한 건 더 읽어 판단한다.
+// 목록을 읽는 세 메서드는 모두 최근 순(ID 내림차순)으로 읽고, 다음 페이지가 있는지는 호출한 서비스가 한 건 더 읽어 판단한다.
 interface VerificationRepositoryCustom {
     // 인증 한 건을 공약, 모임, 작성자, 응원 집계와 함께 읽는다. 조회자가 같은 모임의 현재 참여자가 아니면 null이다.
     fun findVisibleDetail(
@@ -41,4 +41,10 @@ interface VerificationRepositoryCustom {
         promiseIds: List<String>,
         limitPerPromise: Int,
     ): List<VerificationProjection>
+
+    // 조회자가 인증의 공약이 있는 모임에 지금 참여 중이면 공약 ID를, 인증이 없거나 볼 수 없으면 null을 반환한다.
+    fun findPromiseIdByIdAndViewerId(
+        verificationId: String,
+        viewerUserId: String,
+    ): String?
 }

@@ -1,12 +1,12 @@
 package proov.domain.promise.entity
 
 import io.hypersistence.utils.hibernate.id.Tsid
-import jakarta.persistence.Column
 import jakarta.persistence.CollectionTable
+import jakarta.persistence.Column
 import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
-import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.EnumType
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.JoinColumn
@@ -114,6 +114,28 @@ class Promise private constructor(
             targetCount: Long,
         ): Int {
             return (verificationCount * 100.0 / targetCount).coerceAtMost(100.0).roundToInt()
+        }
+
+        // 공약 전체 기간에 채워야 하는 목표 인증 횟수다. 월요일부터 일요일까지를 한 주로 보고,
+        // 공약에 포함된 날이 주간 목표 일수보다 적은 주는 포함된 날만큼만 목표에 넣는다.
+        fun targetVerificationCount(
+            startsOn: LocalDate,
+            endsOn: LocalDate,
+            weeklyTargetDays: Int,
+            dailyTargetCount: Int,
+        ): Long {
+            var weekStart = startsOn
+            var targetDays = 0L
+
+            // 첫 주와 마지막 주는 공약에 포함된 날짜 수만큼만 목표에 넣는다.
+            while (!weekStart.isAfter(endsOn)) {
+                val weekEnd = minOf(weekStart.with(DayOfWeek.SUNDAY), endsOn)
+                val daysInPromise = ChronoUnit.DAYS.between(weekStart, weekEnd) + 1
+                targetDays += minOf(weeklyTargetDays.toLong(), daysInPromise)
+                weekStart = weekEnd.plusDays(1)
+            }
+
+            return targetDays * dailyTargetCount
         }
 
         fun create(
@@ -254,24 +276,8 @@ class Promise private constructor(
         revisionCount++
     }
 
-    // 공약 전체 기간에 채워야 하는 목표 인증 횟수다. 월요일부터 일요일까지를 한 주로 보고,
-    // 공약에 포함된 날이 주간 목표 일수보다 적은 주는 포함된 날만큼만 목표에 넣는다.
+    // 모임 목록과 상세에서 사용하는 공통 계산에 현재 공약 설정을 넘긴다.
     fun targetVerificationCount(): Long {
-        var weekStart = startsOn
-        var targetDays = 0L
-        while (!weekStart.isAfter(endsOn)) {
-            val weekEnd = minOf(
-                weekStart.with(DayOfWeek.SUNDAY),
-                endsOn,
-            )
-            val daysInPromise = ChronoUnit.DAYS.between(weekStart, weekEnd) + 1
-            targetDays += minOf(
-                weeklyTargetDays.toLong(),
-                daysInPromise,
-            )
-            weekStart = weekEnd.plusDays(1)
-        }
-
-        return targetDays * dailyTargetCount
+        return targetVerificationCount(startsOn, endsOn, weeklyTargetDays, dailyTargetCount)
     }
 }

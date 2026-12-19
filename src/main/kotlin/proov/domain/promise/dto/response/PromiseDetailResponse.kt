@@ -1,8 +1,8 @@
 package proov.domain.promise.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.promise.dto.projection.VisiblePromiseProjection
-import proov.domain.promise.dto.PromiseActivity
+import proov.domain.promise.dto.projection.PromiseDetailProjection
+import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import java.time.LocalDate
@@ -13,7 +13,7 @@ class PromiseDetailResponse private constructor(
     val groupName: String,
     val ownerNickname: String,
 
-    @field:Schema(description = "요청한 회원이 공약 작성자인지 여부. 수정과 삭제 버튼 표시 기준")
+    @field:Schema(description = "요청한 회원이 공약 작성자인지 여부")
     val isMine: Boolean,
 
     val promiseTitle: String,
@@ -38,19 +38,19 @@ class PromiseDetailResponse private constructor(
 ) {
     companion object {
         fun from(
-            detail: VisiblePromiseProjection,
-            activity: PromiseActivity,
-            viewerId: String,
+            promiseDetail: PromiseDetailProjection,
+            verificationStatistics: PromiseVerificationStatistics,
+            viewerUserId: String,
         ): PromiseDetailResponse {
-            val promise = detail.promise
+            val promise = promiseDetail.promise
             val targetVerificationCount = promise.targetVerificationCount()
 
             return PromiseDetailResponse(
                 promiseId = promise.id,
-                groupId = detail.groupId,
-                groupName = detail.groupName,
-                ownerNickname = detail.ownerNickname,
-                isMine = detail.ownerId == viewerId,
+                groupId = promiseDetail.groupId,
+                groupName = promiseDetail.groupName,
+                ownerNickname = promiseDetail.ownerNickname,
+                isMine = promiseDetail.authorUserId == viewerUserId,
                 promiseTitle = promise.title,
                 verificationMethods = promise.verificationMethods.toSet(),
                 startsOn = promise.startsOn,
@@ -59,10 +59,10 @@ class PromiseDetailResponse private constructor(
                 dailyTargetCount = promise.dailyTargetCount,
                 revisionCount = promise.revisionCount,
                 remainingRevisionCount = Promise.MAX_REVISIONS - promise.revisionCount,
-                verificationCount = activity.verificationCount,
+                verificationCount = verificationStatistics.verificationCount,
                 targetVerificationCount = targetVerificationCount,
-                achievementRate = Promise.achievementRate(activity.verificationCount, targetVerificationCount),
-                currentStreakDays = activity.currentStreakDays,
+                achievementRate = Promise.achievementRate(verificationStatistics.verificationCount, targetVerificationCount),
+                currentStreakDays = verificationStatistics.currentStreakDays,
             )
         }
     }

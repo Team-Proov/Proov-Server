@@ -12,7 +12,7 @@ class VerificationCreatedResponse private constructor(
     val verificationId: String,
     val promiseId: String,
 
-    @field:Schema(description = "공약이 속한 모임 ID. 완료 화면에서 모임으로 이동할 때 사용")
+    @field:Schema(description = "공약이 속한 모임 ID")
     val groupId: String,
 
     val recordedAt: Instant,
@@ -36,12 +36,9 @@ class VerificationCreatedResponse private constructor(
             verification: Verification,
             groupId: String,
             promise: Promise,
-            previousCounts: VerificationCountsProjection,
+            verificationCounts: VerificationCountsProjection,
         ): VerificationCreatedResponse {
             val targetVerificationCount = promise.targetVerificationCount()
-
-            // 집계는 저장 직전에 읽은 값이다. 방금 저장한 인증 한 건을 더해 등록 후의 수로 만든다.
-            val verificationCount = previousCounts.totalCount + 1
 
             return VerificationCreatedResponse(
                 verificationId = verification.id,
@@ -49,10 +46,10 @@ class VerificationCreatedResponse private constructor(
                 groupId = groupId,
                 recordedAt = verification.recordedAt,
                 verificationDate = verification.verificationDate,
-                todayVerificationCount = previousCounts.todayCount + 1,
+                todayVerificationCount = verificationCounts.todayVerificationCount,
                 dailyTargetCount = promise.dailyTargetCount,
-                previousAchievementRate = Promise.achievementRate(previousCounts.totalCount, targetVerificationCount),
-                achievementRate = Promise.achievementRate(verificationCount, targetVerificationCount),
+                previousAchievementRate = Promise.achievementRate(verificationCounts.verificationCount - 1, targetVerificationCount),
+                achievementRate = Promise.achievementRate(verificationCounts.verificationCount, targetVerificationCount),
             )
         }
     }

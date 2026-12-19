@@ -54,7 +54,21 @@ class VerificationService(
         return verificationRepository.save(Verification.create(promise.id, command.content, recordedAt, verificationDate))
     }
 
-    // 공약 하나의 인증 내역 한 페이지다. 조회 권한은 파사드가 먼저 확인한다.
+    // 볼 수 없는 인증과 없는 인증을 구분하지 않아 인증이 있는지 드러내지 않는다.
+    fun getPromiseIdForViewer(
+        viewerUserId: String,
+        verificationId: String,
+    ): String {
+        return verificationRepository.findPromiseIdByIdAndViewerId(verificationId, viewerUserId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+    }
+
+    fun getVerification(
+        verificationId: String,
+        promiseId: String,
+    ): Verification {
+        return verificationRepository.findByIdAndPromiseId(verificationId, promiseId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+    }
+
     fun getPromiseVerifications(
         command: GetPromiseVerificationsCommand,
     ): CursorPage<VerificationProjection> {

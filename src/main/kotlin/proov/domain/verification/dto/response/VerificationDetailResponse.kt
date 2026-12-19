@@ -15,7 +15,7 @@ class VerificationDetailResponse private constructor(
     val groupName: String,
     val ownerNickname: String,
 
-    @field:Schema(description = "요청한 회원이 이 인증의 작성자인지 여부. 친구의 인증이면 응원 보내기 버튼을 표시")
+    @field:Schema(description = "요청한 회원이 인증 작성자인지 여부")
     val isMine: Boolean,
 
     val content: String?,
@@ -27,12 +27,16 @@ class VerificationDetailResponse private constructor(
 
     @field:Schema(description = "이 인증이 받은 응원의 유형별 건수. 받은 응원이 없으면 빈 목록")
     val cheers: List<VerificationCheerCountResponse>,
+
+    @field:Schema(description = "요청한 회원이 이 인증에 응원을 보낸 적이 있는지 여부")
+    val cheered: Boolean,
 ) {
     companion object {
         fun from(
             detail: VerificationDetailProjection,
             viewerId: String,
             photo: PhotoResponse?,
+            cheered: Boolean,
         ): VerificationDetailResponse {
             return VerificationDetailResponse(
                 verificationId = detail.verificationId,
@@ -47,6 +51,7 @@ class VerificationDetailResponse private constructor(
                 recordedAt = detail.recordedAt,
                 verificationDate = detail.verificationDate,
                 cheers = VerificationCheerCountResponse.listFrom(detail.cheers),
+                cheered = cheered,
             )
         }
     }

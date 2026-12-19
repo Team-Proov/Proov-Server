@@ -5,17 +5,25 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.group.dto.request.CreateGroupRequest
+import proov.domain.group.dto.request.GetGroupVerificationsRequest
 import proov.domain.group.dto.request.GetInviteCodeInfoRequest
 import proov.domain.group.dto.request.JoinGroupRequest
 import proov.domain.group.dto.response.GroupCreatedResponse
-import proov.domain.group.dto.response.JoinedGroupResponse
+import proov.domain.group.dto.response.GroupDetailResponse
+import proov.domain.group.dto.response.GroupListResponse
+import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
+import proov.domain.group.dto.response.InviteCodeResponse
+import proov.domain.group.dto.response.JoinedGroupResponse
+import proov.domain.group.enums.GroupStatus
 import proov.domain.group.facade.GroupFacade
 import proov.global.common.response.ApiResponse
 
@@ -70,5 +78,56 @@ class GroupController(
         val joinGroupCommand = request.toCommand(groupId)
 
         return ApiResponse.ok(groupFacade.joinGroup(userId, joinGroupCommand))
+    }
+
+    @Operation(
+        summary = "내 모임 목록 조회 API",
+        description = "현재 참여 중인 모임을 모두 반환합니다. ONGOING은 참여 최신순, ENDED는 종료 최신순이며 기본값은 ONGOING입니다.",
+    )
+    @GetMapping
+    fun getMyGroups(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @RequestParam(defaultValue = "ONGOING") status: GroupStatus,
+    ): ResponseEntity<ApiResponse<GroupListResponse>> {
+        return ApiResponse.ok(groupFacade.getMyGroups(userId, status))
+    }
+
+    @Operation(
+        summary = "모임 상세 조회 API",
+        description = "현재 참여자에게 모임 정보, 멤버, 공약과 오늘의 인증 첫 페이지를 반환합니다. 종료된 모임도 조회할 수 있습니다.",
+    )
+    @GetMapping("/{groupId}")
+    fun getGroupDetail(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<GroupDetailResponse>> {
+        return ApiResponse.ok(groupFacade.getGroupDetail(userId, groupId))
+    }
+
+    @Operation(
+        summary = "모임 초대 코드 조회 API",
+        description = "현재 참여자가 진행 중인 모임의 초대 코드를 조회합니다. 종료된 모임은 GROUP_ENDED로 응답합니다.",
+    )
+    @GetMapping("/{groupId}/invite-code")
+    fun getInviteCode(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<InviteCodeResponse>> {
+        return ApiResponse.ok(groupFacade.getInviteCode(userId, groupId))
+    }
+
+    @Operation(
+        summary = "모임 오늘의 인증 조회 API",
+        description = "조회한 회원 시간대의 오늘 등록된 인증을 ID 최신순으로 읽습니다. 모임 상세의 nextTodayVerificationsCursor를 cursor로 보내 이어 읽을 수 있습니다.",
+    )
+    @GetMapping("/{groupId}/verifications")
+    fun getTodayVerifications(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+        @Valid request: GetGroupVerificationsRequest,
+    ): ResponseEntity<ApiResponse<GroupVerificationListResponse>> {
+        val getGroupVerificationsCommand = request.toCommand(groupId)
+
+        return ApiResponse.ok(groupFacade.getTodayVerifications(userId, getGroupVerificationsCommand))
     }
 }

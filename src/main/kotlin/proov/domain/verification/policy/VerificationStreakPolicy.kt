@@ -23,24 +23,4 @@ object VerificationStreakPolicy {
 
         return streakDays
     }
-
-    // 지금까지 가장 길게 이어진 일수다. 인증한 날이 없으면 0이다.
-    fun longestStreakDays(
-        verifiedDates: Collection<LocalDate>,
-    ): Int {
-        var longestDays = 0
-        var streakDays = 0
-        var previousDate: LocalDate? = null
-        for (verifiedDate in verifiedDates.toSortedSet()) {
-            streakDays = if (previousDate != null && previousDate.plusDays(1) == verifiedDate) {
-                streakDays + 1
-            } else {
-                1
-            }
-            longestDays = maxOf(longestDays, streakDays)
-            previousDate = verifiedDate
-        }
-
-        return longestDays
-    }
 }

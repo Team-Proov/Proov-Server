@@ -4,6 +4,8 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManager
+import jakarta.persistence.EntityManagerFactory
+import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpMethod
@@ -12,23 +14,24 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
-import proov.domain.cheer.entity.Cheer
 import proov.domain.cheer.enums.CheerType
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
-import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.JsonNode
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -36,6 +39,12 @@ import java.time.ZoneId
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import proov.fixtures.groupFixture
+import proov.fixtures.groupMemberFixture
+import proov.fixtures.promiseFixture
+import proov.fixtures.userFixture
+import proov.fixtures.verificationCheerFixture
+import proov.fixtures.verificationFixture
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -44,14 +53,19 @@ class PromiseControllerTest(
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val transaction: TransactionTemplate,
     @Autowired private val entityManager: EntityManager,
+    @Autowired private val entityManagerFactory: EntityManagerFactory,
     @Autowired private val database: JdbcTemplate,
     @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
     private val today get() = clock.instant().atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
     private val basePath = "/api/v1/promises"
+    private val detailTimeZone = ZoneId.of("Asia/Seoul")
+    private val detailReferenceDate = LocalDate.of(2026, 12, 12)
+    private var detailGroupSequence = 0
 
     init {
         beforeEach {
+            detailGroupSequence = 0
             clock.reset(Instant.parse("2026-12-12T03:00:00Z"))
         }
 
@@ -560,6 +574,241 @@ class PromiseControllerTest(
                 executor.awaitTermination(15, TimeUnit.SECONDS) shouldBe true
             }
         }
+
+        test("공약 상세는 인증 수와 무관하게 네 번의 SQL로 읽고 외부 회원은 집계 전에 거절한다") {
+            val owner = account("owner")
+            val outsider = account("outsider")
+            val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
+            repeat(30) { createDetailVerification(promiseId, clock.instant().minusSeconds(it.toLong())) }
+
+            val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+            statistics.isStatisticsEnabled = true
+            try {
+                statistics.clear()
+                getPromiseDetail(owner.id, promiseId).path("verificationCount").asLong() shouldBe 30L
+                statistics.prepareStatementCount shouldBe 4L
+
+                statistics.clear()
+                call(HttpMethod.GET, promiseDetailPath(promiseId), outsider.id).status shouldBe 404
+                statistics.prepareStatementCount shouldBe 2L
+            } finally {
+                statistics.isStatisticsEnabled = false
+            }
+        }
+
+        context("공약 상세 조회 API") {
+            test("작성자의 최신 설정과 남은 수정 횟수 및 빈 인증 지표를 반환한다") {
+                val owner = account("owner")
+                val groupId = createDetailGroup(owner)
+                val promiseId = createDetailPromise(groupId, owner.id)
+
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId", "groupId", "groupName", "ownerNickname", "isMine", "promiseTitle", "verificationMethods",
+                    "startsOn", "endsOn", "weeklyTargetDays", "dailyTargetCount", "revisionCount", "remainingRevisionCount",
+                    "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays",
+                )
+                detail.path("promiseId").asString() shouldBe promiseId
+                detail.path("groupId").asString() shouldBe groupId
+                detail.path("groupName").asString() shouldBe "책 읽는 모임"
+                detail.path("ownerNickname").asString() shouldBe "owner"
+                detail.path("isMine").asBoolean() shouldBe true
+                detail.path("promiseTitle").asString() shouldBe "책 읽기"
+                detail.path("verificationMethods").values().map { it.asString() } shouldBe listOf("TEXT")
+                detail.path("startsOn").asString() shouldBe "2026-12-12"
+                detail.path("endsOn").asString() shouldBe "2027-01-08"
+                detail.path("weeklyTargetDays").asInt() shouldBe 7
+                detail.path("dailyTargetCount").asInt() shouldBe 1
+                detail.path("revisionCount").asInt() shouldBe 0
+                detail.path("remainingRevisionCount").asInt() shouldBe 3
+                detail.path("verificationCount").asLong() shouldBe 0L
+                detail.path("targetVerificationCount").asLong() shouldBe 28L
+                detail.path("achievementRate").asInt() shouldBe 0
+                detail.path("currentStreakDays").asInt() shouldBe 0
+            }
+
+            test("같은 모임 친구는 조회할 수 있지만 isMine은 false이고 종료된 모임의 공약도 계속 조회할 수 있다") {
+                val owner = account("owner")
+                val friend = account("friend")
+                val groupId = createDetailGroup(owner, friend)
+                val promiseId = createDetailPromise(groupId, owner.id)
+
+                getPromiseDetail(friend.id, promiseId).path("isMine").asBoolean() shouldBe false
+                transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
+                getPromiseDetail(friend.id, promiseId).path("ownerNickname").asString() shouldBe "owner"
+            }
+
+            test("모임 외부 회원과 없는 공약은 같은 404로 응답한다") {
+                val owner = account("owner")
+                val outsider = account("outsider")
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
+                for ((userId, id) in listOf(outsider.id to promiseId, owner.id to "missing-promise")) {
+                    val response = mockMvc.perform(get(promiseDetailPath(id)).with(jwt().jwt { it.subject(userId) })).andReturn().response
+                    response.status shouldBe 404
+                    jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "PROMISE_NOT_FOUND"
+                }
+            }
+
+            test("로그인하지 않았거나 JWT의 회원이 없으면 401로 응답한다") {
+                mockMvc.perform(get(promiseDetailPath("missing"))).andReturn().response.status shouldBe 401
+                mockMvc.perform(get(promiseDetailPath("missing")).with(jwt().jwt { it.subject("missing-user") })).andReturn().response.status shouldBe 401
+            }
+
+            test("삭제한 공약과 현재 모임 참여를 종료한 회원에게는 상세를 노출하지 않는다") {
+                val owner = account("owner")
+                val friend = account("friend")
+                val groupId = createDetailGroup(owner, friend)
+                val promiseId = createDetailPromise(groupId, owner.id)
+                transaction.executeWithoutResult { entityManager.remove(findDetailGroupMember(groupId, friend.id)) }
+                mockMvc.perform(get(promiseDetailPath(promiseId)).with(jwt().jwt { it.subject(friend.id) })).andReturn().response.status shouldBe 404
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Promise::class.java, promiseId)) }
+                mockMvc.perform(get(promiseDetailPath(promiseId)).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
+            }
+
+            test("수정 전 인증도 누적하고 부분 주차의 목표와 현재 연속 인증 일수를 계산한다") {
+                val owner = account("owner")
+                val start = LocalDate.of(2026, 12, 5)
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, start, start.plusDays(9), 2, 2)
+                for (days in listOf(1L, 1L, 2L, 4L)) {
+                    createDetailVerification(promiseId, detailReferenceDate.minusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant())
+                }
+
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("verificationCount").asLong() shouldBe 4L
+                detail.path("targetVerificationCount").asLong() shouldBe 10L
+                detail.path("achievementRate").asInt() shouldBe 40
+                detail.path("currentStreakDays").asInt() shouldBe 2
+            }
+
+            test("연속 인증 일수의 오늘은 조회한 회원이 아닌 작성자의 시간대로 정하고 같은 날은 한 번만 센다") {
+                val losAngeles = ZoneId.of("America/Los_Angeles")
+                val owner = account("owner", losAngeles)
+                val seoulFriend = account("friend")
+                val promiseId = createDetailPromise(createDetailGroup(owner, seoulFriend), owner.id)
+
+                // 서울은 12일 정오지만 작성자가 있는 로스앤젤레스는 11일 저녁이다. 로스앤젤레스의 10일 0시는 08:00Z다.
+                createDetailVerification(promiseId, Instant.parse("2026-12-10T07:59:59Z"), losAngeles)
+                createDetailVerification(promiseId, Instant.parse("2026-12-10T08:00:00Z"), losAngeles)
+                createDetailVerification(promiseId, Instant.parse("2026-12-10T08:00:01Z"), losAngeles)
+
+                // 조회한 친구의 서울 날짜를 오늘로 삼으면 어제인 11일에 인증이 없어 0일이 된다.
+                for (viewerId in listOf(owner.id, seoulFriend.id)) {
+                    val detail = getPromiseDetail(viewerId, promiseId)
+                    detail.path("verificationCount").asLong() shouldBe 3L
+                    detail.path("currentStreakDays").asInt() shouldBe 2
+                }
+            }
+
+            test("작성자가 시간대를 옮겨도 지난 인증의 날짜를 다시 계산하지 않아 연속 인증 일수가 바뀌지 않는다") {
+                val rome = ZoneId.of("Europe/Rome")
+                val owner = account("owner", rome)
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, detailReferenceDate.minusDays(7))
+
+                // 로마에서 9일 밤과 11일 낮에 인증했다. 서울 시각으로 다시 나누면 10일과 11일이 되어 이틀 연속으로 보인다.
+                createDetailVerification(promiseId, Instant.parse("2026-12-09T20:00:00Z"), rome)
+                createDetailVerification(promiseId, Instant.parse("2026-12-11T10:00:00Z"), rome)
+                getPromiseDetail(owner.id, promiseId).path("currentStreakDays").asInt() shouldBe 1
+
+                transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(detailTimeZone) }
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("currentStreakDays").asInt() shouldBe 1
+                detail.path("verificationCount").asLong() shouldBe 2L
+            }
+
+            test("시간대를 정하지 않은 작성자는 서울 자정으로 날짜를 나눈다") {
+                val owner = account("owner")
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
+                val seoulMidnight = detailReferenceDate.atStartOfDay(detailTimeZone).toInstant()
+                createDetailVerification(promiseId, seoulMidnight.minusSeconds(1))
+                createDetailVerification(promiseId, seoulMidnight)
+
+                getPromiseDetail(owner.id, promiseId).path("currentStreakDays").asInt() shouldBe 2
+            }
+
+            test("오늘 인증이 없어도 어제까지 이어진 일수는 유지하고 어제도 없으면 0으로 돌아간다") {
+                val owner = account("owner")
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, detailReferenceDate.minusDays(7))
+                for (days in listOf(1L, 2L, 3L, 5L)) {
+                    createDetailVerification(promiseId, detailReferenceDate.minusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant())
+                }
+
+                getPromiseDetail(owner.id, promiseId).path("currentStreakDays").asInt() shouldBe 3
+                clock.advance(Duration.ofDays(1))
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("currentStreakDays").asInt() shouldBe 0
+                detail.path("verificationCount").asLong() shouldBe 4L
+            }
+
+            test("목표 초과 인증을 누적하되 달성률은 100을 넘기지 않고 삭제한 인증은 제외한다") {
+                val owner = account("owner")
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, detailReferenceDate, detailReferenceDate.plusDays(2))
+                repeat(4) { createDetailVerification(promiseId, clock.instant()) }
+                val removedId = createDetailVerification(promiseId, clock.instant())
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Verification::class.java, removedId)) }
+
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("verificationCount").asLong() shouldBe 4L
+                detail.path("targetVerificationCount").asLong() shouldBe 3L
+                detail.path("achievementRate").asInt() shouldBe 100
+                detail.path("currentStreakDays").asInt() shouldBe 1
+            }
+        }
+    }
+
+    private fun promiseDetailPath(
+        promiseId: String,
+    ): String {
+        return "/api/v1/promises/$promiseId"
+    }
+
+    private fun getPromiseDetail(
+        userId: String,
+        promiseId: String,
+    ): JsonNode {
+        val response = mockMvc.perform(get(promiseDetailPath(promiseId)).with(jwt().jwt { it.subject(userId) })).andReturn().response
+        response.status shouldBe 200
+
+        return jsonMapper.readTree(response.contentAsByteArray).path("data")
+    }
+
+    private fun createDetailGroup(vararg users: User): String {
+        return group("PD%06d".format(++detailGroupSequence), *users)
+    }
+
+    private fun createDetailPromise(
+        groupId: String,
+        userId: String,
+        start: LocalDate = detailReferenceDate,
+        end: LocalDate = start.plusDays(27),
+        weeklyDays: Int = 7,
+        dailyCount: Int = 1,
+    ): String {
+        return transaction.execute {
+            val promise = promiseFixture(findDetailGroupMember(groupId, userId).id, "책 읽기", start, end, weeklyDays, dailyCount)
+            entityManager.persist(promise)
+            promise.id
+        }
+    }
+
+    private fun findDetailGroupMember(
+        groupId: String,
+        userId: String,
+    ): GroupMember {
+        return entityManager.createQuery("from GroupMember where groupId = :groupId and userId = :userId", GroupMember::class.java)
+            .setParameter("groupId", groupId).setParameter("userId", userId).singleResult
+    }
+
+    private fun createDetailVerification(
+        promiseId: String,
+        verifiedAt: Instant,
+        timeZone: ZoneId = detailTimeZone,
+    ): String {
+        return transaction.execute {
+            val verifiedOn = verifiedAt.atZone(timeZone).toLocalDate()
+            val verification = verificationFixture(promiseId, verifiedAt, "이전 설정에서도 기록한 책 읽기 인증입니다.", verifiedOn)
+            entityManager.persist(verification)
+            verification.id
+        }
     }
 
     private fun createRequest(
@@ -625,7 +874,7 @@ class PromiseControllerTest(
         zoneId: ZoneId? = null,
     ): User {
         return transaction.execute {
-            val user = User.create(SocialProvider.GOOGLE, name, name)
+            val user = userFixture(SocialProvider.GOOGLE, name, name)
             if (zoneId != null) {
                 user.updateTimeZone(zoneId)
             }
@@ -639,9 +888,9 @@ class PromiseControllerTest(
         vararg members: User,
     ): String {
         return transaction.execute {
-            val group = Group.create("책 읽는 모임", inviteCode, 10)
+            val group = groupFixture(inviteCode)
             entityManager.persist(group)
-            members.forEach { entityManager.persist(GroupMember.create(group.id, it.id)) }
+            members.forEach { entityManager.persist(groupMemberFixture(group.id, it.id)) }
             group.id
         }
     }
@@ -653,10 +902,10 @@ class PromiseControllerTest(
     ): String {
         return transaction.execute {
             val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 기록입니다.", verifiedAt, verifiedOn)
+            val verification = verificationFixture(promiseId, verifiedAt, "오늘의 책 읽기 실천 인증 기록입니다.", verifiedOn)
             entityManager.persist(verification)
             if (senderId != null) {
-                entityManager.persist(Cheer.createForVerification(senderId, verification, CheerType.GREAT_JOB))
+                entityManager.persist(verificationCheerFixture(senderId, verification, CheerType.GREAT_JOB))
             }
             verification.id
         }
