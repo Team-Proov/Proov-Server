@@ -8,7 +8,6 @@ import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
-import proov.domain.group.dto.projection.GroupPromiseCardProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
@@ -227,7 +226,7 @@ class GroupService(
         groupId: String,
         viewerUserId: String,
         cheerDate: LocalDate,
-    ): List<GroupPromiseCardProjection> {
+    ): List<GroupPromiseAchievementProjection> {
         return groupRepository.findGroupPromiseCards(groupId, viewerUserId, cheerDate)
     }
 

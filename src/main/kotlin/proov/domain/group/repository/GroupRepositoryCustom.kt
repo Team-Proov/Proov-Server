@@ -2,7 +2,6 @@ package proov.domain.group.repository
 
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
-import proov.domain.group.dto.projection.GroupPromiseCardProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.entity.Group
@@ -38,7 +37,7 @@ interface GroupRepositoryCustom {
         groupId: String,
         viewerUserId: String,
         cheerDate: LocalDate,
-    ): List<GroupPromiseCardProjection>
+    ): List<GroupPromiseAchievementProjection>
 
     fun findGroupVerifications(
         groupId: String,

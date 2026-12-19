@@ -1,18 +1,18 @@
 package proov.domain.group.repository
 
+import com.querydsl.core.types.Expression
 import com.querydsl.core.types.OrderSpecifier
 import com.querydsl.core.types.dsl.CaseBuilder
+import com.querydsl.core.types.dsl.Expressions
 import com.querydsl.jpa.JPQLQuery
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
-import proov.domain.group.dto.projection.GroupPromiseCardProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.projection.QGroupMemberProfileProjection
 import proov.domain.group.dto.projection.QGroupPromiseAchievementProjection
-import proov.domain.group.dto.projection.QGroupPromiseCardProjection
 import proov.domain.group.dto.projection.QGroupVerificationRecordProjection
 import proov.domain.group.dto.projection.QJoinedGroupSummaryProjection
 import proov.domain.group.entity.Group
@@ -109,7 +109,8 @@ class GroupRepositoryCustomImpl(
         groupIds: List<String>,
     ): List<GroupPromiseAchievementProjection> {
         return promiseAchievementQuery()
-            .select(achievementProjection())
+            // 모임 목록은 평균 달성률만 써서 응원 여부를 묻지 않는다.
+            .select(achievementProjection(Expressions.FALSE))
             .where(groupMember.groupId.`in`(groupIds))
             .fetch()
     }
@@ -120,19 +121,14 @@ class GroupRepositoryCustomImpl(
         groupId: String,
         viewerUserId: String,
         cheerDate: LocalDate,
-    ): List<GroupPromiseCardProjection> {
+    ): List<GroupPromiseAchievementProjection> {
         return promiseAchievementQuery()
             .leftJoin(cheer).on(
                 cheer.promiseId.eq(promise.id),
                 cheer.senderUserId.eq(viewerUserId),
                 cheer.promiseCheerDate.eq(cheerDate),
             )
-            .select(
-                QGroupPromiseCardProjection(
-                    achievementProjection(),
-                    cheer.id.count().gt(0L),
-                ),
-            )
+            .select(achievementProjection(cheer.id.count().gt(0L)))
             .where(groupMember.groupId.eq(groupId))
             .fetch()
     }
@@ -214,7 +210,9 @@ class GroupRepositoryCustomImpl(
             )
     }
 
-    private fun achievementProjection(): QGroupPromiseAchievementProjection {
+    private fun achievementProjection(
+        cheeredToday: Expression<Boolean>,
+    ): QGroupPromiseAchievementProjection {
         return QGroupPromiseAchievementProjection(
             groupMember.groupId,
             promise.id,
@@ -226,6 +224,7 @@ class GroupRepositoryCustomImpl(
             promise.endsOn,
             user.nickname,
             verification.id.count(),
+            cheeredToday,
         )
     }
 
