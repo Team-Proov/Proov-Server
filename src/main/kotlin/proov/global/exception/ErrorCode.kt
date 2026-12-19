@@ -43,7 +43,6 @@ enum class ErrorCode(
     VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "인증을 찾을 수 없거나 해당 공약에 속한 인증이 아니에요."),
     INVITE_CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "사용할 수 있는 초대 코드를 찾지 못했어요. 코드를 다시 확인하거나 모임장에게 새 코드를 받아 주세요."),
     PHOTO_NOT_FOUND(HttpStatus.NOT_FOUND, "사진을 찾을 수 없어요. 사진을 다시 올려 주세요."),
-    GROUP_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "모임에서 해당 멤버를 찾을 수 없어요."),
 
     // 405 Method Not Allowed
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),

@@ -1,5 +1,6 @@
 package proov.domain.group.dto.response
 
+import proov.domain.s3.dto.response.PhotoResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
@@ -14,6 +15,9 @@ import java.time.LocalDate
 class GroupDetailResponse private constructor(
     val groupId: String,
     val groupName: String,
+
+    @field:Schema(description = "모임 대표 이미지. 기본 이미지면 null")
+    val coverPhoto: PhotoResponse?,
 
     @field:Schema(description = "모임장을 포함한 최대 참여 인원")
     val maxMemberCount: Int,
@@ -54,22 +58,28 @@ class GroupDetailResponse private constructor(
             members: List<GroupMemberProfileProjection>,
             promises: List<GroupPromiseAchievementProjection>,
             verificationPage: CursorPage<GroupVerificationRecordProjection>,
+            coverPhoto: PhotoResponse?,
+            profilePhotos: Map<String, PhotoResponse>,
+            verificationPhotos: Map<String, PhotoResponse>,
         ): GroupDetailResponse {
             val (myPromises, friendPromises) = promises.partition { it.groupMemberId == groupSummary.myGroupMemberId }
 
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
+                coverPhoto = coverPhoto,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,
                 averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
                 endedAt = groupSummary.endedAt,
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
-                members = members.map(MemberProfile::from),
+                members = members.map { MemberProfile.from(it, profilePhotos[it.userId]) },
                 myPromises = myPromises.map(PromiseSummary::from),
                 friendPromises = friendPromises.map(PromiseSummary::from),
-                todayVerifications = verificationPage.items.map(GroupVerificationResponse::from),
+                todayVerifications = verificationPage.items.map {
+                    GroupVerificationResponse.from(it, verificationPhotos[it.verificationId])
+                },
                 nextTodayVerificationsCursor = verificationPage.nextCursor,
             )
         }
@@ -83,15 +93,20 @@ class GroupDetailResponse private constructor(
 
         val memberNickname: String,
         val memberRole: GroupMemberRole,
+
+        @field:Schema(description = "멤버 프로필 사진. 기본 이미지면 null")
+        val profilePhoto: PhotoResponse?,
     ) {
         companion object {
             fun from(
                 memberProfile: GroupMemberProfileProjection,
+                profilePhoto: PhotoResponse?,
             ): MemberProfile {
                 return MemberProfile(
                     groupMemberId = memberProfile.groupMemberId,
                     memberNickname = memberProfile.memberNickname,
                     memberRole = memberProfile.memberRole,
+                    profilePhoto = profilePhoto,
                 )
             }
         }

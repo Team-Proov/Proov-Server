@@ -1,5 +1,6 @@
 package proov.domain.group.dto.response
 
+import proov.domain.s3.dto.response.PhotoResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
@@ -12,10 +13,15 @@ class GroupListResponse private constructor(
         fun from(
             summaries: List<JoinedGroupSummaryProjection>,
             promises: List<GroupPromiseAchievementProjection>,
+            coverPhotos: Map<String, PhotoResponse>,
         ): GroupListResponse {
             val promisesByGroup = promises.groupBy { it.groupId }
 
-            return GroupListResponse(summaries.map { GroupSummary.from(it, promisesByGroup[it.groupId].orEmpty()) })
+            val groups = summaries.map {
+                GroupSummary.from(it, promisesByGroup[it.groupId].orEmpty(), coverPhotos[it.groupId])
+            }
+
+            return GroupListResponse(groups)
         }
     }
 
@@ -36,11 +42,15 @@ class GroupListResponse private constructor(
 
         @field:Schema(description = "모임 종료 일시. 진행 중인 모임은 null")
         val endedAt: Instant?,
+
+        @field:Schema(description = "모임 대표 이미지. 기본 이미지면 null")
+        val coverPhoto: PhotoResponse?,
     ) {
         companion object {
             fun from(
                 groupSummary: JoinedGroupSummaryProjection,
                 promises: List<GroupPromiseAchievementProjection>,
+                coverPhoto: PhotoResponse?,
             ): GroupSummary {
                 return GroupSummary(
                     groupId = groupSummary.groupId,
@@ -49,6 +59,7 @@ class GroupListResponse private constructor(
                     currentMemberCount = groupSummary.currentMemberCount,
                     averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
                     endedAt = groupSummary.endedAt,
+                    coverPhoto = coverPhoto,
                 )
             }
         }

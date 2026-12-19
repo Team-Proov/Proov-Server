@@ -1,5 +1,7 @@
 package proov.domain.group.service
 
+import proov.domain.group.repository.InviteCodeInfo
+import proov.domain.s3.dto.response.PhotoResponse
 import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -14,7 +16,6 @@ import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupJoinRejectedResponse
-import proov.domain.group.dto.response.GroupUpdatedResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.entity.Group
@@ -55,6 +56,7 @@ class GroupService(
     fun join(
         userId: String,
         command: JoinGroupCommand,
+        coverPhotoReader: (String) -> PhotoResponse?,
     ): JoinedGroupResponse {
         // 입장 버튼을 눌렀을 때만 참여를 저장하며, 이전 조회 결과가 아닌 현재 상태를 다시 확인한다.
         // 해당 모임 1행에만 쓰기 잠금을 잡는다. 다른 입장과 정원 변경, 코드 교체, 종료가 같은 행에서 차례를 기다린다.
@@ -81,7 +83,9 @@ class GroupService(
 
         // 입장 거절 세 경우 모두 기존 공통 예외 처리에 같은 카드 정보를 전달한다. 새 초대 코드는 공개하지 않는다.
         if (joinErrorCode != null) {
-            throw CustomException(joinErrorCode, data = GroupJoinRejectedResponse(InviteCodeInfoResponse.from(inviteCodeInfo)))
+            val groupInfo = InviteCodeInfoResponse.from(inviteCodeInfo, coverPhotoReader(group.id))
+
+            throw CustomException(joinErrorCode, data = GroupJoinRejectedResponse(groupInfo))
         }
 
         groupMemberRepository.save(
@@ -129,7 +133,7 @@ class GroupService(
     fun updateGroup(
         userId: String,
         command: UpdateGroupCommand,
-    ): GroupUpdatedResponse {
+    ): Group {
         // 입장과 같은 모임 한 행을 잠근다. 정원을 바꾸는 동안 새 입장이 같은 행에서 기다리고 커밋이나 롤백 시 풀린다.
         val group = getOwnedGroupForUpdate(userId, command.groupId)
 
@@ -146,7 +150,7 @@ class GroupService(
         // 이름은 생성할 때와 같은 규칙으로 정리해 저장하고 응답에도 저장한 값을 담는다.
         group.update(command.name, command.capacity)
 
-        return GroupUpdatedResponse.from(group)
+        return group
     }
 
     @Transactional
@@ -172,7 +176,7 @@ class GroupService(
     fun getInviteCodeInfo(
         userId: String,
         command: GetInviteCodeInfoCommand,
-    ): InviteCodeInfoResponse {
+    ): InviteCodeInfo {
         // 코드로 모임 정보와 인원, 내 참여 여부를 읽는다. 실제 입장 시에는 상태를 다시 검사한다.
         val inviteCodeInfo = groupRepository.findInviteCodeInfoByCode(command.inviteCode, userId, GroupMemberRole.OWNER)
             ?: throw CustomException(ErrorCode.INVITE_CODE_NOT_FOUND)
@@ -182,7 +186,7 @@ class GroupService(
             throw CustomException(ErrorCode.INVITE_CODE_NOT_FOUND)
         }
 
-        return InviteCodeInfoResponse.from(inviteCodeInfo)
+        return inviteCodeInfo
     }
 
     fun getGroupMemberId(
