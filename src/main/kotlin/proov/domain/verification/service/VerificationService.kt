@@ -107,12 +107,6 @@ class VerificationService(
             .mapValues { CursorPage.of(it.value, recordSize) { verification -> verification.verificationId } }
     }
 
-    fun countByPromiseId(
-        promiseId: String,
-    ): Long {
-        return verificationRepository.countByPromiseId(promiseId)
-    }
-
     // 최고 기록을 따로 저장하지 않고 조회할 때마다 남아 있는 인증으로 다시 계산한다.
     // 파사드의 읽기 전용 트랜잭션에 참여하며 조회는 한 번만 한다.
     fun getVerificationStreak(

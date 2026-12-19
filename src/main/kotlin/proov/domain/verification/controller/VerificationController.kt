@@ -16,7 +16,6 @@ import proov.domain.verification.dto.request.GetMyVerificationsRequest
 import proov.domain.verification.dto.request.GetPromiseVerificationsRequest
 import proov.domain.verification.dto.response.MyVerificationListResponse
 import proov.domain.verification.dto.response.PromiseVerificationListResponse
-import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.dto.response.VerificationStreakResponse
 import proov.domain.verification.dto.response.VerificationDetailResponse
@@ -61,15 +60,6 @@ class VerificationController(
         val getPromiseVerificationsCommand = request.toCommand(promiseId)
 
         return ApiResponse.ok(verificationFacade.getPromiseVerifications(userId, getPromiseVerificationsCommand))
-    }
-
-    @Operation(summary = "공약 인증 수 조회 API")
-    @GetMapping("/promises/{promiseId}/verifications/count")
-    fun getVerificationCount(
-        @AuthenticationPrincipal(expression = "subject") userId: String,
-        @PathVariable promiseId: String,
-    ): ResponseEntity<ApiResponse<VerificationCountResponse>> {
-        return ApiResponse.ok(verificationFacade.getVerificationCount(userId, promiseId))
     }
 
     @Operation(

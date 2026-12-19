@@ -12,7 +12,6 @@ import proov.domain.verification.dto.command.GetMyVerificationsCommand
 import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
 import proov.domain.verification.dto.response.MyVerificationListResponse
 import proov.domain.verification.dto.response.PromiseVerificationListResponse
-import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
 import proov.domain.verification.dto.response.VerificationStreakResponse
 import proov.domain.verification.dto.response.VerificationDetailResponse
@@ -111,15 +110,5 @@ class VerificationFacade(
         val detail = verificationService.getVerificationDetail(userId, verificationId)
 
         return VerificationDetailResponse.from(detail, userId)
-    }
-
-    fun getVerificationCount(
-        userId: String,
-        promiseId: String,
-    ): VerificationCountResponse {
-        userService.getById(userId)
-        promiseService.validatePromiseViewer(userId, promiseId)
-
-        return VerificationCountResponse.of(verificationService.countByPromiseId(promiseId))
     }
 }
