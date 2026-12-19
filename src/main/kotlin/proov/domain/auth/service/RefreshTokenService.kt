@@ -85,7 +85,7 @@ class RefreshTokenService(
         )
     }
 
-    // MANDATORY는 AuthService.login이나 signUp이 연 트랜잭션에 참여한다. 기존 트랜잭션 없이 호출하면 새로 열지 않고 즉시 실패한다.
+    // MANDATORY는 AuthService.login 또는 UserService.signUp의 트랜잭션에 참여한다. 기존 트랜잭션이 없으면 즉시 실패한다.
     // 회원 상태와 첫 Refresh Token 행을 함께 커밋하거나 롤백해야 회원과 토큰이 일치한다.
     @Transactional(propagation = Propagation.MANDATORY)
     fun issueTokens(
