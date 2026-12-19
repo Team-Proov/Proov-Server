@@ -40,7 +40,7 @@ class HomeResponse private constructor(
             nextOnboardingStep: OnboardingStep?,
         ): HomeResponse {
             // 한 번 읽은 주간 인증으로 오늘 카드와 캘린더를 함께 만든다.
-            val verificationsByDate = weeklyVerifications.groupBy { it.verificationDate }
+            val verificationsByDate = weeklyVerifications.groupBy { it.authorLocalDate }
             val todayVerifications = verificationsByDate[today].orEmpty()
             val countsByPromise = todayVerifications.groupingBy { it.promiseId }.eachCount()
             val calendar = thisWeek.start.datesUntil(thisWeek.endInclusive.plusDays(1)).map { date ->

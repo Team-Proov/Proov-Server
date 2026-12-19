@@ -548,8 +548,8 @@ class HomeControllerTest(
             val promise = entityManager.find(Promise::class.java, promiseId)
             val membership = entityManager.find(GroupMember::class.java, promise.groupMemberId)
             val owner = entityManager.find(User::class.java, membership.userId)
-            val verificationDate = recordedAt.atZone(owner.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
-            val verification = Verification.create(promiseId, "오늘도 책을 읽고 인증 기록을 남겼어요", recordedAt, verificationDate)
+            val authorLocalDate = recordedAt.atZone(owner.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
+            val verification = Verification.create(promiseId, "오늘도 책을 읽고 인증 기록을 남겼어요", recordedAt, authorLocalDate)
             entityManager.persist(verification)
 
             verification.id

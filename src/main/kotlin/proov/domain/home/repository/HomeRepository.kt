@@ -62,13 +62,13 @@ class HomeRepository(
             .select(
                 QHomeVerificationProjection(
                     verification.promiseId,
-                    verification.verificationDate,
+                    verification.authorLocalDate,
                 ),
             )
             .from(verification)
             .where(
                 verification.promiseId.`in`(promiseIds),
-                verification.verificationDate.between(weekStartsOn, weekEndsOn),
+                verification.authorLocalDate.between(weekStartsOn, weekEndsOn),
             )
             .fetch()
     }
