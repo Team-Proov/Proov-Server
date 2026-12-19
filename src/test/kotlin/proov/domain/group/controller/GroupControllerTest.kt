@@ -39,6 +39,7 @@ import proov.fixtures.GroupFixture
 import proov.fixtures.createGroupRequestFixture
 import proov.fixtures.promiseCheerFixture
 import proov.fixtures.promiseFixture
+import proov.fixtures.sendCheerRequestFixture
 import proov.fixtures.userFixture
 import proov.fixtures.verificationCheerFixture
 import proov.fixtures.verificationFixture
@@ -1057,49 +1058,51 @@ class GroupControllerTest(
         }
 
         context("GET /api/v1/groups/{groupId}") {
-            test("내가 오늘 직접 응원한 친구 공약만 cheeredToday가 true이고 회원 시간대 자정에 false로 돌아온다") {
+            test("친구 공약 중 내가 오늘 직접 응원한 공약만 cheeredToday가 true다") {
                 val viewerUserId = createUser("조회 회원")
                 val group = createGroup(viewerUserId)
                 val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
-                val otherViewerUserId = createUser("다른 친구")
-                joinGroup(group.groupId, otherViewerUserId)
+                val otherUserId = createUser("다른 친구")
+                joinGroup(group.groupId, otherUserId)
                 val cheeredPromiseId = createPromise(friendGroupMemberId, "책 읽기")
-                val verificationOnlyPromiseId = createPromise(friendGroupMemberId, "달리기")
-                val othersPromiseId = createPromise(friendGroupMemberId, "일기 쓰기")
-                repeat(2) { createVerification(cheeredPromiseId) }
-                val verificationId = createVerification(verificationOnlyPromiseId)
-                createVerification(verificationOnlyPromiseId)
+                val verificationCheeredPromiseId = createPromise(friendGroupMemberId, "달리기")
+                val otherCheeredPromiseId = createPromise(friendGroupMemberId, "일기 쓰기")
+                createVerification(cheeredPromiseId)
+                val verificationId = createVerification(verificationCheeredPromiseId)
                 createPromise(group.ownerGroupMemberId, "내 공약")
 
-                // 내 직접 응원은 실제 전송 API로 보낸다. 인증 응원과 다른 회원의 직접 응원은 섞이면 안 된다.
-                mockMvc.post("/api/v1/promises/$cheeredPromiseId/cheers") {
-                    with(jwt().jwt { it.subject(viewerUserId) })
-                    contentType = MediaType.APPLICATION_JSON
-                    content = jsonMapper.writeValueAsString(mapOf("cheerType" to "GREAT_JOB"))
-                }.andReturn().response.status shouldBe 201
+                // 내 인증 응원과 다른 회원의 직접 응원은 내 직접 응원으로 세지 않는다.
+                sendPromiseCheer(viewerUserId, cheeredPromiseId)
                 transactions.executeWithoutResult {
                     val verification = entityManager.find(Verification::class.java, verificationId)
                     entityManager.persist(verificationCheerFixture(viewerUserId, verification, CheerType.GREAT_JOB, clock.instant()))
-                    entityManager.persist(promiseCheerFixture(otherViewerUserId, othersPromiseId, CheerType.CHEER_UP, clock.instant()))
+                    entityManager.persist(promiseCheerFixture(otherUserId, otherCheeredPromiseId, CheerType.CHEER_UP, clock.instant()))
                 }
-
-                fun cheeredByPromiseId(): Map<String, Boolean> {
-                    return groupDetail(viewerUserId, group.groupId).path("friendPromises").values()
-                        .associate { it.path("promiseId").asString() to it.path("cheeredToday").asBoolean() }
-                }
-                val notCheered = mapOf(cheeredPromiseId to false, verificationOnlyPromiseId to false, othersPromiseId to false)
                 val detail = groupDetail(viewerUserId, group.groupId)
 
-                cheeredByPromiseId() shouldBe notCheered + (cheeredPromiseId to true)
+                detail.cheeredTodayByPromiseId() shouldBe mapOf(
+                    cheeredPromiseId to true,
+                    verificationCheeredPromiseId to false,
+                    otherCheeredPromiseId to false,
+                )
                 detail.path("myPromises").single().has("cheeredToday") shouldBe false
-                // 응원을 함께 조인해도 인증 수가 늘지 않아 인증이 두 건인 두 공약의 달성률은 같다.
+                // 응원을 함께 조인해도 인증 수가 늘지 않아, 인증이 한 건씩인 두 공약의 달성률은 같다.
                 val rates = detail.path("friendPromises").values().associate { it.path("promiseId").asString() to it.path("achievementRate").asInt() }
-                rates[cheeredPromiseId] shouldBe rates[verificationOnlyPromiseId]
+                rates[cheeredPromiseId] shouldBe rates[verificationCheeredPromiseId]
+            }
+
+            test("cheeredToday는 회원 시간대의 자정 직전까지 유지되고 자정부터 false다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                val promiseId = createPromise(friendGroupMemberId, "책 읽기")
+                sendPromiseCheer(viewerUserId, promiseId)
 
                 clock.reset(Instant.parse("2026-12-12T14:59:59Z"))
-                cheeredByPromiseId() shouldBe notCheered + (cheeredPromiseId to true)
+                groupDetail(viewerUserId, group.groupId).cheeredTodayByPromiseId() shouldBe mapOf(promiseId to true)
+
                 clock.reset(Instant.parse("2026-12-12T15:00:00Z"))
-                cheeredByPromiseId() shouldBe notCheered
+                groupDetail(viewerUserId, group.groupId).cheeredTodayByPromiseId() shouldBe mapOf(promiseId to false)
             }
 
             test("모임 정보와 내 역할, 내 참여 ID, 현재 초대 코드를 반환한다") {
@@ -1840,6 +1843,22 @@ class GroupControllerTest(
         response.status shouldBe 200
 
         return data(response)
+    }
+
+    private fun sendPromiseCheer(
+        senderUserId: String,
+        promiseId: String,
+    ) {
+        mockMvc.post("/api/v1/promises/$promiseId/cheers") {
+            with(jwt().jwt { it.subject(senderUserId) })
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(sendCheerRequestFixture())
+        }.andReturn().response.status shouldBe 201
+    }
+
+    // 친구 공약 카드의 응원 버튼 상태를 공약 ID별로 모은다.
+    private fun JsonNode.cheeredTodayByPromiseId(): Map<String, Boolean> {
+        return path("friendPromises").values().associate { it.path("promiseId").asString() to it.path("cheeredToday").asBoolean() }
     }
 
     private fun todayRecordedAts(
