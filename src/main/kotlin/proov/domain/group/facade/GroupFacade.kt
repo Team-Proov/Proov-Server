@@ -76,26 +76,15 @@ class GroupFacade(
         userId: String,
         groupId: String,
     ): GroupDetailResponse {
-        val requestedAt = clock.instant()
-        val user = userService.getById(userId)
+        userService.getById(userId)
 
-        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버, 공약, 인증은 권한 확인 뒤 읽는다.
+        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버와 공약은 권한 확인 뒤 읽는다.
         val groupSummary = groupService.getJoinedGroupSummary(userId, groupId)
         val memberProfiles = groupService.getGroupMemberProfiles(groupId)
+        // 화면 상단의 평균 달성률과 탭의 공약 개수에만 쓴다. 공약 카드는 탭별 목록 API가 반환한다.
         val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
-        // 요청 중 자정이 지나도 같은 하루를 조회한다. 다음 자정은 날짜로 구해 일광 절약 시간도 반영한다.
-        val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
-        val today = requestedAt.atZone(timeZone).toLocalDate()
-        val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
-        val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
-        val verificationPage = groupService.getTodayVerificationPage(
-            GetGroupVerificationsCommand(groupId, null, TODAY_VERIFICATION_PREVIEW_SIZE),
-            dayStartsAt,
-            nextDayStartsAt,
-        )
-
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage)
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements)
     }
 
     @Transactional(readOnly = true)
@@ -145,10 +134,5 @@ class GroupFacade(
         groupService.replaceInviteCode(group)
 
         return InviteCodeResponse.from(group)
-    }
-
-    companion object {
-        // 모임 상세 화면은 오늘의 인증을 최신순으로 10개까지만 보여 준다.
-        private const val TODAY_VERIFICATION_PREVIEW_SIZE = 10
     }
 }
