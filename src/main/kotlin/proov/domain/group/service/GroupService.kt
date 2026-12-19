@@ -221,6 +221,13 @@ class GroupService(
         return groupRepository.findGroupPromiseAchievements(groupIds)
     }
 
+    fun getMyPromiseAchievements(
+        groupId: String,
+        viewerUserId: String,
+    ): List<GroupPromiseAchievementProjection> {
+        return groupRepository.findMyPromiseAchievements(groupId, viewerUserId)
+    }
+
     fun getTodayVerificationPage(
         command: GetGroupVerificationsCommand,
         dayStartsAt: Instant,

@@ -11,11 +11,8 @@ class MyGroupPromiseListResponse private constructor(
 ) {
     companion object {
         fun from(
-            promiseAchievements: List<GroupPromiseAchievementProjection>,
-            myGroupMemberId: String,
+            myPromises: List<GroupPromiseAchievementProjection>,
         ): MyGroupPromiseListResponse {
-            val myPromises = promiseAchievements.filter { it.groupMemberId == myGroupMemberId }
-
             return MyGroupPromiseListResponse(myPromises.map(MyPromise::from))
         }
     }
