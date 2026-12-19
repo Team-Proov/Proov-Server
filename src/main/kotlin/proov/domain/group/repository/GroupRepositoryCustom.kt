@@ -7,7 +7,6 @@ import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.entity.Group
 import proov.domain.group.enums.GroupStatus
 import java.time.Instant
-import java.time.LocalDate
 
 interface GroupRepositoryCustom {
     fun findJoinedGroupSummaries(
@@ -31,12 +30,6 @@ interface GroupRepositoryCustom {
 
     fun findGroupPromiseAchievements(
         groupIds: List<String>,
-    ): List<GroupPromiseAchievementProjection>
-
-    fun findGroupPromiseCards(
-        groupId: String,
-        viewerUserId: String,
-        cheerDate: LocalDate,
     ): List<GroupPromiseAchievementProjection>
 
     fun findGroupVerifications(
