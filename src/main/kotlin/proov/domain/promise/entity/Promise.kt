@@ -5,8 +5,8 @@ import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
 import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
-import jakarta.persistence.Enumerated
 import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.JoinColumn
@@ -274,10 +274,5 @@ class Promise private constructor(
         this.dailyTargetCount = dailyTargetCount
         this.endsOn = endsOn
         revisionCount++
-    }
-
-    // 모임 목록과 상세에서 사용하는 공통 계산에 현재 공약 설정을 넘긴다.
-    fun targetVerificationCount(): Long {
-        return targetVerificationCount(startsOn, endsOn, weeklyTargetDays, dailyTargetCount)
     }
 }

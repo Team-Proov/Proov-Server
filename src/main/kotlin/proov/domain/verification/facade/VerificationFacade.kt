@@ -55,15 +55,13 @@ class VerificationFacade(
         if (photoId != null) {
             photoAttachmentService.attach(userId, photoId, PhotoTargetType.VERIFICATION, verification.id)
         }
-        // 검증을 통과한 인증을 저장한 다음 집계한다. 같은 트랜잭션의 조회가 INSERT를 먼저 반영해 방금 남긴 인증도 포함한다.
-        val verificationCounts = verificationService.getVerificationCounts(promise.id, verificationDate)
 
         // 첫 인증이면 모임, 공약, 인증까지 온보딩을 모두 마친 회원으로 남긴다. 이미 마친 회원은 회원 행을 다시 쓰지 않는다.
         if (!user.onboardingCompleted) {
             userService.completeOnboarding(userId)
         }
 
-        return VerificationCreatedResponse.from(verification, group.id, promise, verificationCounts)
+        return VerificationCreatedResponse.from(verification)
     }
 
     // 공약 인증 내역 조회다. 회원과 조회 권한을 확인한 뒤 한 페이지를 읽는다. 읽기만 하므로 행을 잠그지 않는다.

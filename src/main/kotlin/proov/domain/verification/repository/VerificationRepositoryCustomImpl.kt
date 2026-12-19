@@ -2,7 +2,6 @@ package proov.domain.verification.repository
 
 import com.querydsl.core.group.GroupBy
 import com.querydsl.core.types.Predicate
-import com.querydsl.core.types.dsl.CaseBuilder
 import com.querydsl.jpa.JPAExpressions
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer
@@ -15,15 +14,12 @@ import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.QMyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.QVerificationCheerCountProjection
-import proov.domain.verification.dto.projection.QVerificationCountsProjection
 import proov.domain.verification.dto.projection.QVerificationDetailProjection
 import proov.domain.verification.dto.projection.QVerificationProjection
-import proov.domain.verification.dto.projection.VerificationCountsProjection
 import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
-import java.time.LocalDate
 
 class VerificationRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
@@ -80,19 +76,6 @@ class VerificationRepositoryCustomImpl(
                     ),
                 ),
             ).firstOrNull()
-    }
-
-    override fun countForPromise(
-        promiseId: String,
-        verificationDate: LocalDate,
-    ): VerificationCountsProjection {
-        val todayCount = CaseBuilder().`when`(verification.verificationDate.eq(verificationDate)).then(1L).otherwise(0L).sumLong().coalesce(0L)
-
-        // 전체 수와 하루 수를 따로 조회하지 않고 한 번에 집계한다.
-        return queryFactory.select(QVerificationCountsProjection(verification.id.count(), todayCount))
-            .from(verification)
-            .where(verification.promiseId.eq(promiseId))
-            .fetchOne() ?: VerificationCountsProjection(0, 0)
     }
 
     // 삭제된 인증, 공약, 참여와 모임은 각 엔티티의 삭제 조건으로 빠진다.
