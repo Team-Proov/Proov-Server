@@ -180,7 +180,7 @@ class VerificationControllerTest(
                 // 시간대를 옮긴 뒤의 인증만 새 시간대의 날짜로 저장한다. 로스앤젤레스는 같은 시각이 12일 오후다.
                 transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("America/Los_Angeles")) }
                 data(register(owner.id, promiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
-                database.queryForList("select verified_on from verifications order by verified_at, id", LocalDate::class.java) shouldBe listOf(
+                database.queryForList("select verification_date from verifications order by recorded_at, id", LocalDate::class.java) shouldBe listOf(
                     LocalDate.of(2026, 12, 12),
                     LocalDate.of(2026, 12, 13),
                     LocalDate.of(2026, 12, 12),
@@ -318,7 +318,7 @@ class VerificationControllerTest(
                     val response = waitingRequest.get(10, TimeUnit.SECONDS)
                     response.status shouldBe 201
                     data(response).path("verificationDate").asString() shouldBe "2026-12-12"
-                    database.queryForObject("select verified_at from verifications", Instant::class.java) shouldBe Instant.parse("2026-12-12T14:59:59.999999Z")
+                    database.queryForObject("select recorded_at from verifications", Instant::class.java) shouldBe Instant.parse("2026-12-12T14:59:59.999999Z")
                     code(register(owner.id, promiseId)) shouldBe "VERIFICATION_OUTSIDE_PROMISE_PERIOD"
                 } finally {
                     executor.shutdownNow()
