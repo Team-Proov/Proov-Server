@@ -1495,6 +1495,35 @@ class GroupControllerTest(
         }
 
         context("모임 관리 API") {
+            context("POST /api/v1/groups/{groupId}/invite-code") {
+                test("모임장이 재발급하면 새 코드를 반환하고 이전 코드로는 입장할 수 없다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+
+                    val response = reissueInviteCode(ownerUserId, group.groupId)
+
+                    response.status shouldBe 200
+                    val inviteCode = data(response).path("inviteCode").asString()
+                    inviteCode shouldNotBe group.inviteCode
+                    data(requestInviteCode(ownerUserId, group.groupId)).path("inviteCode").asString() shouldBe inviteCode
+                    assertError(join(createUser("이전 코드 회원"), group.inviteCode, group.groupId), ErrorCode.INVITE_CODE_CHANGED)
+                    assertJoinSuccess(join(createUser("새 코드 회원"), inviteCode, group.groupId))
+                }
+
+                test("모임장이 아니거나 종료된 모임이면 코드를 바꾸지 않는다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val memberUserId = createUserInGroup(group.groupId, "참여 회원")
+
+                    reissueInviteCode(null, group.groupId).status shouldBe 401
+                    assertError(reissueInviteCode(memberUserId, group.groupId), ErrorCode.GROUP_OWNER_ONLY)
+                    assertError(reissueInviteCode(createUser("외부 회원"), group.groupId), ErrorCode.GROUP_NOT_FOUND)
+                    endGroup(group.groupId, clock.instant())
+                    assertError(reissueInviteCode(ownerUserId, group.groupId), ErrorCode.GROUP_ENDED)
+                    groupRepository.findById(group.groupId).orElseThrow().inviteCode shouldBe group.inviteCode
+                }
+            }
+
             context("DELETE /api/v1/groups/{groupId}/members/{groupMemberId}") {
                 test("내보내면 새 초대 코드를 응답하고 이전 코드는 조회와 입장에서 모두 거절된다") {
                     val owner = createUser()
@@ -2395,6 +2424,17 @@ class GroupControllerTest(
         id: String,
     ) {
         transactions.executeWithoutResult { entityManager.remove(entityManager.find(entityClass, id)) }
+    }
+
+    private fun reissueInviteCode(
+        userId: String?,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/groups/$groupId/invite-code") {
+            if (userId != null) {
+                with(jwt().jwt { it.subject(userId) })
+            }
+        }.andReturn().response
     }
 
     private fun requestInviteCode(
