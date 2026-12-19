@@ -32,6 +32,11 @@ interface GroupRepositoryCustom {
         groupIds: List<String>,
     ): List<GroupPromiseAchievementProjection>
 
+    fun findMyPromiseAchievements(
+        groupId: String,
+        viewerUserId: String,
+    ): List<GroupPromiseAchievementProjection>
+
     fun findGroupVerifications(
         groupId: String,
         dayStartsAt: Instant,

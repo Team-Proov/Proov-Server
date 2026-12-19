@@ -1,5 +1,6 @@
 package proov.domain.group.service
 
+import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
@@ -23,7 +24,6 @@ import proov.domain.group.repository.GroupRepository
 import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
-import java.time.Instant
 
 // TODO: 회원탈퇴 API에서 모임 참여 정리와 모임장이 소유한 모임의 종료 처리를 연동한다.
 @Service
@@ -118,6 +118,34 @@ class GroupService(
         // 생성과 수정은 진행 중 모임에서만 허용한다. 종료 여부와 무관한 삭제용 조회와 구분한다.
         if (group.endedAt != null) {
             throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        return group
+    }
+
+    @Transactional
+    fun replaceInviteCode(
+        group: Group,
+    ) {
+        // 호출자가 잠근 모임의 코드를 새로 발급한 코드로 바꾼다. 이전 코드는 발급 이력에 남아 어느 모임에도 다시 발급되지 않는다.
+        group.replaceInviteCode(inviteCodeService.issueUniqueCode())
+    }
+
+    @Transactional
+    fun getOwnedGroupForUpdate(
+        userId: String,
+        groupId: String,
+    ): Group {
+        // 모임 한 행을 잠근 뒤 역할을 확인한다. 종료가 입장과 같은 행에서 차례를 기다린다.
+        val group = getGroupForUpdate(groupId)
+
+        // 모임 밖 회원에게는 없는 모임과 같은 응답을 주어 모임의 존재를 드러내지 않는다.
+        val groupMember = groupMemberRepository.findByGroupIdAndUserId(group.id, userId)
+            ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+
+        // 모임장은 처음 만든 회원으로 고정이다. 초대받아 들어온 참여자는 모임을 관리할 수 없다.
+        if (groupMember.role != GroupMemberRole.OWNER) {
+            throw CustomException(ErrorCode.GROUP_OWNER_ONLY)
         }
 
         return group
@@ -219,6 +247,13 @@ class GroupService(
         }
 
         return groupRepository.findGroupPromiseAchievements(groupIds)
+    }
+
+    fun getMyPromiseAchievements(
+        groupId: String,
+        viewerUserId: String,
+    ): List<GroupPromiseAchievementProjection> {
+        return groupRepository.findMyPromiseAchievements(groupId, viewerUserId)
     }
 
     fun getTodayVerificationPage(
