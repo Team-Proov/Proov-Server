@@ -1198,13 +1198,13 @@ class GroupControllerTest(
                 detail.path("members").size() shouldBe 2
             }
 
-            test("오늘의 인증 첫 페이지는 공통 기본 크기 20건과 다음 커서를 반환한다") {
+            test("오늘의 인증은 최신 10건과 이어 읽을 커서를 반환한다") {
                 val viewerUserId = createUser("조회 회원")
                 val group = createGroup(viewerUserId)
                 val myPromiseId = createPromise(group.ownerGroupMemberId, "책 읽기")
                 val friendPromiseId = createPromise(joinGroup(group.groupId, createUser("함께하는 친구")), "아침 달리기")
 
-                // 같은 시각에 남긴 인증도 ID로 순서가 정해지고, 기본 페이지 다음을 이어 읽을 수 있다.
+                // 같은 시각에 남긴 인증도 ID로 순서가 정해지고, 상세에 담긴 인증 다음을 이어 읽을 수 있다.
                 val dayStartsAt = Instant.parse("2026-12-11T15:00:00Z")
                 val verificationIds = (0L until 24L).map { index ->
                     val promiseId = if (index % 2 == 0L) myPromiseId else friendPromiseId
@@ -1212,7 +1212,7 @@ class GroupControllerTest(
                 }
 
                 val todayVerifications = groupDetail(viewerUserId, group.groupId).path("todayVerifications")
-                todayVerifications.texts("verificationId") shouldBe verificationIds.reversed().take(20)
+                todayVerifications.texts("verificationId") shouldBe verificationIds.reversed().take(10)
                 val latestVerification = todayVerifications.first()
                 latestVerification.properties().map { it.key }.toSet() shouldBe setOf(
                     "verificationId",
@@ -1232,9 +1232,9 @@ class GroupControllerTest(
                 todayVerifications.last().path("authorNickname").asString() shouldBe "조회 회원"
 
                 val nextCursor = groupDetail(viewerUserId, group.groupId).path("nextTodayVerificationsCursor").asString()
-                nextCursor shouldBe verificationIds.reversed()[19]
+                nextCursor shouldBe verificationIds.reversed()[9]
                 val remainingPage = data(requestGroupVerifications(viewerUserId, group.groupId, cursor = nextCursor))
-                remainingPage.path("records").texts("verificationId") shouldBe verificationIds.reversed().drop(20)
+                remainingPage.path("records").texts("verificationId") shouldBe verificationIds.reversed().drop(10)
                 remainingPage.path("nextCursor").isNull shouldBe true
             }
 
