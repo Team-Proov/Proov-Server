@@ -774,16 +774,6 @@ class UserControllerTest(
         }
 
         context("GET /api/v1/nicknames/suggestion") {
-            fun suggestion(
-                authorization: String? = null,
-            ): MockHttpServletResponse {
-                return mockMvc.get("/api/v1/nicknames/suggestion") {
-                    if (authorization != null) {
-                        header(HttpHeaders.AUTHORIZATION, authorization)
-                    }
-                }.andReturn().response
-            }
-
             test("로그인 없이 형용사, 색, 동물을 조합한 닉네임 하나를 추천하고 회원은 만들지 않는다") {
                 val response = suggestion()
 
@@ -1012,6 +1002,16 @@ class UserControllerTest(
             header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
             contentType = MediaType.APPLICATION_JSON
             content = jsonMapper.writeValueAsString(mapOf("nickname" to nickname))
+        }.andReturn().response
+    }
+
+    private fun suggestion(
+        authorization: String? = null,
+    ): MockHttpServletResponse {
+        return mockMvc.get("/api/v1/nicknames/suggestion") {
+            if (authorization != null) {
+                header(HttpHeaders.AUTHORIZATION, authorization)
+            }
         }.andReturn().response
     }
 }
