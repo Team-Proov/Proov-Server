@@ -145,7 +145,7 @@ class PromiseService(
             ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 누적 인증 수와 현재 연속 인증 일수를 계산한다. 날짜는 인증할 때 저장한 값을 읽고, 오늘은 파사드가 작성자 시간대로 정해 넘긴다.
+    // 누적 인증 수, 오늘 인증 수, 현재 연속 인증 일수를 계산한다. 날짜는 인증할 때 저장한 값을 읽고, 오늘은 파사드가 작성자 시간대로 정해 넘긴다.
     fun getVerificationStatistics(
         promiseId: String,
         today: LocalDate,
@@ -155,6 +155,7 @@ class PromiseService(
         // 같은 날 여러 번 인증해도 연속 일수는 하루로 세고, 누적 인증 수는 설정을 바꾸기 전 기록까지 모두 센다.
         return PromiseVerificationStatistics(
             verificationCountsByDate.values.sum(),
+            verificationCountsByDate[today] ?: 0L,
             VerificationStreakPolicy.currentStreakDays(verificationCountsByDate.keys, today),
         )
     }

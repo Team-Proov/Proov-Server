@@ -30,6 +30,9 @@ class PromiseDetailResponse private constructor(
 
     val targetVerificationCount: Long,
 
+    @field:Schema(description = "공약 작성자의 시간대 날짜 기준 오늘 남긴 인증 수. dailyTargetCount와 함께 인증 완료 화면에 쓴다")
+    val todayVerificationCount: Long,
+
     @field:Schema(description = "누적 인증 수 / 전체 목표 수를 반올림한 정수 백분율. 최대 100")
     val achievementRate: Int,
 
@@ -61,6 +64,7 @@ class PromiseDetailResponse private constructor(
                 remainingRevisionCount = Promise.MAX_REVISIONS - promise.revisionCount,
                 verificationCount = verificationStatistics.verificationCount,
                 targetVerificationCount = targetVerificationCount,
+                todayVerificationCount = verificationStatistics.todayVerificationCount,
                 achievementRate = Promise.achievementRate(verificationStatistics.verificationCount, targetVerificationCount),
                 currentStreakDays = verificationStatistics.currentStreakDays,
             )

@@ -606,7 +606,7 @@ class PromiseControllerTest(
                 detail.properties().map { it.key }.toSet() shouldBe setOf(
                     "promiseId", "groupId", "groupName", "ownerNickname", "isMine", "promiseTitle", "verificationMethods",
                     "startsOn", "endsOn", "weeklyTargetDays", "dailyTargetCount", "revisionCount", "remainingRevisionCount",
-                    "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays",
+                    "verificationCount", "targetVerificationCount", "todayVerificationCount", "achievementRate", "currentStreakDays",
                 )
                 detail.path("promiseId").asString() shouldBe promiseId
                 detail.path("groupId").asString() shouldBe groupId
@@ -623,6 +623,7 @@ class PromiseControllerTest(
                 detail.path("remainingRevisionCount").asInt() shouldBe 3
                 detail.path("verificationCount").asLong() shouldBe 0L
                 detail.path("targetVerificationCount").asLong() shouldBe 28L
+                detail.path("todayVerificationCount").asLong() shouldBe 0L
                 detail.path("achievementRate").asInt() shouldBe 0
                 detail.path("currentStreakDays").asInt() shouldBe 0
             }
@@ -722,7 +723,9 @@ class PromiseControllerTest(
                 createDetailVerification(promiseId, seoulMidnight.minusSeconds(1))
                 createDetailVerification(promiseId, seoulMidnight)
 
-                getPromiseDetail(owner.id, promiseId).path("currentStreakDays").asInt() shouldBe 2
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("currentStreakDays").asInt() shouldBe 2
+                detail.path("todayVerificationCount").asLong() shouldBe 1L
             }
 
             test("오늘 인증이 없어도 어제까지 이어진 일수는 유지하고 어제도 없으면 0으로 돌아간다") {
