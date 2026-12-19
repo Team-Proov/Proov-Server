@@ -1,5 +1,8 @@
 package proov.domain.group.facade
 
+import proov.domain.promise.service.PromiseService
+import proov.domain.group.dto.response.GroupLeavePreviewResponse
+import java.time.Clock
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
@@ -16,15 +19,16 @@ import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
 import proov.domain.user.service.UserService
-import proov.global.common.pagination.CursorPage
 import proov.global.common.time.TimeZones
-import java.time.Clock
+import proov.global.exception.ErrorCode
+import proov.global.exception.CustomException
 
 // 회원 정책 확인과 모임 처리를 연결한다. 회원 관련 조건이 늘어나도 모임 서비스가 회원 저장소를 직접 다루지 않는다.
 @Component
 class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
+    private val promiseService: PromiseService,
     private val clock: Clock,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
@@ -75,26 +79,15 @@ class GroupFacade(
         userId: String,
         groupId: String,
     ): GroupDetailResponse {
-        val requestedAt = clock.instant()
-        val user = userService.getById(userId)
+        userService.getById(userId)
 
-        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버, 공약, 인증은 권한 확인 뒤 읽는다.
+        // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버와 공약은 권한 확인 뒤 읽는다.
         val groupSummary = groupService.getJoinedGroupSummary(userId, groupId)
         val memberProfiles = groupService.getGroupMemberProfiles(groupId)
+        // 화면 상단의 평균 달성률과 탭의 공약 개수에만 쓴다. 공약 카드는 탭별 목록 API가 반환한다.
         val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
-        // 요청 중 자정이 지나도 같은 하루를 조회한다. 다음 자정은 날짜로 구해 일광 절약 시간도 반영한다.
-        val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
-        val today = requestedAt.atZone(timeZone).toLocalDate()
-        val dayStartsAt = today.atStartOfDay(timeZone).toInstant()
-        val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
-        val verificationPage = groupService.getTodayVerificationPage(
-            GetGroupVerificationsCommand(groupId, null, CursorPage.DEFAULT_SIZE),
-            dayStartsAt,
-            nextDayStartsAt,
-        )
-
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage)
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements)
     }
 
     @Transactional(readOnly = true)
@@ -126,5 +119,41 @@ class GroupFacade(
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
         return GroupVerificationListResponse.from(verificationPage)
+    }
+
+    // 모임 한 행을 잠근 채 권한과 종료 여부를 확인하고 코드를 바꾼다. 같은 행에서 기다린 입장은 새 코드로 판정한다.
+    @Transactional
+    fun reissueInviteCode(
+        userId: String,
+        groupId: String,
+    ): InviteCodeResponse {
+        userService.getById(userId)
+        val group = groupService.getOwnedGroupForUpdate(userId, groupId)
+
+        // 종료된 모임은 새 멤버를 받지 않으므로 코드를 발급하지 않는다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+        groupService.replaceInviteCode(group)
+
+        return InviteCodeResponse.from(group)
+    }
+
+    // 조회만 하므로 모임 행을 잠그지 않는다. 미리보기 뒤에 상태가 바뀌어도 실제 나가기가 잠금 아래에서 조건을 다시 판정한다.
+    fun getLeavePreview(
+        userId: String,
+        groupId: String,
+    ): GroupLeavePreviewResponse {
+        // 토큰의 회원이 실제로 있는지 먼저 확인한다. 없으면 401이다.
+        userService.getById(userId)
+
+        // 지금 나갈 수 있는 참여인지 확인한다. 모임 밖 회원은 404, 모임장과 종료된 모임은 409로 여기서 끝난다.
+        val leavingGroupMember = groupService.getGroupMemberToLeave(userId, groupId)
+
+        // 팝업에 표시할 모임 이름을 읽는다.
+        val group = groupService.getJoinedGroup(userId, groupId)
+
+        // 모임 이름은 모임 도메인에서, 사라질 공약과 인증, 응원 수는 공약 도메인에서 읽어 합친다.
+        return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
     }
 }
