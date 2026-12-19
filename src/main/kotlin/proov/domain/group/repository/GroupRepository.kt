@@ -56,6 +56,12 @@ interface GroupRepository : JpaRepository<Group, String>, GroupRepositoryCustom 
     fun findLockedById(
         groupId: String,
     ): Group?
+
+    // 공유 잠금(FOR SHARE)이다. 잠근 트랜잭션끼리는 함께 진행하고, 모임을 쓰기 잠금하는 변경과만 서로 기다린다.
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    fun findSharedById(
+        groupId: String,
+    ): Group?
 }
 
 interface InviteCodeInfo {
