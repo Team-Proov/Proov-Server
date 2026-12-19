@@ -32,12 +32,6 @@ class GroupDetailResponse private constructor(
 
     @field:Schema(description = "현재 참여 중인 멤버. 모임장이 맨 앞이고 나머지는 참여한 순서")
     val members: List<MemberProfile>,
-
-    @field:Schema(description = "나의 공약 탭에 표시할 공약 개수")
-    val myPromiseCount: Int,
-
-    @field:Schema(description = "친구의 공약 탭에 표시할 공약 개수")
-    val friendPromiseCount: Int,
 ) {
     companion object {
         fun from(
@@ -45,8 +39,6 @@ class GroupDetailResponse private constructor(
             members: List<GroupMemberProfileProjection>,
             promises: List<GroupPromiseAchievementProjection>,
         ): GroupDetailResponse {
-            val myPromiseCount = promises.count { it.groupMemberId == groupSummary.myGroupMemberId }
-
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
@@ -57,8 +49,6 @@ class GroupDetailResponse private constructor(
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
                 members = members.map(MemberProfile::from),
-                myPromiseCount = myPromiseCount,
-                friendPromiseCount = promises.size - myPromiseCount,
             )
         }
     }

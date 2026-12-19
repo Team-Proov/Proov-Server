@@ -8,12 +8,18 @@ import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 class FriendGroupPromiseListResponse private constructor(
     @field:Schema(description = "다른 멤버가 만든 공약. 공약 생성 최신순")
     val promises: List<FriendPromise>,
+
+    @field:Schema(description = "친구의 공약 탭에 표시할 공약 개수")
+    val promiseCount: Int,
 ) {
     companion object {
         fun from(
             promiseAchievements: List<GroupPromiseAchievementProjection>,
         ): FriendGroupPromiseListResponse {
-            return FriendGroupPromiseListResponse(promiseAchievements.map(FriendPromise::from))
+            return FriendGroupPromiseListResponse(
+                promises = promiseAchievements.map(FriendPromise::from),
+                promiseCount = promiseAchievements.size,
+            )
         }
     }
 

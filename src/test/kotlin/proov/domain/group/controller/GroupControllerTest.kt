@@ -1077,8 +1077,6 @@ class GroupControllerTest(
                     "myRole",
                     "myGroupMemberId",
                     "members",
-                    "myPromiseCount",
-                    "friendPromiseCount",
                 )
                 detail.path("groupId").asString() shouldBe group.groupId
                 detail.path("groupName").asString() shouldBe "아침 운동 모임"
@@ -1089,8 +1087,6 @@ class GroupControllerTest(
                 detail.path("endedAt").isNull shouldBe true
                 detail.path("myRole").asString() shouldBe "MEMBER"
                 detail.path("myGroupMemberId").asString() shouldBe viewerGroupMemberId
-                detail.path("myPromiseCount").asInt() shouldBe 0
-                detail.path("friendPromiseCount").asInt() shouldBe 0
 
                 val ownerDetail = groupDetail(ownerUserId, group.groupId)
                 ownerDetail.path("myRole").asString() shouldBe "OWNER"
@@ -1113,7 +1109,7 @@ class GroupControllerTest(
                 members.texts("groupMemberId").take(3) shouldBe listOf(secondGroupMemberId, group.ownerGroupMemberId, firstGroupMemberId)
             }
 
-            test("탭에 표시할 내 공약과 친구 공약의 개수를 조회한 회원 기준으로 센다") {
+            test("목록의 공약 개수는 조회한 회원 기준으로 내 공약과 친구 공약을 따로 센다") {
                 val viewerUserId = createUser("조회 회원")
                 val friendUserId = createUser("함께하는 친구")
                 val group = createGroup(viewerUserId)
@@ -1121,14 +1117,12 @@ class GroupControllerTest(
                 createPromise(group.ownerGroupMemberId, "책 읽기")
                 repeat(2) { createPromise(friendGroupMemberId, "아침 달리기 $it") }
 
-                val detail = groupDetail(viewerUserId, group.groupId)
-                detail.path("myPromiseCount").asInt() shouldBe 1
-                detail.path("friendPromiseCount").asInt() shouldBe 2
+                promiseCount(viewerUserId, group.groupId, "me") shouldBe 1
+                promiseCount(viewerUserId, group.groupId, "friends") shouldBe 2
 
                 // 같은 모임을 친구가 조회하면 두 개수가 서로 바뀐다.
-                val friendDetail = groupDetail(friendUserId, group.groupId)
-                friendDetail.path("myPromiseCount").asInt() shouldBe 2
-                friendDetail.path("friendPromiseCount").asInt() shouldBe 1
+                promiseCount(friendUserId, group.groupId, "me") shouldBe 2
+                promiseCount(friendUserId, group.groupId, "friends") shouldBe 1
             }
 
             test("모임 평균 달성률과 현재 인원은 목록의 모임 카드와 같은 값이다") {
@@ -1170,8 +1164,8 @@ class GroupControllerTest(
                 val detail = groupDetail(viewerUserId, group.groupId)
                 detail.path("currentMemberCount").asLong() shouldBe 2L
                 detail.path("members").texts("memberNickname") shouldBe listOf("조회 회원", "함께하는 친구")
-                detail.path("myPromiseCount").asInt() shouldBe 1
-                detail.path("friendPromiseCount").asInt() shouldBe 0
+                promiseCount(viewerUserId, group.groupId, "me") shouldBe 1
+                promiseCount(viewerUserId, group.groupId, "friends") shouldBe 0
                 val myPromises = myPromises(viewerUserId, group.groupId)
                 myPromises.texts("promiseTitle") shouldBe listOf("책 읽기")
                 myPromises.single().path("achievementRate").asInt() shouldBe 50
@@ -1433,6 +1427,47 @@ class GroupControllerTest(
                 assertError(requestReadEndpoint("0000000000000", path), ErrorCode.UNAUTHORIZED)
                 assertError(requestReadEndpoint(createUser("외부 회원"), path), ErrorCode.GROUP_NOT_FOUND)
                 assertError(requestReadEndpoint(createUser("다른 회원"), "/api/v1/groups/0000000000000/promises/friends"), ErrorCode.GROUP_NOT_FOUND)
+            }
+        }
+
+        context("GET /api/v1/groups/{groupId}/leave-preview") {
+            test("모임 이름과 나가면 사라질 내 공약과 인증, 받은 응원과 보낸 응원 수를 반환한다") {
+                val ownerUserId = createUser("모임장")
+                val memberUserId = createUser("멤버")
+                val group = createGroup(ownerUserId)
+                val myPromiseId = createPromise(joinGroup(group.groupId, memberUserId), "책 읽기")
+                val friendPromiseId = createPromise(group.ownerGroupMemberId, "아침 달리기")
+                val myVerificationId = createVerification(myPromiseId)
+                createVerification(myPromiseId)
+                createVerification(friendPromiseId)
+                sendPromiseCheer(ownerUserId, myPromiseId)
+                sendPromiseCheer(memberUserId, friendPromiseId)
+                transactions.executeWithoutResult {
+                    val verification = entityManager.find(Verification::class.java, myVerificationId)
+                    entityManager.persist(verificationCheerFixture(ownerUserId, verification, CheerType.GREAT_JOB, clock.instant()))
+                }
+
+                val preview = data(requestReadEndpoint(memberUserId, "/api/v1/groups/${group.groupId}/leave-preview"))
+
+                preview.path("groupName").asString().isNotBlank() shouldBe true
+                preview.path("promiseCount").asLong() shouldBe 1L
+                preview.path("verificationCount").asLong() shouldBe 2L
+                preview.path("receivedCheerCount").asLong() shouldBe 2L
+                preview.path("sentCheerCount").asLong() shouldBe 1L
+            }
+
+            test("모임장은 409, 종료된 모임은 409, 모임 밖 회원은 404다") {
+                val ownerUserId = createUser("모임장")
+                val memberUserId = createUser("멤버")
+                val group = createGroup(ownerUserId)
+                joinGroup(group.groupId, memberUserId)
+                val path = "/api/v1/groups/${group.groupId}/leave-preview"
+
+                assertError(requestReadEndpoint(ownerUserId, path), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                assertError(requestReadEndpoint(createUser("외부 회원"), path), ErrorCode.GROUP_NOT_FOUND)
+
+                endGroup(group.groupId, clock.instant())
+                assertError(requestReadEndpoint(memberUserId, path), ErrorCode.GROUP_ENDED)
             }
         }
 
@@ -2031,6 +2066,17 @@ class GroupControllerTest(
         groupId: String,
     ): MockHttpServletResponse {
         return requestReadEndpoint(userId, "/api/v1/groups/$groupId")
+    }
+
+    private fun promiseCount(
+        userId: String,
+        groupId: String,
+        tab: String,
+    ): Int {
+        val response = requestReadEndpoint(userId, "/api/v1/groups/$groupId/promises/$tab")
+        response.status shouldBe 200
+
+        return data(response).path("promiseCount").asInt()
     }
 
     private fun groupCards(
