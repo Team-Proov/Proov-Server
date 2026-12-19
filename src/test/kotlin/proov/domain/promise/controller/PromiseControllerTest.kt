@@ -34,6 +34,8 @@ import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.TemporalAdjusters
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.Callable
@@ -607,6 +609,7 @@ class PromiseControllerTest(
                     "promiseId", "groupId", "groupName", "ownerNickname", "isMine", "promiseTitle", "verificationMethods",
                     "startsOn", "endsOn", "weeklyTargetDays", "dailyTargetCount", "revisionCount", "remainingRevisionCount",
                     "verificationCount", "targetVerificationCount", "todayVerificationCount", "achievementRate", "currentStreakDays",
+                    "thisWeekAchievedDays",
                 )
                 detail.path("promiseId").asString() shouldBe promiseId
                 detail.path("groupId").asString() shouldBe groupId
@@ -626,6 +629,7 @@ class PromiseControllerTest(
                 detail.path("todayVerificationCount").asLong() shouldBe 0L
                 detail.path("achievementRate").asInt() shouldBe 0
                 detail.path("currentStreakDays").asInt() shouldBe 0
+                detail.path("thisWeekAchievedDays").asInt() shouldBe 0
             }
 
             test("같은 모임 친구는 조회할 수 있지만 isMine은 false이고 종료된 모임의 공약도 계속 조회할 수 있다") {
@@ -740,6 +744,21 @@ class PromiseControllerTest(
                 val detail = getPromiseDetail(owner.id, promiseId)
                 detail.path("currentStreakDays").asInt() shouldBe 0
                 detail.path("verificationCount").asLong() shouldBe 4L
+            }
+
+            test("이번 주 달성 일수는 월요일부터 하루 목표를 채운 날만 센다") {
+                val owner = account("owner")
+                val monday = detailReferenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, monday.minusDays(7), monday.plusDays(20), 3, 2)
+
+                // 지난주 일요일은 두 번 채웠어도 빼고, 이번 주 월요일은 두 번이라 세고, 화요일은 한 번이라 세지 않는다.
+                for (date in listOf(monday.minusDays(1), monday, monday.plusDays(1))) {
+                    val count = if (date == monday.plusDays(1)) 1 else 2
+                    repeat(count) { createDetailVerification(promiseId, date.atTime(12, 0).atZone(detailTimeZone).toInstant()) }
+                }
+                clock.reset(monday.plusDays(2).atTime(12, 0).atZone(detailTimeZone).toInstant())
+
+                getPromiseDetail(owner.id, promiseId).path("thisWeekAchievedDays").asInt() shouldBe 1
             }
 
             test("목표 초과 인증을 누적하되 달성률은 100을 넘기지 않고 삭제한 인증은 제외한다") {

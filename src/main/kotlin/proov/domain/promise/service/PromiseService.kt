@@ -2,17 +2,19 @@ package proov.domain.promise.service
 
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
 import proov.domain.promise.dto.projection.PromiseDetailProjection
-import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseRepository
 import proov.domain.verification.policy.VerificationStreakPolicy
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 @Service
 class PromiseService(
@@ -145,18 +147,26 @@ class PromiseService(
             ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 누적 인증 수, 오늘 인증 수, 현재 연속 인증 일수를 계산한다. 날짜는 인증할 때 저장한 값을 읽고, 오늘은 파사드가 작성자 시간대로 정해 넘긴다.
+    // 누적 인증 수, 오늘 인증 수, 현재 연속 인증 일수, 이번 주 달성 일수를 계산한다. 날짜는 인증할 때 저장한 값을 읽고, 오늘은 파사드가 작성자 시간대로 정해 넘긴다.
     fun getVerificationStatistics(
         promiseId: String,
+        dailyTargetCount: Int,
         today: LocalDate,
     ): PromiseVerificationStatistics {
         val verificationCountsByDate = promiseRepository.findVerificationCountsByDate(promiseId)
+
+        // 이번 주는 홈 달력과 같이 월요일부터다. 하루 목표 횟수를 모두 채운 날만 달성한 날로 센다.
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val thisWeekAchievedDays = verificationCountsByDate.count { (date, count) ->
+            date in monday..today && count >= dailyTargetCount
+        }
 
         // 같은 날 여러 번 인증해도 연속 일수는 하루로 세고, 누적 인증 수는 설정을 바꾸기 전 기록까지 모두 센다.
         return PromiseVerificationStatistics(
             verificationCountsByDate.values.sum(),
             verificationCountsByDate[today] ?: 0L,
             VerificationStreakPolicy.currentStreakDays(verificationCountsByDate.keys, today),
+            thisWeekAchievedDays,
         )
     }
 }

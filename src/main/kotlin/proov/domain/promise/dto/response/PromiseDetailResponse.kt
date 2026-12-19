@@ -38,6 +38,9 @@ class PromiseDetailResponse private constructor(
 
     @field:Schema(description = "공약 작성자의 시간대 날짜 기준 오늘 또는 어제까지 이어진 연속 인증 일수")
     val currentStreakDays: Int,
+
+    @field:Schema(description = "작성자 시간대 기준 이번 주(월요일부터)에 하루 목표 횟수를 채운 일수. weeklyTargetDays와 함께 쓴다")
+    val thisWeekAchievedDays: Int,
 ) {
     companion object {
         fun from(
@@ -67,6 +70,7 @@ class PromiseDetailResponse private constructor(
                 todayVerificationCount = verificationStatistics.todayVerificationCount,
                 achievementRate = Promise.achievementRate(verificationStatistics.verificationCount, targetVerificationCount),
                 currentStreakDays = verificationStatistics.currentStreakDays,
+                thisWeekAchievedDays = verificationStatistics.thisWeekAchievedDays,
             )
         }
     }
