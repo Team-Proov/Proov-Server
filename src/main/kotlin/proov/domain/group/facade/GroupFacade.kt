@@ -1,5 +1,6 @@
 package proov.domain.group.facade
 
+import java.time.Clock
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
@@ -18,7 +19,8 @@ import proov.domain.group.service.GroupService
 import proov.domain.user.service.UserService
 import proov.global.common.pagination.CursorPage
 import proov.global.common.time.TimeZones
-import java.time.Clock
+import proov.global.exception.ErrorCode
+import proov.global.exception.CustomException
 
 // 회원 정책 확인과 모임 처리를 연결한다. 회원 관련 조건이 늘어나도 모임 서비스가 회원 저장소를 직접 다루지 않는다.
 @Component
@@ -126,5 +128,23 @@ class GroupFacade(
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
         return GroupVerificationListResponse.from(verificationPage)
+    }
+
+    // 모임 한 행을 잠근 채 권한과 종료 여부를 확인하고 코드를 바꾼다. 같은 행에서 기다린 입장은 새 코드로 판정한다.
+    @Transactional
+    fun reissueInviteCode(
+        userId: String,
+        groupId: String,
+    ): InviteCodeResponse {
+        userService.getById(userId)
+        val group = groupService.getOwnedGroupForUpdate(userId, groupId)
+
+        // 종료된 모임은 새 멤버를 받지 않으므로 코드를 발급하지 않는다.
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+        groupService.replaceInviteCode(group)
+
+        return InviteCodeResponse.from(group)
     }
 }
