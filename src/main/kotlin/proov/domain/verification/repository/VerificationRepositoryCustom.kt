@@ -1,5 +1,6 @@
 package proov.domain.verification.repository
 
+import java.time.LocalDate
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
@@ -34,6 +35,9 @@ interface VerificationRepositoryCustom {
         limitPerPromise: Int,
     ): List<VerificationProjection>
 
+    fun findVerificationDatesByUserId(
+        userId: String,
+    ): List<LocalDate>
     // 조회자가 인증의 공약이 있는 모임에 지금 참여 중이면 공약 ID를, 인증이 없거나 볼 수 없으면 null을 반환한다.
     fun findPromiseIdByIdAndViewerId(
         verificationId: String,

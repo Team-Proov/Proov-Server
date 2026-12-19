@@ -1,5 +1,7 @@
 package proov.domain.verification.facade
 
+import java.time.Clock
+import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
@@ -12,11 +14,10 @@ import proov.domain.verification.dto.response.MyVerificationListResponse
 import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCountResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
+import proov.domain.verification.dto.response.VerificationStreakResponse
 import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.service.VerificationService
 import proov.global.common.time.TimeZones
-import java.time.Clock
-import java.time.temporal.ChronoUnit
 
 @Component
 class VerificationFacade(
@@ -83,6 +84,21 @@ class VerificationFacade(
         val verificationPages = verificationService.getLatestVerificationPages(promiseIds, command.recordSize)
 
         return MyVerificationListResponse.from(summaryPage, verificationPages)
+    }
+
+    @Transactional(readOnly = true)
+    fun getVerificationStreak(
+        userId: String,
+    ): VerificationStreakResponse {
+        // 조회하는 사이 자정이 지나도 요청에 진입한 시각의 회원 현지 날짜를 오늘로 본다.
+        val requestedAt = clock.instant()
+        val user = userService.getById(userId)
+
+        // 오늘은 서버 시각과 회원이 지금 저장해 둔 시간대로 정한다. 시간대를 저장하지 않은 회원은 한국 시간을 쓴다.
+        // 지난 인증의 날짜는 인증할 때 저장한 값을 쓰므로 여기서 구한 시간대로 다시 계산하지 않는다.
+        val today = requestedAt.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
+
+        return verificationService.getVerificationStreak(userId, today)
     }
 
     // 인증 한 건의 상세다. 같은 모임의 현재 참여자만 볼 수 있고, 없는 인증과 모임 밖 회원은 같은 404로 응답한다.

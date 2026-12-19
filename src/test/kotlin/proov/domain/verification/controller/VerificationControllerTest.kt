@@ -31,6 +31,7 @@ import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
+import proov.domain.verification.dto.request.CreateVerificationRequest
 import proov.domain.verification.entity.Verification
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
@@ -49,6 +50,7 @@ import proov.fixtures.promiseFixture
 import proov.fixtures.userFixture
 import proov.fixtures.verificationCheerFixture
 import proov.fixtures.verificationFixture
+import java.time.ZoneOffset
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -65,6 +67,9 @@ class VerificationControllerTest(
     private val content = "오늘도 약속한 만큼 책을 읽고 기록을 남겼어요."
     private val myVerificationsPath = "/api/v1/users/me/verifications"
     private var groupSequence = 0
+    private val streakTimeZone = ZoneId.of("Asia/Seoul")
+    private val streakPath = "/api/v1/users/me/verification-streak"
+    private var streakFixtureSequence = 0
 
     init {
         beforeEach {
@@ -976,6 +981,265 @@ class VerificationControllerTest(
                     getPage(path, "missing-user").status shouldBe 401
                 }
             }
+        }
+
+        context("GET /api/v1/users/me/verification-streak") {
+            beforeEach {
+                streakFixtureSequence = 0
+                clock.reset(Instant.parse("2026-12-10T03:00:00Z"))
+            }
+
+            test("인증이 없으면 현재 연속 일수와 최고 기록 두 값만 0으로 반환한다") {
+                val user = createStreakUser()
+                createStreakPromise(createStreakGroup(user), user.id)
+
+                val streak = getStreak(user.id)
+
+                streak.properties().map { it.key }.toSet() shouldBe setOf("currentStreakDays", "longestStreakDays")
+                streak.path("currentStreakDays").asInt() shouldBe 0
+                streak.path("longestStreakDays").asInt() shouldBe 0
+            }
+
+            test("같은 날 여러 번 인증해도 하루로 센다") {
+                val user = createStreakUser()
+                val promiseId = createStreakPromise(createStreakGroup(user), user.id)
+                recordStreakDates(promiseId, streakTimeZone, "2026-12-10", "2026-12-10", "2026-12-10")
+
+                getStreakDays(user.id) shouldBe listOf(1, 1)
+            }
+
+            test("오늘까지 하루도 빠지지 않고 이어진 일수를 센다") {
+                val user = createStreakUser()
+                val promiseId = createStreakPromise(createStreakGroup(user), user.id)
+                recordStreakDates(promiseId, streakTimeZone, "2026-12-08", "2026-12-09", "2026-12-10")
+
+                getStreakDays(user.id) shouldBe listOf(3, 3)
+            }
+
+            test("오늘 아직 인증하지 않았어도 어제까지 이어진 일수를 유지하고 오늘 인증하면 하루가 늘어난다") {
+                val user = createStreakUser()
+                val promiseId = createStreakPromise(createStreakGroup(user), user.id)
+                recordStreakDates(promiseId, streakTimeZone, "2026-12-08", "2026-12-09")
+
+                getStreakDays(user.id) shouldBe listOf(2, 2)
+                recordStreakDates(promiseId, streakTimeZone, "2026-12-10")
+                getStreakDays(user.id) shouldBe listOf(3, 3)
+            }
+
+            test("어제와 오늘 모두 인증이 없으면 현재 연속 일수는 0이고 최고 기록은 남는다") {
+                val user = createStreakUser()
+                val promiseId = createStreakPromise(createStreakGroup(user), user.id)
+                recordStreakDates(promiseId, streakTimeZone, "2026-12-07", "2026-12-08")
+
+                getStreakDays(user.id) shouldBe listOf(0, 2)
+            }
+
+            test("현재 연속 일수보다 긴 과거 기록을 최고 기록으로 반환한다") {
+                val user = createStreakUser()
+                val promiseId = createStreakPromise(createStreakGroup(user), user.id)
+                recordStreakDates(promiseId, streakTimeZone, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04")
+                recordStreakDates(promiseId, streakTimeZone, "2026-12-09", "2026-12-10")
+
+                getStreakDays(user.id) shouldBe listOf(2, 4)
+            }
+
+            test("회원 시간대의 자정을 기준으로 인증 날짜를 나눈다") {
+                val user = createStreakUser()
+                val promiseId = createStreakPromise(createStreakGroup(user), user.id)
+                // 한국 시간으로 12월 9일 23:59:59와 12월 10일 00:00:00이다. UTC로는 같은 12월 9일이다.
+                createStreakVerification(promiseId, Instant.parse("2026-12-09T14:59:59Z"))
+                createStreakVerification(promiseId, Instant.parse("2026-12-09T15:00:00Z"))
+
+                getStreakDays(user.id) shouldBe listOf(2, 2)
+            }
+
+            test("하루 인증이 없으면 회원 시간대의 다음 날 자정에 현재 연속 일수가 0이 된다") {
+                val user = createStreakUser()
+                val promiseId = createStreakPromise(createStreakGroup(user), user.id)
+                recordStreakDates(promiseId, streakTimeZone, "2026-12-08", "2026-12-09")
+
+                // 한국 시간으로 12월 10일 23:59:59까지는 어제까지의 기록이 이어진다.
+                clock.reset(Instant.parse("2026-12-10T14:59:59Z"))
+                getStreakDays(user.id) shouldBe listOf(2, 2)
+                clock.reset(Instant.parse("2026-12-10T15:00:00Z"))
+                getStreakDays(user.id) shouldBe listOf(0, 2)
+            }
+
+            test("같은 인증 시각도 회원마다 저장된 시간대의 날짜로 세고 일광 절약 시간으로 23시간인 하루도 자정으로 나눈다") {
+                val newYorkUser = createStreakUser(ZoneId.of("America/New_York"))
+                val seoulUser = createStreakUser(streakTimeZone)
+                val groupId = createStreakGroup(newYorkUser, seoulUser)
+                // 뉴욕은 2026-03-08에 일광 절약 시간을 시작한다. 3월 8일 자정은 05:00Z, 3월 9일 자정은 04:00Z다.
+                val verifiedAts = listOf("2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z", "2026-03-09T03:59:59Z", "2026-03-09T04:00:00Z")
+                for (user in listOf(newYorkUser, seoulUser)) {
+                    val promiseId = createStreakPromise(groupId, user.id)
+                    verifiedAts.forEach { createStreakVerification(promiseId, Instant.parse(it), requireNotNull(user.timeZone)) }
+                }
+                clock.reset(Instant.parse("2026-03-09T12:00:00Z"))
+
+                // 뉴욕 날짜로는 3월 7일, 8일, 9일이고 한국 날짜로는 3월 8일과 9일이다.
+                getStreakDays(newYorkUser.id) shouldBe listOf(3, 3)
+                getStreakDays(seoulUser.id) shouldBe listOf(2, 2)
+            }
+
+            test("회원이 시간대를 바꿔도 저장된 인증 날짜와 최고 기록은 그대로이고 오늘만 새 시간대로 정한다") {
+                val user = createStreakUser(streakTimeZone)
+                val promiseId = createStreakPromise(createStreakGroup(user), user.id)
+                // 한국 시간으로 12월 8일, 9일, 10일 00:30에 인증했다. 로스앤젤레스 시간으로 다시 계산하면 하루씩 앞당겨지는 시각이다.
+                for (verifiedAt in listOf("2026-12-07T15:30:00Z", "2026-12-08T15:30:00Z", "2026-12-09T15:30:00Z")) {
+                    createStreakVerification(promiseId, Instant.parse(verifiedAt))
+                }
+                getStreakDays(user.id) shouldBe listOf(3, 3)
+
+                transaction.executeWithoutResult {
+                    entityManager.find(User::class.java, user.id).updateTimeZone(ZoneId.of("America/Los_Angeles"))
+                }
+
+                // 서버 시각은 같지만 로스앤젤레스의 오늘은 12월 9일이다. 저장된 12월 8일과 9일이 현재 기록이고 최고 기록은 3일 그대로다.
+                getStreakDays(user.id) shouldBe listOf(2, 3)
+            }
+
+            test("여러 모임과 여러 공약의 내 인증을 합쳐서 세고 다른 회원의 인증은 넣지 않는다") {
+                val user = createStreakUser()
+                val friend = createStreakUser()
+                val firstGroupId = createStreakGroup(user, friend)
+                val secondGroupId = createStreakGroup(user)
+                recordStreakDates(createStreakPromise(firstGroupId, user.id), streakTimeZone, "2026-12-08")
+                recordStreakDates(createStreakPromise(firstGroupId, user.id), streakTimeZone, "2026-12-09")
+                recordStreakDates(createStreakPromise(secondGroupId, user.id), streakTimeZone, "2026-12-10")
+                recordStreakDates(createStreakPromise(firstGroupId, friend.id), streakTimeZone, "2026-12-07")
+
+                getStreakDays(user.id) shouldBe listOf(3, 3)
+                getStreakDays(friend.id) shouldBe listOf(0, 1)
+            }
+
+            test("삭제된 모임과 참여, 공약, 인증의 기록은 세지 않는다") {
+                val user = createStreakUser()
+                val keptGroupId = createStreakGroup(user)
+                val leftGroupId = createStreakGroup(user)
+                val deletedGroupId = createStreakGroup(user)
+                val keptPromiseId = createStreakPromise(keptGroupId, user.id)
+                val deletedPromiseId = createStreakPromise(keptGroupId, user.id)
+                recordStreakDates(keptPromiseId, streakTimeZone, "2026-12-10")
+                val deletedVerificationId = recordStreakDates(keptPromiseId, streakTimeZone, "2026-12-09").single()
+                recordStreakDates(deletedPromiseId, streakTimeZone, "2026-12-08")
+                recordStreakDates(createStreakPromise(leftGroupId, user.id), streakTimeZone, "2026-12-07")
+                recordStreakDates(createStreakPromise(deletedGroupId, user.id), streakTimeZone, "2026-12-06")
+                getStreakDays(user.id) shouldBe listOf(5, 5)
+
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Group::class.java, deletedGroupId)) }
+                getStreakDays(user.id) shouldBe listOf(4, 4)
+                transaction.executeWithoutResult { entityManager.remove(getStreakMembership(leftGroupId, user.id)) }
+                getStreakDays(user.id) shouldBe listOf(3, 3)
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Promise::class.java, deletedPromiseId)) }
+                getStreakDays(user.id) shouldBe listOf(2, 2)
+                transaction.executeWithoutResult {
+                    entityManager.remove(entityManager.find(Verification::class.java, deletedVerificationId))
+                }
+                getStreakDays(user.id) shouldBe listOf(1, 1)
+            }
+
+            test("종료된 모임의 인증도 현재 참여 중이면 계속 센다") {
+                val user = createStreakUser()
+                val groupId = createStreakGroup(user)
+                recordStreakDates(createStreakPromise(groupId, user.id), streakTimeZone, "2026-12-09", "2026-12-10")
+                transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
+
+                getStreakDays(user.id) shouldBe listOf(2, 2)
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                mockMvc.perform(get(streakPath)).andReturn().response.status shouldBe 401
+                mockMvc.perform(get(streakPath).with(jwt().jwt { it.subject("missing-user") })).andReturn().response.status shouldBe 401
+            }
+        }
+    }
+
+    private fun getStreak(
+        userId: String,
+    ): JsonNode {
+        val response = mockMvc.perform(get(streakPath).with(jwt().jwt { it.subject(userId) })).andReturn().response
+        response.status shouldBe 200
+
+        return jsonMapper.readTree(response.contentAsByteArray).path("data")
+    }
+
+    // 현재 연속 일수와 최고 기록을 순서대로 반환한다.
+    private fun getStreakDays(
+        userId: String,
+    ): List<Int> {
+        val streak = getStreak(userId)
+
+        return listOf(streak.path("currentStreakDays").asInt(), streak.path("longestStreakDays").asInt())
+    }
+
+    private fun createStreakUser(
+        timeZone: ZoneId? = null,
+    ): User {
+        return transaction.execute {
+            val sequence = ++streakFixtureSequence
+            val user = User.create(SocialProvider.GOOGLE, "streak-user-$sequence", "회원$sequence")
+            if (timeZone != null) {
+                user.updateTimeZone(timeZone)
+            }
+            entityManager.persist(user)
+            user
+        }
+    }
+
+    private fun createStreakGroup(
+        vararg users: User,
+    ): String {
+        return transaction.execute {
+            val group = Group.create("책 읽는 모임", "ST%06d".format(++streakFixtureSequence), 10)
+            entityManager.persist(group)
+            users.forEach { entityManager.persist(GroupMember.create(group.id, it.id)) }
+            group.id
+        }
+    }
+
+    private fun getStreakMembership(
+        groupId: String,
+        userId: String,
+    ): GroupMember {
+        return entityManager.createQuery("from GroupMember where groupId = :groupId and userId = :userId", GroupMember::class.java)
+            .setParameter("groupId", groupId)
+            .setParameter("userId", userId)
+            .singleResult
+    }
+
+    private fun createStreakPromise(
+        groupId: String,
+        userId: String,
+    ): String {
+        return transaction.execute {
+            val startsOn = LocalDate.of(2026, 1, 1)
+            val promise = Promise.create(getStreakMembership(groupId, userId).id, "책 읽기", 7, 1, startsOn, startsOn.plusDays(27), startsOn)
+            entityManager.persist(promise)
+            promise.id
+        }
+    }
+
+    // 지정한 시간대의 날짜마다 정오에 인증을 하나씩 저장한다.
+    private fun recordStreakDates(
+        promiseId: String,
+        timeZone: ZoneId,
+        vararg dates: String,
+    ): List<String> {
+        return dates.map { createStreakVerification(promiseId, LocalDate.parse(it).atTime(12, 0).atZone(timeZone).toInstant(), timeZone) }
+    }
+
+    // 인증한 날짜는 인증 서비스처럼 인증 시각을 그때의 회원 시간대로 바꾼 값으로 저장한다.
+    private fun createStreakVerification(
+        promiseId: String,
+        verifiedAt: Instant,
+        timeZone: ZoneId = streakTimeZone,
+    ): String {
+        return transaction.execute {
+            val verifiedOn = verifiedAt.atZone(timeZone).toLocalDate()
+            val verification = Verification.create(promiseId, "오늘도 책을 읽고 인증 기록을 남겼어요", verifiedAt, verifiedOn)
+            entityManager.persist(verification)
+            verification.id
         }
     }
 
