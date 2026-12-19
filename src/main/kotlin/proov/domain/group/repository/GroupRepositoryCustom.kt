@@ -42,7 +42,6 @@ interface GroupRepositoryCustom {
 
     fun findGroupVerifications(
         groupId: String,
-        viewerUserId: String,
         dayStartsAt: Instant,
         nextDayStartsAt: Instant,
         cursor: String?,

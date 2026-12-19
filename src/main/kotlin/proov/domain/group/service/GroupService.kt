@@ -233,14 +233,12 @@ class GroupService(
 
     fun getTodayVerificationPage(
         command: GetGroupVerificationsCommand,
-        viewerUserId: String,
         dayStartsAt: Instant,
         nextDayStartsAt: Instant,
     ): CursorPage<GroupVerificationRecordProjection> {
         // 한 건 더 읽어 다음 페이지를 판단한다. 전체 인증 건수 조회는 하지 않는다.
         val verificationRecords = groupRepository.findGroupVerifications(
             command.groupId,
-            viewerUserId,
             dayStartsAt,
             nextDayStartsAt,
             command.cursor,

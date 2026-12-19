@@ -139,7 +139,6 @@ class GroupRepositoryCustomImpl(
 
     override fun findGroupVerifications(
         groupId: String,
-        viewerUserId: String,
         dayStartsAt: Instant,
         nextDayStartsAt: Instant,
         cursor: String?,
@@ -156,18 +155,12 @@ class GroupRepositoryCustomImpl(
                 verification.content,
                 verification.recordedAt,
                 verification.verificationDate,
-                cheer.id.isNotNull,
             ),
         )
             .from(verification)
             .join(promise).on(promise.id.eq(verification.promiseId))
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(user).on(user.id.eq(groupMember.userId))
-            // 인증 응원은 (보낸 사람, 인증)이 유니크해 조인해도 인증 한 건이 한 행이다.
-            .leftJoin(cheer).on(
-                cheer.verificationId.eq(verification.id),
-                cheer.senderUserId.eq(viewerUserId),
-            )
             .where(
                 groupMember.groupId.eq(groupId),
                 verification.recordedAt.goe(dayStartsAt),
