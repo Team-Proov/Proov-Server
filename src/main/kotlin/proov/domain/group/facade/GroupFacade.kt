@@ -12,7 +12,6 @@ import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
 import proov.domain.group.dto.response.GroupMemberExpelledResponse
-import proov.domain.group.dto.response.GroupMemberRecordCountsResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -175,17 +174,6 @@ class GroupFacade(
         groupService.deleteGroupMember(expelledGroupMember)
 
         return GroupMemberExpelledResponse.from(group)
-    }
-
-    // 조회만 하므로 모임 행을 잠그지 않는다. 미리보기 뒤에 상태가 바뀌어도 실제 나가기가 잠금 아래에서 조건을 다시 판정한다.
-    fun getGroupMemberRecordCounts(
-        userId: String,
-        groupId: String,
-    ): GroupMemberRecordCountsResponse {
-        userService.getById(userId)
-        val leavingGroupMember = groupService.getGroupMemberToLeave(userId, groupId)
-
-        return GroupMemberRecordCountsResponse.from(promiseService.countGroupMemberRecords(leavingGroupMember))
     }
 
     // 참여 확인부터 기록과 참여 삭제까지 한 트랜잭션으로 묶는다. 초대 코드는 바꾸지 않는다.

@@ -9,8 +9,6 @@ import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
-import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
-import proov.domain.promise.dto.projection.QGroupMemberRecordCountsProjection
 import proov.domain.promise.entity.QPromise
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
@@ -90,38 +88,6 @@ class PromiseRepositoryCustomImpl(
             .set(cheer.updatedAt, deletedAt)
             .where(cheer.promiseId.eq(promiseId), cheer.deletedAt.isNull)
             .execute()
-    }
-
-    // 참여 하나가 모임에 남긴 기록 수를 센다. 아래 삭제와 같은 조건을 써서 나가기 전에 안내한 수와 실제로 사라지는 범위를 맞춘다.
-    override fun countGroupMemberRecords(
-        groupMemberId: String,
-        groupId: String,
-        userId: String,
-    ): GroupMemberRecordCountsProjection {
-        val verificationCount = JPAExpressions.select(verification.id.count())
-            .from(verification)
-            .where(isWrittenBy(verification.promiseId, groupMemberId))
-        val receivedCheerCount = JPAExpressions.select(cheer.id.count())
-            .from(cheer)
-            .where(isWrittenBy(cheer.promiseId, groupMemberId))
-        val sentCheerCount = JPAExpressions.select(cheer.id.count())
-            .from(cheer)
-            .where(isSentToOtherGroupMembers(groupMemberId, groupId, userId))
-
-        // 네 값을 한 번의 SELECT로 읽어 같은 시점을 가리키게 한다. 집계만 조회하므로 공약이 없어도 0이 담긴 한 행이 나온다.
-        return queryFactory
-            .select(
-                QGroupMemberRecordCountsProjection(
-                    promise.id.count(),
-                    verificationCount,
-                    receivedCheerCount,
-                    sentCheerCount,
-                ),
-            )
-            .from(promise)
-            .where(promise.groupMemberId.eq(groupMemberId))
-            .fetch()
-            .single()
     }
 
     // 참여가 끝난 회원이 이 모임에 남긴 공약과 인증, 받은 응원, 다른 참여자에게 보낸 응원을 숨긴다.

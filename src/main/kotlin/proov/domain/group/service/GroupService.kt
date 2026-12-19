@@ -315,7 +315,7 @@ class GroupService(
         userId: String,
         groupId: String,
     ): GroupMember {
-        // 나가기는 파사드가 먼저 잠근 모임을 같은 트랜잭션에서 다시 읽고, 미리보기는 잠금 없이 현재 상태를 읽는다.
+        // 나가기는 파사드가 먼저 잠근 모임을 같은 트랜잭션에서 다시 읽는다.
         val group = groupRepository.findById(groupId).orElseThrow { CustomException(ErrorCode.GROUP_NOT_FOUND) }
 
         // 모임 밖 회원에게는 없는 모임과 같은 응답을 주어 모임의 존재를 드러내지 않는다.

@@ -8,7 +8,6 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
-import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseRepository
 import proov.global.exception.CustomException
@@ -143,12 +142,5 @@ class PromiseService(
         promiseId: String,
     ): String {
         return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
-    }
-
-    // 참여가 이 모임에 남긴 기록 수를 한 번의 SELECT로 읽으므로 서비스 트랜잭션을 별도로 열지 않는다.
-    fun countGroupMemberRecords(
-        groupMember: GroupMember,
-    ): GroupMemberRecordCountsProjection {
-        return promiseRepository.countGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId)
     }
 }

@@ -1736,7 +1736,6 @@ class GroupControllerTest(
                     isDeleted("promises", formerPromiseId) shouldBe true
                     isDeleted("verifications", formerVerificationId) shouldBe true
                     isDeleted("cheers", formerCheerId) shouldBe true
-                    assertMemberRecordCounts(getGroupMemberRecordCounts(friend, group.id()), 0L, 0L, 0L, 0L)
                 }
 
                 test("새 코드 발급이 거듭 충돌하면 내보내기를 처리하지 않고 성공한 뒤에는 이전 코드를 다시 발급하지 않는다") {
@@ -1843,40 +1842,16 @@ class GroupControllerTest(
                 }
             }
 
-            context("GET /api/v1/groups/{groupId}/members/me/record-counts") {
-                test("나가면 사라질 공약과 인증, 받은 응원과 보낸 응원 수를 알려 주고 기록은 바꾸지 않는다") {
-                    val records = createGroupRecords()
-                    val recordIdsBefore = activeRecordIds()
-
-                    val response = getGroupMemberRecordCounts(records.friendId, records.groupId)
-
-                    assertMemberRecordCounts(response, 2L, 2L, 3L, 3L)
-                    data(response).properties().map { it.key }.toSet() shouldBe setOf(
-                        "promiseCount",
-                        "verificationCount",
-                        "receivedCheerCount",
-                        "sentCheerCount",
-                    )
-                    activeRecordIds() shouldBe recordIdsBefore
-                    memberRepository.countByGroupId(records.groupId) shouldBe 3L
-                }
-            }
-
             context("DELETE /api/v1/groups/{groupId}/members/me") {
-                test("나가면 미리보기에서 안내한 수만큼 이 모임 기록이 사라지고 다른 모임과 다른 참여자의 기록은 남는다") {
+                test("나가면 이 모임에 남긴 내 기록만 사라지고 다른 모임과 다른 참여자의 기록은 남는다") {
                     val records = createGroupRecords()
                     val recordIdsBefore = activeRecordIds()
-                    val preview = data(getGroupMemberRecordCounts(records.friendId, records.groupId))
 
                     val response = leaveGroup(records.friendId, records.groupId)
 
                     response.status shouldBe 200
                     data(response).isNull shouldBe true
                     assertOnlyFriendRecordsDeleted(records, recordIdsBefore)
-                    val deletedCounts = recordIdsBefore.mapValues { (it.value - activeIds(it.key)).size.toLong() }
-                    deletedCounts.getValue("promises") shouldBe preview.path("promiseCount").asLong()
-                    deletedCounts.getValue("verifications") shouldBe preview.path("verificationCount").asLong()
-                    deletedCounts.getValue("cheers") shouldBe preview.path("receivedCheerCount").asLong() + preview.path("sentCheerCount").asLong()
                     groupRepository.findById(records.groupId).orElseThrow().inviteCode shouldBe records.inviteCode
                 }
 
@@ -1892,7 +1867,6 @@ class GroupControllerTest(
 
                     groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe group.code()
                     memberRepository.countByGroupId(group.id()) shouldBe 1L
-                    assertError(getGroupMemberRecordCounts(friend, group.id()), ErrorCode.GROUP_NOT_FOUND)
                     assertError(leaveGroup(friend, group.id()), ErrorCode.GROUP_NOT_FOUND)
 
                     // 만석이던 모임에 빈자리가 생겨 같은 코드로 다시 입장할 수 있다.
@@ -1900,14 +1874,12 @@ class GroupControllerTest(
                     assertJoinSuccess(join(friend, group.code(), group.id()))
                     groupMemberId(group.id(), friend) shouldNotBe formerGroupMemberId
                     isDeleted("promises", formerPromiseId) shouldBe true
-                    assertMemberRecordCounts(getGroupMemberRecordCounts(friend, group.id()), 0L, 0L, 0L, 0L)
                 }
 
-                test("모임장은 나가기와 미리보기를 요청할 수 없고 참여를 유지한다") {
+                test("모임장은 나가기를 요청할 수 없고 참여를 유지한다") {
                     val owner = createUser()
                     val group = data(create(owner))
 
-                    assertError(getGroupMemberRecordCounts(owner, group.id()), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
                     assertError(leaveGroup(owner, group.id()), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
 
                     memberRepository.findByGroupIdAndUserId(group.id(), owner)?.role shouldBe GroupMemberRole.OWNER
@@ -2039,13 +2011,6 @@ class GroupControllerTest(
         return call(HttpMethod.DELETE, "/api/v1/groups/$groupId/members/$groupMemberId", userId)
     }
 
-    private fun getGroupMemberRecordCounts(
-        userId: String?,
-        groupId: String,
-    ): MockHttpServletResponse {
-        return call(HttpMethod.GET, "/api/v1/groups/$groupId/members/me/record-counts", userId)
-    }
-
     private fun leaveGroup(
         userId: String?,
         groupId: String,
@@ -2061,7 +2026,6 @@ class GroupControllerTest(
     ): List<() -> MockHttpServletResponse> {
         return listOf(
             { expelGroupMember(userId, groupId, groupMemberId) },
-            { getGroupMemberRecordCounts(userId, groupId) },
             { leaveGroup(userId, groupId) },
         )
     }
@@ -2081,21 +2045,6 @@ class GroupControllerTest(
         }
 
         return mockMvc.perform(builder).andReturn().response
-    }
-
-    private fun assertMemberRecordCounts(
-        response: MockHttpServletResponse,
-        promiseCount: Long,
-        verificationCount: Long,
-        receivedCheerCount: Long,
-        sentCheerCount: Long,
-    ) {
-        response.status shouldBe 200
-        val preview = data(response)
-        preview.path("promiseCount").asLong() shouldBe promiseCount
-        preview.path("verificationCount").asLong() shouldBe verificationCount
-        preview.path("receivedCheerCount").asLong() shouldBe receivedCheerCount
-        preview.path("sentCheerCount").asLong() shouldBe sentCheerCount
     }
 
     // 모임장과 friend, peer가 참여한 모임에 서로 주고받은 기록을 만들고, friend가 다른 모임에 남긴 기록도 함께 둔다.

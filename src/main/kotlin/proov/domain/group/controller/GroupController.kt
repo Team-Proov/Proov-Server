@@ -21,7 +21,6 @@ import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
 import proov.domain.group.dto.response.GroupMemberExpelledResponse
-import proov.domain.group.dto.response.GroupMemberRecordCountsResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -157,18 +156,6 @@ class GroupController(
         @PathVariable groupMemberId: String,
     ): ResponseEntity<ApiResponse<GroupMemberExpelledResponse>> {
         return ApiResponse.ok(groupFacade.expelGroupMember(userId, groupId, groupMemberId))
-    }
-
-    @Operation(
-        summary = "모임 나가기 미리보기 API",
-        description = "모임장이 아닌 참여자가 나가기를 확인하기 전에, 나가면 사라질 내 공약과 인증 수, 받은 응원과 보낸 응원 수를 반환합니다. 이 조회로 기록을 바꾸지 않습니다.",
-    )
-    @GetMapping("/{groupId}/members/me/record-counts")
-    fun getGroupMemberRecordCounts(
-        @AuthenticationPrincipal(expression = "subject") userId: String,
-        @PathVariable groupId: String,
-    ): ResponseEntity<ApiResponse<GroupMemberRecordCountsResponse>> {
-        return ApiResponse.ok(groupFacade.getGroupMemberRecordCounts(userId, groupId))
     }
 
     @Operation(
