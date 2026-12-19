@@ -163,14 +163,6 @@ class GroupService(
     }
 
     @Transactional
-    fun replaceInviteCode(
-        group: Group,
-    ) {
-        // 호출자가 잠근 모임의 코드를 새로 발급한 코드로 바꾼다. 이전 코드는 발급 이력에 남아 어느 모임에도 다시 발급되지 않는다.
-        group.replaceInviteCode(inviteCodeService.issueUniqueCode())
-    }
-
-    @Transactional
     fun getOwnedGroupForUpdate(
         userId: String,
         groupId: String,

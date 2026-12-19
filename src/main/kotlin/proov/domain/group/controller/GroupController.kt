@@ -120,18 +120,6 @@ class GroupController(
     }
 
     @Operation(
-        summary = "모임 초대 코드 재발급 API",
-        description = "모임장이 진행 중인 모임의 초대 코드를 새로 발급합니다. 이전 코드로는 더 이상 입장할 수 없습니다.",
-    )
-    @PostMapping("/{groupId}/invite-code")
-    fun reissueInviteCode(
-        @AuthenticationPrincipal(expression = "subject") userId: String,
-        @PathVariable groupId: String,
-    ): ResponseEntity<ApiResponse<InviteCodeResponse>> {
-        return ApiResponse.ok(groupFacade.reissueInviteCode(userId, groupId))
-    }
-
-    @Operation(
         summary = "모임 오늘의 인증 조회 API",
         description = "조회한 회원 시간대의 오늘 등록된 인증을 ID 최신순으로 읽습니다. 모임 상세의 nextTodayVerificationsCursor를 cursor로 보내 이어 읽을 수 있습니다.",
     )
