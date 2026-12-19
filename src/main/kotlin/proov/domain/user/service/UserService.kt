@@ -11,6 +11,7 @@ import proov.domain.auth.service.LoginAttemptService
 import proov.domain.auth.service.RefreshTokenService
 import proov.domain.auth.service.SocialCredentialService
 import proov.domain.auth.service.SocialUnlinkService
+import proov.domain.user.component.AnonymousNicknameGenerator
 import proov.domain.user.dto.command.UpdateProfileCommand
 import proov.domain.user.entity.User
 import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
@@ -31,6 +32,7 @@ class UserService(
     private val refreshTokenService: RefreshTokenService,
     private val socialUnlinkService: SocialUnlinkService,
     private val socialCredentialService: SocialCredentialService,
+    private val anonymousNicknameGenerator: AnonymousNicknameGenerator,
 ) {
     @Transactional
     fun signUp(
@@ -150,6 +152,23 @@ class UserService(
         // 뒤이은 로직이 삭제된 회원을 다시 조회하지 않도록 UPDATE를 바로 보낸다.
         userRepository.delete(user)
         userRepository.flush()
+    }
+
+    // 가입 화면에 채울 이름 하나만 고른다. 이름을 예약하지 않으므로 최종 중복 판정은 가입할 때 DB 유니크 제약이 맡는다.
+    @Transactional(readOnly = true)
+    fun suggestNickname(): String {
+        // 가입과 같은 보정과 검증을 거친 후보만 남겨, 추천받은 이름이 가입에서 형식 오류로 거절되지 않게 한다.
+        val nicknamesByKey = anonymousNicknameGenerator.generateCandidates()
+            .map { normalizeAndValidateNickname(it) }
+            .associateBy { createNicknameComparisonKey(it) }
+
+        // 후보마다 조회하지 않고 이미 쓰이는 비교 키를 한 번에 읽는다.
+        val usedNicknameKeys = userRepository.findUsedNicknameKeys(nicknamesByKey.keys)
+
+        // 숫자 없는 이름이 앞에 오는 후보 순서대로 쓰이지 않은 첫 이름을 고른다.
+        // 모두 쓰였으면 다른 회원의 이름을 추천하지 않고, 앱이 다시 요청해 새 후보를 받게 한다.
+        return nicknamesByKey.entries.firstOrNull { it.key !in usedNicknameKeys }?.value
+            ?: throw CustomException(ErrorCode.SERVICE_UNAVAILABLE)
     }
 
     // 회원 변경 SQL을 실행하고 닉네임 또는 소셜 계정의 중복 제약 위반을 회원 오류 코드로 바꾼다.

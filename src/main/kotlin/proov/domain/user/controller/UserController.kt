@@ -16,6 +16,7 @@ import proov.domain.user.dto.request.NicknameAvailabilityRequest
 import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.dto.request.UpdateProfileRequest
 import proov.domain.user.dto.response.NicknameAvailabilityResponse
+import proov.domain.user.dto.response.NicknameSuggestionResponse
 import proov.domain.user.dto.response.UserProfileResponse
 import proov.domain.user.facade.UserFacade
 import proov.domain.user.service.UserService
@@ -73,5 +74,15 @@ class UserController(
         val updateProfileCommand = request.toCommand()
 
         return ApiResponse.ok(UserProfileResponse.from(userService.updateProfile(userId, updateProfileCommand)))
+    }
+
+    @Operation(
+        summary = "회원가입용 익명 닉네임 추천 API",
+        description = "가입 화면에 기본으로 채울 닉네임 한 개를 추천합니다. 추천한 닉네임은 예약하지 않으며 사용 가능 여부는 가입할 때 최종 판정합니다.",
+    )
+    @SecurityRequirements
+    @GetMapping("/api/v1/nicknames/suggestion")
+    fun suggestNickname(): ResponseEntity<ApiResponse<NicknameSuggestionResponse>> {
+        return ApiResponse.ok(NicknameSuggestionResponse.of(userService.suggestNickname()))
     }
 }
