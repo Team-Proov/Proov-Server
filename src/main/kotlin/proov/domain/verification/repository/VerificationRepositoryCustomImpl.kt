@@ -64,8 +64,8 @@ class VerificationRepositoryCustomImpl(
                         user.id,
                         user.nickname,
                         verification.content,
-                        verification.recordedAt,
-                        verification.verificationDate,
+                        verification.recordedAtUtc,
+                        verification.authorLocalDate,
                         viewerCheer.id.isNotNull,
                         GroupBy.list(
                             QVerificationCheerCountProjection(
@@ -131,7 +131,7 @@ class VerificationRepositoryCustomImpl(
                 group.id,
                 group.name,
                 verification.id.count(),
-                verification.recordedAt.max(),
+                verification.recordedAtUtc.max(),
                 latestVerificationId,
             ),
         )
@@ -182,8 +182,8 @@ class VerificationRepositoryCustomImpl(
                 verification.id,
                 verification.promiseId,
                 verification.content,
-                verification.recordedAt,
-                verification.verificationDate,
+                verification.recordedAtUtc,
+                verification.authorLocalDate,
                 cheer.type,
             )
             .orderBy(
@@ -196,8 +196,8 @@ class VerificationRepositoryCustomImpl(
                         verification.id,
                         verification.promiseId,
                         verification.content,
-                        verification.recordedAt,
-                        verification.verificationDate,
+                        verification.recordedAtUtc,
+                        verification.authorLocalDate,
                         GroupBy.list(
                             QVerificationCheerCountProjection(
                                 cheer.type,

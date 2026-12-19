@@ -651,11 +651,11 @@ class PromiseControllerTest(
     private fun verification(
         promiseId: String,
         senderId: String? = null,
-        verifiedAt: Instant = clock.instant(),
+        recordedAtUtc: Instant = clock.instant(),
     ): String {
         return transaction.execute {
-            val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = verificationFixture(promiseId, verifiedAt, "오늘의 책 읽기 실천 인증 기록입니다.", verifiedOn)
+            val authorLocalDate = recordedAtUtc.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+            val verification = verificationFixture(promiseId, recordedAtUtc, "오늘의 책 읽기 실천 인증 기록입니다.", authorLocalDate)
             entityManager.persist(verification)
             if (senderId != null) {
                 entityManager.persist(verificationCheerFixture(senderId, verification, CheerType.GREAT_JOB))

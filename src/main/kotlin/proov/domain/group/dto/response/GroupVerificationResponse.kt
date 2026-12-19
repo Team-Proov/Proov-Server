@@ -15,8 +15,8 @@ class GroupVerificationResponse private constructor(
     val authorNickname: String,
 
     val content: String,
-    val recordedAt: Instant,
-    val verificationDate: LocalDate,
+    val recordedAtUtc: Instant,
+    val authorLocalDate: LocalDate,
 ) {
     companion object {
         fun from(
@@ -28,8 +28,8 @@ class GroupVerificationResponse private constructor(
                 promiseTitle = verificationRecord.promiseTitle,
                 authorNickname = verificationRecord.authorNickname,
                 content = verificationRecord.content,
-                recordedAt = verificationRecord.recordedAt,
-                verificationDate = verificationRecord.verificationDate,
+                recordedAtUtc = verificationRecord.recordedAtUtc,
+                authorLocalDate = verificationRecord.authorLocalDate,
             )
         }
     }
