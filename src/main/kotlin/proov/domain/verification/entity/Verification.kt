@@ -18,9 +18,9 @@ import java.time.LocalDate
     name = "verifications",
     comment = "공약 인증",
     indexes = [
-        Index(columnList = "promise_id, verified_at DESC, id DESC"),
+        Index(columnList = "promise_id, recorded_at DESC, id DESC"),
         Index(columnList = "promise_id, id DESC"),
-        Index(columnList = "promise_id, verified_on"),
+        Index(columnList = "promise_id, verification_date"),
     ],
 )
 @SQLDelete(sql = "UPDATE verifications SET deleted_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ?")
@@ -39,12 +39,12 @@ class Verification(
 
     // 서비스가 인증 가능 날짜를 판정할 때 사용한 Clock 시각을 그대로 저장한다.
     // JPA가 저장 중 채우는 createdAt과 다르며, 자정을 넘어 저장돼도 판정한 인증 날짜를 유지한다.
-    @Column(name = "verified_at", nullable = false, updatable = false, comment = "인증 등록 일시")
+    @Column(nullable = false, updatable = false, comment = "인증 등록 일시")
     val recordedAt: Instant,
 
     // 인증한 순간 작성자의 시간대로 정한 달력 날짜다. 하루 인증 횟수와 달성률, 연속 인증 일수는 이 날짜로 센다.
     // 작성자가 나중에 다른 시간대로 옮겨도 이미 등록한 인증의 날짜는 바뀌지 않는다.
-    @Column(name = "verified_on", nullable = false, updatable = false, comment = "인증한 현지 날짜")
+    @Column(nullable = false, updatable = false, comment = "인증한 현지 날짜")
     val verificationDate: LocalDate,
 ) : BaseEntity() {
     // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
