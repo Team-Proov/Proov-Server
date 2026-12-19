@@ -9,6 +9,7 @@ import jakarta.persistence.EntityManager
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
@@ -23,7 +24,10 @@ import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.config.FakeS3Client
 import proov.config.FakeS3Config
+import proov.domain.s3.enums.PhotoTargetType
 import proov.domain.s3.policy.PhotoUploadPolicy
+import proov.domain.s3.scheduler.PhotoCleanupScheduler
+import proov.domain.s3.service.PhotoAttachmentService
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import tools.jackson.databind.JsonNode
@@ -40,14 +44,17 @@ import javax.imageio.ImageIO
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class, FakeS3Config::class)
-@TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos"])
+@TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos", "proov.s3.cleanup-batch-size=2"])
 class PhotoControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val transaction: TransactionTemplate,
     @Autowired private val entityManager: EntityManager,
+    @Autowired private val database: JdbcTemplate,
     @Autowired private val clock: AdjustableClock,
     @Autowired private val fakeS3: FakeS3Client,
+    @Autowired private val photoAttachmentService: PhotoAttachmentService,
+    @Autowired private val photoCleanupScheduler: PhotoCleanupScheduler,
 ) : IntegrationSpec() {
     private val bucket = "proov-test-photos"
     private val photosPath = "/api/v1/s3/photos"
@@ -60,7 +67,7 @@ class PhotoControllerTest(
         }
 
         context("POST /api/v1/s3/photos") {
-            test("JPEG를 원본 파일 이름과 무관한 회원별 키에 저장하고 사진 ID와 형식, 크기를 반환한다") {
+            test("JPEG를 원본 파일 이름과 무관한 회원별 키에 저장하고 업로드 완료 상태의 사진 ID와 형식, 크기를 반환한다") {
                 val userId = createUser()
                 val photo = imageBytes("jpeg")
                 val response = uploadPhoto(userId, MockMultipartFile("file", "..\\camera.JPEG", "image/jpeg", photo))
@@ -76,6 +83,8 @@ class PhotoControllerTest(
                 stored.contentType shouldBe "image/jpeg"
                 stored.content.contentEquals(photo) shouldBe true
                 fakeS3.objectCount() shouldBe 1
+                photoStatus(photoId) shouldBe "UPLOADED"
+                database.queryForObject("select uploader_user_id from stored_photos where id = ?", String::class.java, photoId) shouldBe userId
             }
 
             test("PNG는 png 확장자의 키에 저장하고 요청마다 새 사진 ID를 만든다") {
@@ -167,7 +176,7 @@ class PhotoControllerTest(
                 fakeS3.objectCount() shouldBe 0
             }
 
-            test("S3 저장이 실패하면 사진 ID 대신 503 PHOTO_STORAGE_UNAVAILABLE로 응답한다") {
+            test("S3 저장이 실패하면 503 PHOTO_STORAGE_UNAVAILABLE로 응답하고 대기 상태의 기록만 남겨 정리 작업에 맡긴다") {
                 val userId = createUser()
                 fakeS3.unavailable = true
 
@@ -175,6 +184,14 @@ class PhotoControllerTest(
 
                 response.status shouldBe 503
                 code(response) shouldBe "PHOTO_STORAGE_UNAVAILABLE"
+                database.queryForList("select status from stored_photos", String::class.java) shouldBe listOf("PENDING")
+            }
+
+            test("검증에서 거절한 파일은 사진 기록을 만들지 않는다") {
+                val userId = createUser()
+
+                uploadPhoto(userId, MockMultipartFile("file", "photo.jpg", "image/jpeg", "text".toByteArray())).status shouldBe 415
+                photoCount() shouldBe 0L
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 거절하고 저장하지 않는다") {
@@ -196,7 +213,7 @@ class PhotoControllerTest(
         }
 
         context("POST /api/v1/s3/photos/upload-url") {
-            test("사진 ID와 S3에 직접 올릴 주소, 보내야 하는 헤더, 초 단위 만료 시각을 반환하고 서버는 아무것도 저장하지 않는다") {
+            test("사진 ID와 S3에 직접 올릴 주소, 보내야 하는 헤더, 초 단위 만료 시각을 반환하고 대기 상태의 사진 기록을 남긴다") {
                 val userId = createUser()
                 val response = issueUploadUrl(userId, mapOf("contentType" to "image/jpeg", "contentLength" to 482_113))
                 response.status shouldBe 201
@@ -220,6 +237,16 @@ class PhotoControllerTest(
                 uploadHeaders.path("Content-Length").asString() shouldBe "482113"
                 issued.path("expiresAt").asString() shouldBe "2026-12-12T03:10:00Z"
                 fakeS3.objectCount() shouldBe 0
+                photoStatus(photoId) shouldBe "PENDING"
+                database.queryForObject("select issued_at from stored_photos where id = ?", Instant::class.java, photoId) shouldBe clock.instant()
+            }
+
+            test("형식이나 크기 때문에 거절한 요청은 사진 기록을 만들지 않는다") {
+                val userId = createUser()
+
+                issueUploadUrl(userId, mapOf("contentType" to "image/gif", "contentLength" to 1_000)).status shouldBe 415
+                issueUploadUrl(userId, mapOf("contentType" to "image/png", "contentLength" to 10_000_001)).status shouldBe 413
+                photoCount() shouldBe 0L
             }
 
             test("PNG는 대소문자와 관계없이 받고 확장자와 서명할 형식을 표준 값으로 맞춘다") {
@@ -301,6 +328,212 @@ class PhotoControllerTest(
                 issueUploadUrl("0000000000000", request).status shouldBe 401
             }
         }
+
+        context("POST /api/v1/s3/photos/{photoId}/complete") {
+            test("앱이 올린 객체를 S3에서 확인하면 업로드 완료로 바꾸고, 같은 요청은 S3를 다시 부르지 않고 200으로 응답한다") {
+                val userId = createUser()
+                val photoId = issuePhoto(userId, 1_000)
+                fakeS3.put(bucket, "photos/$userId/$photoId.jpg", ByteArray(1_000), "image/jpeg")
+
+                val response = completeUpload(userId, photoId)
+                response.status shouldBe 200
+                data(response).properties().map { it.key }.toSet() shouldBe setOf("photoId")
+                data(response).path("photoId").asString() shouldBe photoId
+                photoStatus(photoId) shouldBe "UPLOADED"
+
+                fakeS3.unavailable = true
+                val repeated = completeUpload(userId, photoId)
+                repeated.status shouldBe 200
+                data(repeated).path("photoId").asString() shouldBe photoId
+            }
+
+            test("S3에 객체가 아직 없으면 409 PHOTO_NOT_UPLOADED로 응답하고 업로드를 마친 뒤 다시 확인할 수 있다") {
+                val userId = createUser()
+                val photoId = issuePhoto(userId, 1_000)
+
+                val response = completeUpload(userId, photoId)
+                response.status shouldBe 409
+                code(response) shouldBe "PHOTO_NOT_UPLOADED"
+                photoStatus(photoId) shouldBe "PENDING"
+
+                fakeS3.put(bucket, "photos/$userId/$photoId.jpg", ByteArray(1_000), "image/jpeg")
+                completeUpload(userId, photoId).status shouldBe 200
+            }
+
+            test("저장된 크기가 발급 때 선언한 크기와 다르면 400 PHOTO_UPLOAD_INVALID로 응답하고 그 사진은 다시 쓸 수 없다") {
+                val userId = createUser()
+                val photoId = issuePhoto(userId, 1_000)
+                fakeS3.put(bucket, "photos/$userId/$photoId.jpg", ByteArray(999), "image/jpeg")
+
+                val response = completeUpload(userId, photoId)
+                response.status shouldBe 400
+                code(response) shouldBe "PHOTO_UPLOAD_INVALID"
+                photoStatus(photoId) shouldBe "DISCARDED"
+
+                val repeated = completeUpload(userId, photoId)
+                repeated.status shouldBe 404
+                code(repeated) shouldBe "PHOTO_NOT_FOUND"
+            }
+
+            test("다른 회원의 사진과 없는 사진은 같은 404 PHOTO_NOT_FOUND로 응답하고 로그인이 없으면 401이다") {
+                val userId = createUser()
+                val otherUserId = createUser("other-user")
+                val photoId = issuePhoto(userId, 1_000)
+                fakeS3.put(bucket, "photos/$userId/$photoId.jpg", ByteArray(1_000), "image/jpeg")
+
+                for (response in listOf(completeUpload(otherUserId, photoId), completeUpload(userId, "not-tsid"), completeUpload(userId, "0000000000000"))) {
+                    response.status shouldBe 404
+                    code(response) shouldBe "PHOTO_NOT_FOUND"
+                }
+                completeUpload(null, photoId).status shouldBe 401
+                completeUpload("0000000000000", photoId).status shouldBe 401
+                photoStatus(photoId) shouldBe "PENDING"
+            }
+
+            test("발급 후 24시간이 되기 직전까지 확인할 수 있고 24시간이 되면 404 PHOTO_NOT_FOUND로 응답한다") {
+                val userId = createUser()
+                val firstId = issuePhoto(userId, 1_000)
+                val secondId = issuePhoto(userId, 1_000)
+                fakeS3.put(bucket, "photos/$userId/$firstId.jpg", ByteArray(1_000), "image/jpeg")
+                fakeS3.put(bucket, "photos/$userId/$secondId.jpg", ByteArray(1_000), "image/jpeg")
+
+                clock.advance(Duration.ofHours(24).minusNanos(1_000))
+                completeUpload(userId, firstId).status shouldBe 200
+
+                clock.advance(Duration.ofNanos(1_000))
+                val expired = completeUpload(userId, secondId)
+                expired.status shouldBe 404
+                code(expired) shouldBe "PHOTO_NOT_FOUND"
+            }
+
+            test("S3 확인이 실패하면 503 PHOTO_STORAGE_UNAVAILABLE로 응답하고 상태를 바꾸지 않는다") {
+                val userId = createUser()
+                val photoId = issuePhoto(userId, 1_000)
+                fakeS3.unavailable = true
+
+                val response = completeUpload(userId, photoId)
+
+                response.status shouldBe 503
+                code(response) shouldBe "PHOTO_STORAGE_UNAVAILABLE"
+                photoStatus(photoId) shouldBe "PENDING"
+            }
+
+            test("서버로 직접 올린 사진은 이미 완료 상태라 확인 요청도 200으로 응답한다") {
+                val userId = createUser()
+                val photoId = uploadPng(userId)
+
+                completeUpload(userId, photoId).status shouldBe 200
+            }
+        }
+
+        context("쓰이지 않는 사진 정리") {
+            test("발급 후 24시간이 지난 미첨부 사진만 S3 객체와 기록을 지우고 그 직전에는 남겨 둔다") {
+                val userId = createUser()
+                issuePhoto(userId, 1_000)
+                uploadPng(userId)
+
+                clock.advance(Duration.ofHours(24).minusNanos(1_000))
+                photoCleanupScheduler.deleteDiscardedPhotos()
+                photoCount() shouldBe 2L
+                fakeS3.objectCount() shouldBe 1
+
+                clock.advance(Duration.ofNanos(1_000))
+                photoCleanupScheduler.deleteDiscardedPhotos()
+                photoCount() shouldBe 0L
+                fakeS3.objectCount() shouldBe 0
+            }
+
+            test("대상에 연결된 사진은 기한이 지나도 남기고 분리된 사진은 기한 전에도 지운다") {
+                val userId = createUser()
+                val attachedId = uploadPng(userId)
+                val detachedId = uploadPng(userId)
+                transaction.executeWithoutResult {
+                    photoAttachmentService.attach(userId, attachedId, PhotoTargetType.PROFILE, userId)
+                    photoAttachmentService.attach(userId, detachedId, PhotoTargetType.VERIFICATION, "0000000000001")
+                }
+                transaction.executeWithoutResult { photoAttachmentService.detachAll(PhotoTargetType.VERIFICATION, "0000000000001") }
+
+                photoCleanupScheduler.deleteDiscardedPhotos()
+                database.queryForList("select id from stored_photos", String::class.java) shouldBe listOf(attachedId)
+                fakeS3.find(bucket, "photos/$userId/$detachedId.png") shouldBe null
+
+                clock.advance(Duration.ofDays(30))
+                photoCleanupScheduler.deleteDiscardedPhotos()
+                photoStatus(attachedId) shouldBe "UPLOADED"
+                fakeS3.find(bucket, "photos/$userId/$attachedId.png") shouldNotBe null
+            }
+
+            test("S3 삭제가 실패하면 기록을 남겨 두었다가 다음 주기에 다시 지운다") {
+                val userId = createUser()
+                val photoId = uploadPng(userId)
+                clock.advance(Duration.ofHours(24))
+                fakeS3.unavailable = true
+
+                photoCleanupScheduler.deleteDiscardedPhotos()
+                photoStatus(photoId) shouldBe "DISCARDED"
+                fakeS3.objectCount() shouldBe 1
+
+                fakeS3.unavailable = false
+                photoCleanupScheduler.deleteDiscardedPhotos()
+                photoCount() shouldBe 0L
+                fakeS3.objectCount() shouldBe 0
+            }
+
+            test("한 번에 설정한 개수만 지우고 남은 사진은 다음 주기에 지운다") {
+                val userId = createUser()
+                repeat(3) { uploadPng(userId) }
+                clock.advance(Duration.ofHours(24))
+
+                photoCleanupScheduler.deleteDiscardedPhotos()
+                photoCount() shouldBe 1L
+                fakeS3.objectCount() shouldBe 1
+
+                photoCleanupScheduler.deleteDiscardedPhotos()
+                photoCount() shouldBe 0L
+                fakeS3.objectCount() shouldBe 0
+            }
+        }
+    }
+
+    private fun issuePhoto(
+        userId: String,
+        contentLength: Int,
+    ): String {
+        val response = issueUploadUrl(userId, mapOf("contentType" to "image/jpeg", "contentLength" to contentLength))
+        response.status shouldBe 201
+
+        return data(response).path("photoId").asString()
+    }
+
+    private fun uploadPng(
+        userId: String,
+    ): String {
+        val response = uploadPhoto(userId, MockMultipartFile("file", "photo.png", "image/png", imageBytes("png")))
+        response.status shouldBe 201
+
+        return data(response).path("photoId").asString()
+    }
+
+    private fun completeUpload(
+        userId: String?,
+        photoId: String,
+    ): MockHttpServletResponse {
+        val builder = post("$photosPath/$photoId/complete")
+        if (userId != null) {
+            builder.with(jwt().jwt { it.subject(userId) })
+        }
+
+        return mockMvc.perform(builder).andReturn().response
+    }
+
+    private fun photoStatus(
+        photoId: String,
+    ): String? {
+        return database.queryForObject("select status from stored_photos where id = ?", String::class.java, photoId)
+    }
+
+    private fun photoCount(): Long {
+        return database.queryForObject("select count(*) from stored_photos", Long::class.java)!!
     }
 
     private fun uploadPhoto(
@@ -345,9 +578,11 @@ class PhotoControllerTest(
         return uri.query.split("&").associate { it.substringBefore("=") to it.substringAfter("=") }
     }
 
-    private fun createUser(): String {
+    private fun createUser(
+        name: String = "photo-user",
+    ): String {
         return transaction.execute {
-            val user = User.create(SocialProvider.KAKAO, "photo-user", "사진회원")
+            val user = User.create(SocialProvider.KAKAO, name, name)
             entityManager.persist(user)
 
             user.id
