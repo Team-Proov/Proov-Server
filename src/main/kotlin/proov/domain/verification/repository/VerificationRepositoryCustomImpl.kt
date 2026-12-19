@@ -1,6 +1,7 @@
 package proov.domain.verification.repository
 
 import com.querydsl.core.group.GroupBy
+import com.querydsl.core.types.dsl.CaseBuilder
 import com.querydsl.core.types.Predicate
 import com.querydsl.jpa.JPAExpressions
 import com.querydsl.jpa.JPQLQueryFactory
@@ -9,19 +10,82 @@ import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
+import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.QMyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.QVerificationCheerCountProjection
+import proov.domain.verification.dto.projection.QVerificationCountsProjection
+import proov.domain.verification.dto.projection.QVerificationDetailProjection
 import proov.domain.verification.dto.projection.QVerificationProjection
+import proov.domain.verification.dto.projection.VerificationCountsProjection
+import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
+import java.time.LocalDate
 
 class VerificationRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : VerificationRepositoryCustom {
     // 읽을 인증의 ID를 고르는 하위 쿼리 전용 별칭이다. 응원과 조인하는 바깥 조회의 verification과 구별한다.
     private val pickedVerification = QVerification("pickedVerification")
+
+    override fun findVisibleDetail(
+        verificationId: String,
+        viewerId: String,
+    ): VerificationDetailProjection? {
+        // 작성자의 참여(groupMember)와 구별하려고 조회자의 참여에 별칭을 따로 둔다.
+        val viewerMembership = QGroupMember("viewerMembership")
+
+        // 같은 모임의 현재 참여만 허용하며 인증과 받은 응원을 한 SQL로 읽는다.
+        return queryFactory.from(verification)
+            .join(promise).on(promise.id.eq(verification.promiseId))
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(user).on(user.id.eq(groupMember.userId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerId),
+            )
+            .leftJoin(cheer).on(cheer.verificationId.eq(verification.id))
+            .where(verification.id.eq(verificationId))
+            .groupBy(verification.id, promise.id, group.id, user.id, cheer.type)
+            .transform(
+                GroupBy.groupBy(verification.id).list(
+                    QVerificationDetailProjection(
+                        verification.id,
+                        promise.id,
+                        promise.title,
+                        group.id,
+                        group.name,
+                        user.id,
+                        user.nickname,
+                        verification.content,
+                        verification.recordedAt,
+                        verification.verificationDate,
+                        GroupBy.list(
+                            QVerificationCheerCountProjection(
+                                cheer.type,
+                                cheer.id.count(),
+                            ),
+                        ),
+                    ),
+                ),
+            ).firstOrNull()
+    }
+
+    override fun countForPromise(
+        promiseId: String,
+        verificationDate: LocalDate,
+    ): VerificationCountsProjection {
+        val todayCount = CaseBuilder().`when`(verification.verificationDate.eq(verificationDate)).then(1L).otherwise(0L).sumLong().coalesce(0L)
+
+        // 전체 수와 하루 수를 따로 조회하지 않고 한 번에 집계한다.
+        return queryFactory.select(QVerificationCountsProjection(verification.id.count(), todayCount))
+            .from(verification)
+            .where(verification.promiseId.eq(promiseId))
+            .fetchOne() ?: VerificationCountsProjection(0, 0)
+    }
 
     // 삭제된 인증, 공약, 참여와 모임은 각 엔티티의 삭제 조건으로 빠진다.
     override fun findPromiseIdByIdAndViewerId(

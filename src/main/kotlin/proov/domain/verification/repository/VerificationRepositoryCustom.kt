@@ -1,11 +1,26 @@
 package proov.domain.verification.repository
 
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
+import proov.domain.verification.dto.projection.VerificationCountsProjection
+import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
+import java.time.LocalDate
 
 // 조인과 집계가 필요한 인증 조회다. 구현은 VerificationRepositoryCustomImpl(QueryDSL)에 둔다.
 // 목록을 읽는 세 메서드는 모두 최근 순(ID 내림차순)으로 읽고, 다음 페이지가 있는지는 호출한 서비스가 한 건 더 읽어 판단한다.
 interface VerificationRepositoryCustom {
+    // 인증 한 건을 공약, 모임, 작성자, 응원 집계와 함께 읽는다. 조회자가 같은 모임의 현재 참여자가 아니면 null이다.
+    fun findVisibleDetail(
+        verificationId: String,
+        viewerId: String,
+    ): VerificationDetailProjection?
+
+    // 공약의 전체 인증 수와 주어진 날짜의 인증 수를 한 번에 센다. 인증 완료 화면의 직전 달성률과 오늘 횟수에 쓴다.
+    fun countForPromise(
+        promiseId: String,
+        verificationDate: LocalDate,
+    ): VerificationCountsProjection
+
     // 공약 하나의 인증을 응원 집계와 함께 limit건 읽는다. cursor가 있으면 그 ID보다 오래된 인증부터 읽는다.
     fun findPromiseVerifications(
         promiseId: String,
