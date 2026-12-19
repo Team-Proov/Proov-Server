@@ -2,6 +2,7 @@ package proov.domain.group.facade
 
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.cheer.service.CheerService
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
@@ -25,6 +26,7 @@ import java.time.Clock
 class GroupFacade(
     private val userService: UserService,
     private val groupService: GroupService,
+    private val cheerService: CheerService,
     private val clock: Clock,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
@@ -94,7 +96,12 @@ class GroupFacade(
             nextDayStartsAt,
         )
 
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage)
+        // 화면에 표시할 대상들의 당일 전송 여부를 묶어서 읽는다. 공약 수만큼 조회하거나 별도 상태 API를 호출하지 않는다.
+        val promiseIds = promiseAchievements.map { it.promiseId }
+        val cheeredPromiseIds = cheerService.getCheeredPromiseIds(userId, promiseIds, requestedAt, timeZone)
+        val cheeredVerificationIds = cheerService.getCheeredVerificationIds(userId, verificationPage.items.map { it.verificationId })
+
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage, cheeredPromiseIds, cheeredVerificationIds)
     }
 
     @Transactional(readOnly = true)
@@ -125,6 +132,8 @@ class GroupFacade(
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
-        return GroupVerificationListResponse.from(verificationPage)
+        val cheeredVerificationIds = cheerService.getCheeredVerificationIds(userId, verificationPage.items.map { it.verificationId })
+
+        return GroupVerificationListResponse.from(verificationPage, cheeredVerificationIds)
     }
 }

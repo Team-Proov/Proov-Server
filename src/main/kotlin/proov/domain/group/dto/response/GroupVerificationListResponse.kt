@@ -10,8 +10,9 @@ class GroupVerificationListResponse private constructor(
     companion object {
         fun from(
             page: CursorPage<GroupVerificationRecordProjection>,
+            cheeredVerificationIds: Set<String> = emptySet(),
         ): GroupVerificationListResponse {
-            return GroupVerificationListResponse(page.items.map(GroupVerificationResponse::from), page.nextCursor)
+            return GroupVerificationListResponse(page.items.map { GroupVerificationResponse.from(it, it.verificationId in cheeredVerificationIds) }, page.nextCursor)
         }
     }
 }

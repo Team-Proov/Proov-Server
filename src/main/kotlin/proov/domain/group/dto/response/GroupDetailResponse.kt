@@ -54,6 +54,8 @@ class GroupDetailResponse private constructor(
             members: List<GroupMemberProfileProjection>,
             promises: List<GroupPromiseAchievementProjection>,
             verificationPage: CursorPage<GroupVerificationRecordProjection>,
+            cheeredPromiseIds: Set<String> = emptySet(),
+            cheeredVerificationIds: Set<String> = emptySet(),
         ): GroupDetailResponse {
             val (myPromises, friendPromises) = promises.partition { it.groupMemberId == groupSummary.myGroupMemberId }
 
@@ -67,9 +69,9 @@ class GroupDetailResponse private constructor(
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
                 members = members.map(MemberProfile::from),
-                myPromises = myPromises.map(PromiseSummary::from),
-                friendPromises = friendPromises.map(PromiseSummary::from),
-                todayVerifications = verificationPage.items.map(GroupVerificationResponse::from),
+                myPromises = myPromises.map { PromiseSummary.from(it, it.promiseId in cheeredPromiseIds) },
+                friendPromises = friendPromises.map { PromiseSummary.from(it, it.promiseId in cheeredPromiseIds) },
+                todayVerifications = verificationPage.items.map { GroupVerificationResponse.from(it, it.verificationId in cheeredVerificationIds) },
                 nextTodayVerificationsCursor = verificationPage.nextCursor,
             )
         }
@@ -112,10 +114,13 @@ class GroupDetailResponse private constructor(
 
         @field:Schema(description = "누적 인증 횟수를 전체 목표 인증 횟수로 나눠 반올림한 정수 백분율. 최대 100")
         val achievementRate: Int,
+        // 요청한 회원이 이 공약에 오늘 직접 응원을 보냈는지 여부다. 인증에 보낸 응원과는 구분한다.
+        val cheeredToday: Boolean,
     ) {
         companion object {
             fun from(
                 promiseAchievement: GroupPromiseAchievementProjection,
+                cheeredToday: Boolean,
             ): PromiseSummary {
                 return PromiseSummary(
                     promiseId = promiseAchievement.promiseId,
@@ -126,6 +131,7 @@ class GroupDetailResponse private constructor(
                     startsOn = promiseAchievement.startsOn,
                     endsOn = promiseAchievement.endsOn,
                     achievementRate = promiseAchievement.achievementRate(),
+                    cheeredToday = cheeredToday,
                 )
             }
         }

@@ -12,9 +12,10 @@ class PromiseVerificationListResponse private constructor(
     companion object {
         fun from(
             page: CursorPage<VerificationProjection>,
+            cheeredVerificationIds: Set<String> = emptySet(),
         ): PromiseVerificationListResponse {
             return PromiseVerificationListResponse(
-                records = page.items.map(VerificationResponse::from),
+                records = page.items.map { VerificationResponse.from(it, it.verificationId in cheeredVerificationIds) },
                 nextCursor = page.nextCursor,
             )
         }
