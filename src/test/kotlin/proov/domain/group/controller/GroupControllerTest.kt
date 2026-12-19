@@ -5,6 +5,7 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.verify
@@ -1216,14 +1217,14 @@ class GroupControllerTest(
                     "promiseTitle",
                     "authorNickname",
                     "content",
-                    "recordedAt",
-                    "verificationDate",
+                    "recordedAtUtc",
+                    "authorLocalDate",
                 )
                 latestVerification.path("promiseId").asString() shouldBe friendPromiseId
                 latestVerification.path("promiseTitle").asString() shouldBe "아침 달리기"
                 latestVerification.path("authorNickname").asString() shouldBe "함께하는 친구"
                 latestVerification.path("content").asString() shouldBe "오늘의 실천을 기록한 23번째 인증입니다."
-                latestVerification.path("recordedAt").asString() shouldBe "2026-12-11T15:22:00Z"
+                latestVerification.path("recordedAtUtc").asString() shouldBe "2026-12-11T15:22:00Z"
                 todayVerifications.last().path("promiseTitle").asString() shouldBe "책 읽기"
                 todayVerifications.last().path("authorNickname").asString() shouldBe "조회 회원"
 
@@ -1244,7 +1245,7 @@ class GroupControllerTest(
                 val promiseId = createPromise(group.ownerGroupMemberId, "책 읽기")
                 val seoulDayStartsAt = Instant.parse("2026-12-11T15:00:00Z")
                 val losAngelesDayStartsAt = Instant.parse("2026-12-12T08:00:00Z")
-                val recordedAts = listOf(
+                val recordedAtUtcs = listOf(
                     seoulDayStartsAt.minusSeconds(1),
                     seoulDayStartsAt,
                     losAngelesDayStartsAt.minusSeconds(1),
@@ -1254,13 +1255,13 @@ class GroupControllerTest(
                     losAngelesDayStartsAt.plusSeconds(86_399),
                     losAngelesDayStartsAt.plusSeconds(86_400),
                 )
-                recordedAts.forEach { createVerification(promiseId, it) }
+                recordedAtUtcs.forEach { createVerification(promiseId, it) }
 
                 // 시간대가 없는 회원은 서울 날짜로, 시간대가 있는 회원은 자기 현지 날짜로 같은 모임의 오늘을 다르게 본다.
-                val seoulRecordedAts = listOf(recordedAts[4], recordedAts[3], recordedAts[2], recordedAts[1])
-                val losAngelesRecordedAts = listOf(recordedAts[6], recordedAts[5], recordedAts[4], recordedAts[3])
-                todayRecordedAts(easternUserId, group.groupId) shouldBe seoulRecordedAts.map { it.toString() }
-                todayRecordedAts(westernUserId, group.groupId) shouldBe losAngelesRecordedAts.map { it.toString() }
+                val seoulRecordedAtUtcs = listOf(recordedAtUtcs[4], recordedAtUtcs[3], recordedAtUtcs[2], recordedAtUtcs[1])
+                val losAngelesRecordedAtUtcs = listOf(recordedAtUtcs[6], recordedAtUtcs[5], recordedAtUtcs[4], recordedAtUtcs[3])
+                todayRecordedAtUtcs(easternUserId, group.groupId) shouldBe seoulRecordedAtUtcs.map { it.toString() }
+                todayRecordedAtUtcs(westernUserId, group.groupId) shouldBe losAngelesRecordedAtUtcs.map { it.toString() }
             }
 
             test("일광 절약 시간으로 23시간인 날도 조회한 회원의 다음 자정에서 오늘이 끝난다") {
@@ -1269,10 +1270,10 @@ class GroupControllerTest(
                 val viewerUserId = createUser("뉴욕 회원", ZoneId.of("America/New_York"))
                 val group = createGroup(viewerUserId)
                 val promiseId = createPromise(group.ownerGroupMemberId, "책 읽기", startsOn = LocalDate.of(2026, 3, 8))
-                val recordedAts = listOf("2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z", "2026-03-09T03:59:59Z", "2026-03-09T04:00:00Z")
-                recordedAts.forEach { createVerification(promiseId, Instant.parse(it)) }
+                val recordedAtUtcs = listOf("2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z", "2026-03-09T03:59:59Z", "2026-03-09T04:00:00Z")
+                recordedAtUtcs.forEach { createVerification(promiseId, Instant.parse(it)) }
 
-                todayRecordedAts(viewerUserId, group.groupId) shouldBe listOf("2026-03-09T03:59:59Z", "2026-03-08T05:00:00Z")
+                todayRecordedAtUtcs(viewerUserId, group.groupId) shouldBe listOf("2026-03-09T03:59:59Z", "2026-03-08T05:00:00Z")
             }
 
             test("삭제한 공약과 인증, 모임을 나간 멤버의 기록은 목록과 상세에서 모두 제외한다") {
@@ -1492,6 +1493,35 @@ class GroupControllerTest(
         }
 
         context("모임 관리 API") {
+            context("POST /api/v1/groups/{groupId}/invite-code") {
+                test("모임장이 재발급하면 새 코드를 반환하고 이전 코드로는 입장할 수 없다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+
+                    val response = reissueInviteCode(ownerUserId, group.groupId)
+
+                    response.status shouldBe 200
+                    val inviteCode = data(response).path("inviteCode").asString()
+                    inviteCode shouldNotBe group.inviteCode
+                    data(requestInviteCode(ownerUserId, group.groupId)).path("inviteCode").asString() shouldBe inviteCode
+                    assertError(join(createUser("이전 코드 회원"), group.inviteCode, group.groupId), ErrorCode.INVITE_CODE_CHANGED)
+                    assertJoinSuccess(join(createUser("새 코드 회원"), inviteCode, group.groupId))
+                }
+
+                test("모임장이 아니거나 종료된 모임이면 코드를 바꾸지 않는다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val memberUserId = createUserInGroup(group.groupId, "참여 회원")
+
+                    reissueInviteCode(null, group.groupId).status shouldBe 401
+                    assertError(reissueInviteCode(memberUserId, group.groupId), ErrorCode.GROUP_OWNER_ONLY)
+                    assertError(reissueInviteCode(createUser("외부 회원"), group.groupId), ErrorCode.GROUP_NOT_FOUND)
+                    endGroup(group.groupId, clock.instant())
+                    assertError(reissueInviteCode(ownerUserId, group.groupId), ErrorCode.GROUP_ENDED)
+                    groupRepository.findById(group.groupId).orElseThrow().inviteCode shouldBe group.inviteCode
+                }
+            }
+
             context("POST /api/v1/groups/{groupId}/end") {
                 test("모임장이 종료하면 종료 시각을 남기고 참여와 기록은 그대로 둔다") {
                     val ownerUserId = createUser("모임장")
@@ -1505,7 +1535,7 @@ class GroupControllerTest(
                     data(response).isNull shouldBe true
                     groupRepository.findById(group.groupId).orElseThrow().endedAt shouldBe clock.instant()
                     memberRepository.countByGroupId(group.groupId) shouldBe 2L
-                    todayRecordedAts(ownerUserId, group.groupId).size shouldBe 1
+                    todayRecordedAtUtcs(ownerUserId, group.groupId).size shouldBe 1
 
                     // 종료된 모임의 코드는 새 입장으로 안내하지 않는다.
                     val newcomer = createUser("새 회원")
@@ -1581,6 +1611,12 @@ class GroupControllerTest(
                 }
             }
         }
+    }
+
+    private fun markGroupEnded(
+        groupId: String,
+    ) {
+        transactions.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
     }
 
     private fun requestGroupEnd(
@@ -1837,12 +1873,12 @@ class GroupControllerTest(
 
     private fun createVerification(
         promiseId: String,
-        recordedAt: Instant = clock.instant(),
+        recordedAtUtc: Instant = clock.instant(),
         content: String = "오늘도 공약을 실천하고 인증을 남겼어요.",
     ): String {
         return transactions.execute {
-            val verifiedOn = recordedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = verificationFixture(promiseId, recordedAt, content, verifiedOn)
+            val authorLocalDate = recordedAtUtc.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+            val verification = verificationFixture(promiseId, recordedAtUtc, content, authorLocalDate)
             entityManager.persist(verification)
 
             verification.id
@@ -1855,6 +1891,17 @@ class GroupControllerTest(
         id: String,
     ) {
         transactions.executeWithoutResult { entityManager.remove(entityManager.find(entityClass, id)) }
+    }
+
+    private fun reissueInviteCode(
+        userId: String?,
+        groupId: String,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/groups/$groupId/invite-code") {
+            if (userId != null) {
+                with(jwt().jwt { it.subject(userId) })
+            }
+        }.andReturn().response
     }
 
     private fun requestInviteCode(
@@ -1929,14 +1976,14 @@ class GroupControllerTest(
         return data(response)
     }
 
-    private fun todayRecordedAts(
+    private fun todayRecordedAtUtcs(
         userId: String,
         groupId: String,
     ): List<String> {
-        val detailTimes = groupDetail(userId, groupId).path("todayVerifications").texts("recordedAt")
+        val detailTimes = groupDetail(userId, groupId).path("todayVerifications").texts("recordedAtUtc")
         val verificationResponse = requestGroupVerifications(userId, groupId)
         verificationResponse.status shouldBe 200
-        data(verificationResponse).path("records").texts("recordedAt") shouldBe detailTimes
+        data(verificationResponse).path("records").texts("recordedAtUtc") shouldBe detailTimes
 
         return detailTimes
     }
