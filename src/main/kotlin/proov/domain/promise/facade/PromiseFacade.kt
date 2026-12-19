@@ -107,6 +107,7 @@ class PromiseFacade(
         promiseService.validatePromiseViewer(userId, promiseId)
         promiseService.getGroupIdForPromiseAuthor(userId, promiseId)
 
+        // 팝업에 표시할 공약 제목과 함께 사라질 인증, 응원 수를 읽는다.
         return PromiseDeletionPreviewResponse.from(promiseService.getDeletionPreview(promiseId))
     }
 

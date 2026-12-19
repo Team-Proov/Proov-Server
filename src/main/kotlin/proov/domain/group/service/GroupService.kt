@@ -212,6 +212,7 @@ class GroupService(
         return groupRepository.findJoinedGroupSummary(userId, groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
     }
 
+    // 회원이 현재 참여 중인 모임을 읽는다. 참여하지 않은 모임과 없는 모임은 같은 404로 응답한다.
     fun getJoinedGroup(
         userId: String,
         groupId: String,
@@ -282,6 +283,7 @@ class GroupService(
         return CursorPage.of(verificationRecords, command.size) { it.verificationId }
     }
 
+    // 모임에서 나갈 수 있는 참여를 찾는다. 나가기 미리보기가 실제 나가기와 같은 조건으로 거절하도록 여기 한 곳에서 판정한다.
     fun getGroupMemberToLeave(
         userId: String,
         groupId: String,

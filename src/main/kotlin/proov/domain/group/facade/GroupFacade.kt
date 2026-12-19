@@ -155,11 +155,16 @@ class GroupFacade(
         userId: String,
         groupId: String,
     ): GroupLeavePreviewResponse {
+        // 토큰의 회원이 실제로 있는지 먼저 확인한다. 없으면 401이다.
         userService.getById(userId)
+
+        // 지금 나갈 수 있는 참여인지 확인한다. 모임 밖 회원은 404, 모임장과 종료된 모임은 409로 여기서 끝난다.
         val leavingGroupMember = groupService.getGroupMemberToLeave(userId, groupId)
 
+        // 팝업에 표시할 모임 이름을 읽는다.
         val group = groupService.getJoinedGroup(userId, groupId)
 
+        // 모임 이름은 모임 도메인에서, 사라질 공약과 인증, 응원 수는 공약 도메인에서 읽어 합친다.
         return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
     }
 
