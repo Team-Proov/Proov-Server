@@ -6,12 +6,12 @@ import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import java.time.Instant
 import org.hibernate.annotations.SQLDelete
 import proov.domain.group.policy.InviteCodePolicy
 import proov.global.common.entity.BaseEntity
 import proov.global.common.validation.DisplayNamePolicy
 import proov.global.common.validation.ValidDisplayName
-import java.time.Instant
 
 @Entity
 @Table(
@@ -25,9 +25,7 @@ import java.time.Instant
 class Group(
     name: String,
     inviteCode: String,
-
-    @Column(nullable = false, comment = "모임 정원")
-    val capacity: Int = DEFAULT_CAPACITY,
+    capacity: Int = DEFAULT_CAPACITY,
 ) : BaseEntity() {
     // 저장할 때 Hibernate가 ID를 채운다. 외부에서는 읽기만 허용하고 임의 변경은 막는다.
     @Id
@@ -42,7 +40,12 @@ class Group(
 
     @field:ValidDisplayName
     @Column(nullable = false, length = MAX_NAME_STORAGE_LENGTH, comment = "모임 이름")
-    val name: String = normalizeName(name)
+    var name: String = normalizeName(name)
+        protected set
+
+    @Column(nullable = false, comment = "모임 정원")
+    var capacity: Int = capacity
+        protected set
 
     @Column(comment = "모임 종료 일시")
     var endedAt: Instant? = null
@@ -80,6 +83,17 @@ class Group(
         ): String {
             return DisplayNamePolicy.normalize(name)
         }
+    }
+
+    // 이름 정리와 정원 범위는 생성할 때와 같은 규칙을 적용한다.
+    // 현재 참여 인원이 새 정원 이하인지는 호출자가 모임 행을 잠근 뒤 확인한다.
+    fun update(
+        name: String,
+        capacity: Int,
+    ) {
+        require(capacity in MIN_CAPACITY..MAX_CAPACITY) { "모임 정원은 ${MIN_CAPACITY}명 이상 ${MAX_CAPACITY}명까지입니다." }
+        this.name = normalizeName(name)
+        this.capacity = capacity
     }
 
     // 호출자가 모임 행을 잠그고 새 코드를 확보한 뒤 현재 코드를 교체한다.
