@@ -37,9 +37,9 @@ class VerificationFacade(
         command: CreateVerificationCommand,
     ): VerificationCreatedResponse {
         // 잠금을 기다리는 사이 자정이 지나도 요청에 진입한 시각의 날짜로 공약 기간을 판정한다.
-        val recordedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        val recordedAtUtc = clock.instant().truncatedTo(ChronoUnit.MICROS)
         val user = userService.getById(userId)
-        val verificationDate = recordedAt.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
+        val authorLocalDate = recordedAtUtc.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
         // 작성자 확인 후 모임 한 행을 잠근다. 종료와 참여 변경이 인증 저장과 겹치지 않게 하고 현재 참여를 다시 확인한다.
         val groupId = promiseService.getGroupIdForPromiseAuthor(userId, command.promiseId)
@@ -48,7 +48,7 @@ class VerificationFacade(
 
         // 공약 수정과 삭제, 응원과 같은 모임 다음 공약 순서로 잠근다. 기간과 인증 방식은 잠근 뒤의 값으로 검증한다.
         val promise = promiseService.getPromiseForUpdate(command.promiseId)
-        val verification = verificationService.createVerification(command, promise, recordedAt, verificationDate)
+        val verification = verificationService.createVerification(command, promise, recordedAtUtc, authorLocalDate)
 
         // 사진 행은 모임과 공약 다음에 잠근다. 업로드를 마치지 않았거나 이미 다른 곳에 쓴 사진이면 예외로 끝나 인증 저장도 함께 롤백된다.
         val photoId = command.photoId

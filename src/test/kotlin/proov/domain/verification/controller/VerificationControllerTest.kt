@@ -99,18 +99,18 @@ class VerificationControllerTest(
                 response.status shouldBe 201
                 val created = data(response)
                 created.properties().map { it.key }.toSet() shouldBe setOf(
-                    "verificationId", "promiseId", "recordedAt", "verificationDate",
+                    "verificationId", "promiseId", "recordedAtUtc", "authorLocalDate",
                 )
                 created.path("promiseId").asString() shouldBe promiseId
-                created.path("recordedAt").asString() shouldBe "2026-12-12T03:00:00.123456Z"
-                created.path("verificationDate").asString() shouldBe "2026-12-12"
+                created.path("recordedAtUtc").asString() shouldBe "2026-12-12T03:00:00.123456Z"
+                created.path("authorLocalDate").asString() shouldBe "2026-12-12"
 
                 transaction.executeWithoutResult {
                     val verification = entityManager.find(Verification::class.java, created.path("verificationId").asString())
                     verification.promiseId shouldBe promiseId
                     verification.content shouldBe content
-                    verification.recordedAt shouldBe Instant.parse("2026-12-12T03:00:00.123456Z")
-                    verification.verificationDate shouldBe today
+                    verification.recordedAtUtc shouldBe Instant.parse("2026-12-12T03:00:00.123456Z")
+                    verification.authorLocalDate shouldBe today
                 }
             }
 
@@ -161,12 +161,12 @@ class VerificationControllerTest(
                 val seoulPromiseId = promise(groupId, seoulMember.id, today.minusDays(2), today)
                 val westernPromiseId = promise(groupId, westernMember.id, today.minusDays(2), today)
 
-                data(register(seoulMember.id, seoulPromiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
+                data(register(seoulMember.id, seoulPromiseId)).path("authorLocalDate").asString() shouldBe "2026-12-12"
                 clock.advance(Duration.ofSeconds(1))
                 code(register(seoulMember.id, seoulPromiseId)) shouldBe "VERIFICATION_OUTSIDE_PROMISE_PERIOD"
 
                 // 서울이 13일이 된 같은 시각에도 로스앤젤레스는 12일 아침이라 종료일 당일로 인증된다.
-                data(register(westernMember.id, westernPromiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
+                data(register(westernMember.id, westernPromiseId)).path("authorLocalDate").asString() shouldBe "2026-12-12"
                 clock.reset(Instant.parse("2026-12-13T07:59:59Z"))
                 register(westernMember.id, westernPromiseId).status shouldBe 201
                 clock.advance(Duration.ofSeconds(1))
@@ -179,14 +179,14 @@ class VerificationControllerTest(
                 val promiseId = promise(group(owner), owner.id)
 
                 // 로마의 12일 23:59:59와 13일 0시다. 서울 날짜로는 두 시각 모두 13일이다.
-                data(register(owner.id, promiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
+                data(register(owner.id, promiseId)).path("authorLocalDate").asString() shouldBe "2026-12-12"
                 clock.advance(Duration.ofSeconds(1))
-                data(register(owner.id, promiseId)).path("verificationDate").asString() shouldBe "2026-12-13"
+                data(register(owner.id, promiseId)).path("authorLocalDate").asString() shouldBe "2026-12-13"
 
                 // 시간대를 옮긴 뒤의 인증만 새 시간대의 날짜로 저장한다. 로스앤젤레스는 같은 시각이 12일 오후다.
                 transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("America/Los_Angeles")) }
-                data(register(owner.id, promiseId)).path("verificationDate").asString() shouldBe "2026-12-12"
-                database.queryForList("select verification_date from verifications order by recorded_at, id", LocalDate::class.java) shouldBe listOf(
+                data(register(owner.id, promiseId)).path("authorLocalDate").asString() shouldBe "2026-12-12"
+                database.queryForList("select author_local_date from verifications order by recorded_at_utc, id", LocalDate::class.java) shouldBe listOf(
                     LocalDate.of(2026, 12, 12),
                     LocalDate.of(2026, 12, 13),
                     LocalDate.of(2026, 12, 12),
@@ -214,9 +214,9 @@ class VerificationControllerTest(
                 val response = register(owner.id, promiseId, null, photoId)
                 response.status shouldBe 201
                 val verificationId = data(response).path("verificationId").asString()
-                data(response).path("verificationDate").asString() shouldBe "2026-12-12"
+                data(response).path("authorLocalDate").asString() shouldBe "2026-12-12"
                 database.queryForObject("select content from verifications where id = ?", String::class.java, verificationId) shouldBe null
-                database.queryForObject("select verification_date from verifications where id = ?", LocalDate::class.java, verificationId) shouldBe today
+                database.queryForObject("select author_local_date from verifications where id = ?", LocalDate::class.java, verificationId) shouldBe today
                 database.queryForObject("select target_type from stored_photos where id = ?", String::class.java, photoId) shouldBe "VERIFICATION"
                 database.queryForObject("select target_id from stored_photos where id = ?", String::class.java, photoId) shouldBe verificationId
                 onboardingCompleted(owner.id) shouldBe true
@@ -382,8 +382,8 @@ class VerificationControllerTest(
                     }
                     val response = waitingRequest.get(10, TimeUnit.SECONDS)
                     response.status shouldBe 201
-                    data(response).path("verificationDate").asString() shouldBe "2026-12-12"
-                    database.queryForObject("select recorded_at from verifications", Instant::class.java) shouldBe Instant.parse("2026-12-12T14:59:59.999999Z")
+                    data(response).path("authorLocalDate").asString() shouldBe "2026-12-12"
+                    database.queryForObject("select recorded_at_utc from verifications", Instant::class.java) shouldBe Instant.parse("2026-12-12T14:59:59.999999Z")
                     code(register(owner.id, promiseId)) shouldBe "VERIFICATION_OUTSIDE_PROMISE_PERIOD"
                 } finally {
                     executor.shutdownNow()
@@ -546,10 +546,10 @@ class VerificationControllerTest(
                 recordIds(page) shouldBe listOf(newerVerificationId, olderVerificationId)
 
                 val record = page.path("records")[0]
-                record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "photo", "recordedAt", "verificationDate", "cheers")
+                record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "photo", "recordedAtUtc", "authorLocalDate", "cheers")
                 record.path("content").asString() shouldBe content
-                record.path("recordedAt").asString() shouldBe "2026-12-12T03:00:00Z"
-                record.path("verificationDate").asString() shouldBe "2026-12-12"
+                record.path("recordedAtUtc").asString() shouldBe "2026-12-12T03:00:00Z"
+                record.path("authorLocalDate").asString() shouldBe "2026-12-12"
                 record.path("cheers").single().properties().map { it.key }.toSet() shouldBe setOf("cheerType", "count")
             }
 
@@ -619,12 +619,12 @@ class VerificationControllerTest(
                 registerForRecordQuery(romeOwner.id, promiseId)
                 clock.advance(Duration.ofSeconds(1))
                 registerForRecordQuery(romeOwner.id, promiseId)
-                verifiedDates(data(getPage(verificationPath(promiseId), seoulFriend.id))) shouldBe listOf("2026-12-13", "2026-12-12")
+                authorLocalDates(data(getPage(verificationPath(promiseId), seoulFriend.id))) shouldBe listOf("2026-12-13", "2026-12-12")
 
                 transaction.executeWithoutResult { entityManager.find(User::class.java, romeOwner.id).updateTimeZone(ZoneId.of("Asia/Seoul")) }
-                verifiedDates(data(getPage(verificationPath(promiseId), seoulFriend.id))) shouldBe listOf("2026-12-13", "2026-12-12")
+                authorLocalDates(data(getPage(verificationPath(promiseId), seoulFriend.id))) shouldBe listOf("2026-12-13", "2026-12-12")
                 val myRecords = data(getPage(myVerificationsPath, romeOwner.id)).path("promises")[0]
-                verifiedDates(myRecords) shouldBe listOf("2026-12-13", "2026-12-12")
+                authorLocalDates(myRecords) shouldBe listOf("2026-12-13", "2026-12-12")
             }
 
             test("모임 밖 회원과 없는 공약은 같은 404로 응답하고 참여가 끝난 회원에게도 내역을 숨긴다") {
@@ -695,19 +695,19 @@ class VerificationControllerTest(
 
                 val activeGroup = page.path("promises")[0]
                 activeGroup.properties().map { it.key }.toSet() shouldBe setOf(
-                    "promiseId", "promiseTitle", "groupId", "groupName", "verificationCount", "latestRecordedAt", "records", "nextRecordsCursor",
+                    "promiseId", "promiseTitle", "groupId", "groupName", "verificationCount", "latestRecordedAtUtc", "records", "nextRecordsCursor",
                 )
                 activeGroup.path("promiseTitle").asString() shouldBe "책 읽기"
                 activeGroup.path("groupId").asString() shouldBe groupId
                 activeGroup.path("groupName").asString() shouldBe "책 읽는 모임"
                 activeGroup.path("verificationCount").asLong() shouldBe 5L
-                activeGroup.path("latestRecordedAt").asString() shouldBe "2026-12-12T03:00:00Z"
+                activeGroup.path("latestRecordedAtUtc").asString() shouldBe "2026-12-12T03:00:00Z"
                 recordIds(activeGroup) shouldBe activeVerificationIds.take(3)
                 activeGroup.path("nextRecordsCursor").isNull shouldBe false
 
                 val latestRecord = activeGroup.path("records")[0]
-                latestRecord.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "photo", "recordedAt", "verificationDate", "cheers")
-                latestRecord.path("verificationDate").asString() shouldBe "2026-12-12"
+                latestRecord.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "photo", "recordedAtUtc", "authorLocalDate", "cheers")
+                latestRecord.path("authorLocalDate").asString() shouldBe "2026-12-12"
                 latestRecord.path("cheers").single().path("cheerType").asString() shouldBe "GREAT_JOB"
                 latestRecord.path("cheers").single().path("count").asLong() shouldBe 1L
 
@@ -848,7 +848,7 @@ class VerificationControllerTest(
                 val promiseVerifications = data(getPage(myVerificationsPath, owner.id)).path("promises").single()
                 promiseVerifications.path("promiseId").asString() shouldBe keptPromiseId
                 promiseVerifications.path("verificationCount").asLong() shouldBe 1L
-                promiseVerifications.path("latestRecordedAt").asString() shouldBe "2026-12-12T02:59:59Z"
+                promiseVerifications.path("latestRecordedAtUtc").asString() shouldBe "2026-12-12T02:59:59Z"
                 recordIds(promiseVerifications) shouldBe listOf(keptVerificationId)
             }
 
@@ -881,7 +881,7 @@ class VerificationControllerTest(
                 val detail = data(response)
                 detail.properties().map { it.key }.toSet() shouldBe setOf(
                     "verificationId", "promiseId", "promiseTitle", "groupId", "groupName", "ownerNickname", "isMine",
-                    "content", "photo", "recordedAt", "verificationDate", "cheers", "cheered",
+                    "content", "photo", "recordedAtUtc", "authorLocalDate", "cheers", "cheered",
                 )
                 detail.path("verificationId").asString() shouldBe verificationId
                 detail.path("promiseId").asString() shouldBe promiseId
@@ -891,8 +891,8 @@ class VerificationControllerTest(
                 detail.path("ownerNickname").asString() shouldBe "owner"
                 detail.path("isMine").asBoolean() shouldBe true
                 detail.path("content").asString() shouldBe content
-                detail.path("recordedAt").asString() shouldBe "2026-12-12T03:00:00Z"
-                detail.path("verificationDate").asString() shouldBe "2026-12-12"
+                detail.path("recordedAtUtc").asString() shouldBe "2026-12-12T03:00:00Z"
+                detail.path("authorLocalDate").asString() shouldBe "2026-12-12"
                 detail.path("cheers").values().map { it.path("cheerType").asString() } shouldBe listOf("GREAT_JOB", "CHEER_UP")
                 detail.path("cheers").values().map { it.path("count").asLong() } shouldBe listOf(1L, 1L)
 
@@ -935,9 +935,9 @@ class VerificationControllerTest(
                 detail.path("cheers").single().path("count").asLong() shouldBe 1L
 
                 // 작성자가 있던 로마는 12일 밤이고 조회한 친구가 있는 서울은 13일 아침이다.
-                detail.path("verificationDate").asString() shouldBe "2026-12-12"
+                detail.path("authorLocalDate").asString() shouldBe "2026-12-12"
                 transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("Asia/Seoul")) }
-                data(getVerification(verificationId, friend.id)).path("verificationDate").asString() shouldBe "2026-12-12"
+                data(getVerification(verificationId, friend.id)).path("authorLocalDate").asString() shouldBe "2026-12-12"
             }
 
             test("모임 밖 회원과 없는 인증은 같은 404로 응답하고 참여가 끝난 회원에게도 인증을 숨긴다") {
@@ -1151,10 +1151,10 @@ class VerificationControllerTest(
         mockMvc.perform(request).andReturn().response.status shouldBe 201
     }
 
-    private fun verifiedDates(
+    private fun authorLocalDates(
         recordsHolder: JsonNode,
     ): List<String> {
-        return recordsHolder.path("records").values().map { it.path("verificationDate").asString() }
+        return recordsHolder.path("records").values().map { it.path("authorLocalDate").asString() }
     }
 
     private fun recordIds(
@@ -1379,11 +1379,11 @@ class VerificationControllerTest(
 
     private fun verification(
         promiseId: String,
-        recordedAt: Instant = clock.instant(),
+        recordedAtUtc: Instant = clock.instant(),
         content: String? = this.content,
     ): String {
         return transaction.execute {
-            val verification = verificationFixture(promiseId, recordedAt, content)
+            val verification = verificationFixture(promiseId, recordedAtUtc, content)
             entityManager.persist(verification)
             verification.id
         }

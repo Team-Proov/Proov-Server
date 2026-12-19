@@ -20,10 +20,10 @@ class VerificationDetailResponse private constructor(
 
     val content: String?,
     val photo: PhotoResponse?,
-    val recordedAt: Instant,
+    val recordedAtUtc: Instant,
 
     @field:Schema(description = "인증한 순간 작성자의 시간대로 정해 저장한 날짜")
-    val verificationDate: LocalDate,
+    val authorLocalDate: LocalDate,
 
     @field:Schema(description = "이 인증이 받은 응원의 유형별 건수. 받은 응원이 없으면 빈 목록")
     val cheers: List<VerificationCheerCountResponse>,
@@ -47,8 +47,8 @@ class VerificationDetailResponse private constructor(
                 isMine = detail.ownerId == viewerId,
                 content = detail.content,
                 photo = photo,
-                recordedAt = detail.recordedAt,
-                verificationDate = detail.verificationDate,
+                recordedAtUtc = detail.recordedAtUtc,
+                authorLocalDate = detail.authorLocalDate,
                 cheers = VerificationCheerCountResponse.listFrom(detail.cheers),
                 cheered = detail.cheered,
             )

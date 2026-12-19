@@ -11,6 +11,6 @@ data class GroupVerificationRecordProjection @QueryProjection constructor(
     val promiseTitle: String,
     val authorNickname: String,
     val content: String,
-    val recordedAt: Instant,
-    val verificationDate: LocalDate,
+    val recordedAtUtc: Instant,
+    val authorLocalDate: LocalDate,
 )

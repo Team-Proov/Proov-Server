@@ -26,11 +26,11 @@ class VerificationService(
     fun createVerification(
         command: CreateVerificationCommand,
         promise: Promise,
-        recordedAt: Instant,
-        verificationDate: LocalDate,
+        recordedAtUtc: Instant,
+        authorLocalDate: LocalDate,
     ): Verification {
         // 파사드에서 회원 시간대로 계산한 날짜를 잠근 공약의 기간과 비교한다. 양 끝 날짜 모두 포함한다.
-        if (verificationDate !in promise.startsOn..promise.endsOn) {
+        if (authorLocalDate !in promise.startsOn..promise.endsOn) {
             throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
         }
 
@@ -50,7 +50,7 @@ class VerificationService(
 
         // 기간 판정에 쓴 요청 시각과 작성자 시간대의 날짜를 그대로 저장한다. 하루에 남길 수 있는 인증 횟수는 제한하지 않는다.
         // 사진은 파사드가 이 인증의 ID를 대상으로 같은 트랜잭션에서 연결한다.
-        return verificationRepository.save(Verification.create(promise.id, command.content, recordedAt, verificationDate))
+        return verificationRepository.save(Verification.create(promise.id, command.content, recordedAtUtc, authorLocalDate))
     }
 
     // 볼 수 없는 인증과 없는 인증을 구분하지 않아 인증이 있는지 드러내지 않는다.

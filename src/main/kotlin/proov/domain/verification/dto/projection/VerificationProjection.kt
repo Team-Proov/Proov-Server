@@ -12,7 +12,7 @@ data class VerificationProjection @QueryProjection constructor(
 
     // 사진만 고른 공약의 인증은 내용이 없어 null이다.
     val content: String?,
-    val recordedAt: Instant,
-    val verificationDate: LocalDate,
+    val recordedAtUtc: Instant,
+    val authorLocalDate: LocalDate,
     val cheers: List<VerificationCheerCountProjection>,
 )

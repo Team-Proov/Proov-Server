@@ -39,7 +39,7 @@ class MyVerificationListResponse private constructor(
         val groupId: String,
         val groupName: String,
         val verificationCount: Long,
-        val latestRecordedAt: Instant,
+        val latestRecordedAtUtc: Instant,
         val records: List<VerificationResponse>,
 
         // 이 공약의 다음 인증을 읽을 때 공약 인증 내역 조회 API의 cursor로 보내는 값이다. 더 없으면 null이다.
@@ -66,7 +66,7 @@ class MyVerificationListResponse private constructor(
                     groupId = summary.groupId,
                     groupName = summary.groupName,
                     verificationCount = summary.verificationCount,
-                    latestRecordedAt = summary.latestRecordedAt,
+                    latestRecordedAtUtc = summary.latestRecordedAtUtc,
                     records = records,
                     nextRecordsCursor = verificationPage?.nextCursor,
                 )
