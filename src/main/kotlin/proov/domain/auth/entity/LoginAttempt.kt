@@ -6,6 +6,7 @@ import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
+import jakarta.persistence.Index
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
@@ -13,13 +14,16 @@ import proov.global.common.entity.BaseCreatedEntity
 import java.time.Instant
 
 // 로그인 시작 API가 발급한 일회용 로그인 시도다. 만료 시각과 사용 여부를 DB에 남겨 같은 시도를 한 번만 쓰게 한다.
-// 만료되면 다시 쓸 수 없는 값이라 소프트 삭제 대상으로 두지 않는다.
+// 만료된 행은 정리 작업이 물리 삭제하므로 소프트 삭제 대상이 아니다.
 @Entity
 @Table(
     name = "login_attempts",
     comment = "로그인 시도",
     uniqueConstraints = [
         UniqueConstraint(name = "uk_login_attempts_login_token_hash", columnNames = ["login_token_hash"]),
+    ],
+    indexes = [
+        Index(name = "idx_login_attempts_expires_at", columnList = "expires_at"),
     ],
 )
 class LoginAttempt protected constructor(

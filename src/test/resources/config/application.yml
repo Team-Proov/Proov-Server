@@ -14,5 +14,9 @@ proov:
   auth:
     # 테스트는 정리 작업을 직접 호출한다. 테스트 시계를 움직이는 동안 자동 실행이 끼어들지 않게 한다.
     refresh-cleanup-delay: 1h
+    login-attempt:
+      # 로그인 시도 정리도 직접 호출한다. 한 번에 두 행만 지우게 해 배치 한도와 삭제 순서를 적은 행으로 확인한다.
+      cleanup-delay: 1h
+      cleanup-batch-size: 2
   jwt:
     secret: "${TEST_JWT_SECRET:${TEST_JWT_SECRET_FALLBACK}}"
