@@ -4,6 +4,11 @@ import java.time.Instant
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 
 interface PromiseRepositoryCustom {
+    fun findGroupIdByPromiseIdAndViewerId(
+        promiseId: String,
+        viewerUserId: String,
+    ): String?
+
     fun existsByIdAndViewerId(
         promiseId: String,
         viewerId: String,

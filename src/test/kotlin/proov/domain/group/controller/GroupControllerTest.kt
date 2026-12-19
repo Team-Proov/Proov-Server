@@ -10,14 +10,6 @@ import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.verify
 import jakarta.persistence.EntityManager
-import java.time.Duration
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
@@ -26,8 +18,8 @@ import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
-import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
@@ -44,14 +36,27 @@ import proov.domain.group.policy.InviteCodePolicy
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
 import proov.domain.promise.entity.Promise
-import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
 import proov.domain.verification.entity.Verification
+import proov.fixtures.GroupFixture
 import proov.fixtures.createGroupRequestFixture
+import proov.fixtures.promiseCheerFixture
+import proov.fixtures.promiseFixture
+import proov.fixtures.userFixture
+import proov.fixtures.verificationCheerFixture
+import proov.fixtures.verificationFixture
 import proov.global.exception.ErrorCode
-import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -2253,6 +2258,15 @@ class GroupControllerTest(
         }
     }
 
+    // 공약 응원은 보낸 사람과 공약이 같으면 하루 한 번이라, 응원마다 다른 날짜를 써서 여러 건을 만든다.
+    private var promiseCheerDate = LocalDate.of(2026, 1, 1)
+
+    private fun nextPromiseCheerDate(): LocalDate {
+        promiseCheerDate = promiseCheerDate.plusDays(1)
+
+        return promiseCheerDate
+    }
+
     // 인증 ID를 주면 그 인증에, 주지 않으면 공약에 보낸 응원을 저장한다.
     private fun createCheer(
         senderUserId: String,
@@ -2261,9 +2275,9 @@ class GroupControllerTest(
     ): String {
         return transactions.execute {
             val cheer = if (verificationId == null) {
-                Cheer.createForPromise(senderUserId, promiseId, CheerType.CHEER_UP)
+                promiseCheerFixture(senderUserId, promiseId, promiseCheerDate = nextPromiseCheerDate())
             } else {
-                Cheer.createForVerification(senderUserId, entityManager.find(Verification::class.java, verificationId), CheerType.CHEER_UP)
+                verificationCheerFixture(senderUserId, entityManager.find(Verification::class.java, verificationId))
             }
             entityManager.persist(cheer)
 
@@ -2359,7 +2373,7 @@ class GroupControllerTest(
         timeZone: ZoneId? = null,
     ): String {
         userSequence++
-        val user = User.create(SocialProvider.GOOGLE, "group-user-$userSequence", nickname ?: "모임회원$userSequence")
+        val user = userFixture(SocialProvider.GOOGLE, "group-user-$userSequence", nickname ?: "모임회원$userSequence")
         timeZone?.let(user::updateTimeZone)
 
         return userRepository.saveAndFlush(user).id
@@ -2558,7 +2572,7 @@ class GroupControllerTest(
     ): String {
         return transactions.execute {
             // 시작일을 요청한 날로 넘겨 지난 날짜에 시작한 공약도 생성 규칙을 그대로 거치게 한다.
-            val promise = Promise.create(groupMemberId, title, weeklyTargetDays, dailyTargetCount, startsOn, endsOn, startsOn)
+            val promise = promiseFixture(groupMemberId, title, startsOn, endsOn, weeklyTargetDays, dailyTargetCount)
             entityManager.persist(promise)
 
             promise.id
@@ -2572,7 +2586,7 @@ class GroupControllerTest(
     ): String {
         return transactions.execute {
             val verifiedOn = recordedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = Verification.create(promiseId, content, recordedAt, verifiedOn)
+            val verification = verificationFixture(promiseId, recordedAt, content, verifiedOn)
             entityManager.persist(verification)
 
             verification.id
@@ -2710,10 +2724,4 @@ class GroupControllerTest(
             statistics.isStatisticsEnabled = false
         }
     }
-
-    private data class GroupFixture(
-        val groupId: String,
-        val inviteCode: String,
-        val ownerGroupMemberId: String,
-    )
 }
