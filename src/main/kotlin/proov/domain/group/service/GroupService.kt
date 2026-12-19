@@ -98,6 +98,18 @@ class GroupService(
     }
 
     @Transactional
+    fun getOngoingGroupForShare(
+        groupId: String,
+    ): Group {
+        val group = groupRepository.findSharedById(groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+        if (group.endedAt != null) {
+            throw CustomException(ErrorCode.GROUP_ENDED)
+        }
+
+        return group
+    }
+
+    @Transactional
     fun getOngoingGroupForUpdate(
         groupId: String,
     ): Group {
@@ -141,6 +153,20 @@ class GroupService(
         groupId: String,
     ): Boolean {
         return groupMemberRepository.existsByGroupIdAndUserId(groupId, userId)
+    }
+
+    // 응원은 지금 참여 중인 회원이 친구에게만 보낸다. 조회 권한 확인과 잠금 사이에 나갔을 수 있어 잠근 뒤 확인한다.
+    fun validateCheer(
+        senderUserId: String,
+        groupId: String,
+        receiverGroupMemberId: String,
+    ) {
+        if (!isGroupMember(senderUserId, groupId)) {
+            throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+        }
+        if (getGroupMemberById(receiverGroupMemberId).userId == senderUserId) {
+            throw CustomException(ErrorCode.CHEER_TO_SELF_NOT_ALLOWED)
+        }
     }
 
     fun getJoinedGroupSummaries(
@@ -210,5 +236,11 @@ class GroupService(
         )
 
         return CursorPage.of(verificationRecords, command.size) { it.verificationId }
+    }
+
+    fun getGroupMemberById(
+        groupMemberId: String,
+    ): GroupMember {
+        return groupMemberRepository.findById(groupMemberId).orElseThrow { CustomException(ErrorCode.GROUP_MEMBER_NOT_FOUND) }
     }
 }
