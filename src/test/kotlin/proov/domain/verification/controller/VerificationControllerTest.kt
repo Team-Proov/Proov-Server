@@ -363,7 +363,7 @@ class VerificationControllerTest(
             verification(promiseId)
             verification(promiseId)
 
-            val response = mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(owner.id) })).andReturn().response
+            val response = mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject(owner.id) })).andReturn().response
             response.status shouldBe 200
             val data = jsonMapper.readTree(response.contentAsByteArray).path("data")
             data.path("verificationCount").asLong() shouldBe 2L
@@ -371,11 +371,11 @@ class VerificationControllerTest(
             data.path("receivedCheerCount").asLong() shouldBe 0L
         }
 
-        test("인증이 없는 공약의 인증 수는 0이다") {
+        test("인증이 없는 공약의 삭제 미리보기는 인증 수가 0이다") {
             val owner = user("owner")
             val promiseId = promise(group(owner), owner.id)
 
-            count(owner.id, promiseId) shouldBe 0L
+            previewVerificationCount(owner.id, promiseId) shouldBe 0L
         }
 
         test("삭제한 인증과 다른 공약의 인증은 합산하지 않는다") {
@@ -388,7 +388,7 @@ class VerificationControllerTest(
             verification(otherPromiseId)
             transaction.executeWithoutResult { entityManager.remove(entityManager.find(Verification::class.java, deletedVerification)) }
 
-            count(owner.id, promiseId) shouldBe 1L
+            previewVerificationCount(owner.id, promiseId) shouldBe 1L
         }
 
         test("삭제 미리보기는 작성자만 볼 수 있고 같은 모임의 다른 참여자는 403이다") {
@@ -397,7 +397,7 @@ class VerificationControllerTest(
             val promiseId = promise(group(owner, member), owner.id)
             verification(promiseId)
 
-            val response = mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(member.id) })).andReturn().response
+            val response = mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject(member.id) })).andReturn().response
 
             response.status shouldBe 403
         }
@@ -407,64 +407,64 @@ class VerificationControllerTest(
             val outsider = user("outsider")
             val promiseId = promise(group(owner), owner.id)
 
-            mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(outsider.id) })).andReturn().response.status shouldBe 404
-            mockMvc.perform(get(countPath("missing")).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
+            mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject(outsider.id) })).andReturn().response.status shouldBe 404
+            mockMvc.perform(get(deletionPreviewPath("missing")).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
         }
 
         test("인증이 없거나 JWT의 회원이 존재하지 않으면 401로 응답한다") {
             val owner = user("owner")
             val promiseId = promise(group(owner), owner.id)
 
-            mockMvc.perform(get(countPath(promiseId))).andReturn().response.status shouldBe 401
-            mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject("missing-user") })).andReturn().response.status shouldBe 401
+            mockMvc.perform(get(deletionPreviewPath(promiseId))).andReturn().response.status shouldBe 401
+            mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject("missing-user") })).andReturn().response.status shouldBe 401
         }
 
-        test("조회 회원의 모임 참여가 삭제되면 인증 수를 조회할 수 없다") {
+        test("조회 회원의 모임 참여가 삭제되면 삭제 미리보기를 볼 수 없다") {
             val owner = user("owner")
             val member = user("member")
             val groupId = group(owner, member)
             val promiseId = promise(groupId, owner.id)
             removeMembership(groupId, member.id)
 
-            mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(member.id) })).andReturn().response.status shouldBe 404
+            mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject(member.id) })).andReturn().response.status shouldBe 404
         }
 
-        test("작성자의 모임 참여가 삭제되면 다른 참여자도 해당 공약의 인증 수를 조회할 수 없다") {
+        test("작성자의 모임 참여가 삭제되면 다른 참여자도 해당 공약의 삭제 미리보기를 볼 수 없다") {
             val owner = user("owner")
             val member = user("member")
             val groupId = group(owner, member)
             val promiseId = promise(groupId, owner.id)
             removeMembership(groupId, owner.id)
 
-            mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(member.id) })).andReturn().response.status shouldBe 404
+            mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject(member.id) })).andReturn().response.status shouldBe 404
         }
 
-        test("모임이 삭제되면 공약의 인증 수를 조회할 수 없다") {
+        test("모임이 삭제되면 공약의 삭제 미리보기를 볼 수 없다") {
             val owner = user("owner")
             val groupId = group(owner)
             val promiseId = promise(groupId, owner.id)
             transaction.executeWithoutResult { entityManager.remove(entityManager.find(Group::class.java, groupId)) }
 
-            mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
+            mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
         }
 
-        test("종료된 모임의 현재 참여자는 인증 수를 계속 조회할 수 있다") {
+        test("종료된 모임에서도 작성자는 삭제 미리보기를 볼 수 있다") {
             val owner = user("owner")
             val groupId = group(owner)
             val promiseId = promise(groupId, owner.id)
             verification(promiseId)
             transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(Instant.now()) }
 
-            count(owner.id, promiseId) shouldBe 1L
+            previewVerificationCount(owner.id, promiseId) shouldBe 1L
         }
 
-        test("삭제된 공약의 인증 수는 일반 공약 API로 조회할 수 없다") {
+        test("삭제된 공약은 삭제 미리보기를 볼 수 없다") {
             val owner = user("owner")
             val promiseId = promise(group(owner), owner.id)
             verification(promiseId)
             mockMvc.perform(delete("/api/v1/promises/$promiseId").with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 200
 
-            mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
+            mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
         }
 
         context("공약 인증 내역 조회 API") {
@@ -1101,17 +1101,17 @@ class VerificationControllerTest(
             .setParameter("groupId", groupId).setParameter("userId", userId).singleResult
     }
 
-    private fun count(
+    private fun previewVerificationCount(
         userId: String,
         promiseId: String,
     ): Long {
-        val response = mockMvc.perform(get(countPath(promiseId)).with(jwt().jwt { it.subject(userId) })).andReturn().response
+        val response = mockMvc.perform(get(deletionPreviewPath(promiseId)).with(jwt().jwt { it.subject(userId) })).andReturn().response
         response.status shouldBe 200
 
         return jsonMapper.readTree(response.contentAsByteArray).path("data").path("verificationCount").asLong()
     }
 
-    private fun countPath(
+    private fun deletionPreviewPath(
         promiseId: String,
     ): String {
         return "/api/v1/promises/$promiseId/deletion-preview"
