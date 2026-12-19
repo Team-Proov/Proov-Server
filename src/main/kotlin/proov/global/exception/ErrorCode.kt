@@ -18,6 +18,8 @@ enum class ErrorCode(
     NICKNAME_LENGTH(HttpStatus.BAD_REQUEST, "닉네임은 1~15자로 입력해 주세요."),
     NICKNAME_INVALID_CHAR(HttpStatus.BAD_REQUEST, "닉네임에 사용할 수 없는 문자가 있습니다."),
     NICKNAME_EMOJI_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "닉네임에는 이모지를 사용할 수 없습니다."),
+    PHOTO_FILE_DAMAGED(HttpStatus.BAD_REQUEST, "사진 파일이 손상되어 올릴 수 없어요. 다른 사진을 골라 주세요."),
+    PHOTO_UPLOAD_INVALID(HttpStatus.BAD_REQUEST, "올린 파일이 요청한 사진 정보와 달라요. 사진을 다시 올려 주세요."),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
@@ -40,6 +42,8 @@ enum class ErrorCode(
     GROUP_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "모임에서 해당 멤버를 찾을 수 없어요."),
     VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "인증을 찾을 수 없거나 해당 공약에 속한 인증이 아니에요."),
     INVITE_CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "사용할 수 있는 초대 코드를 찾지 못했어요. 코드를 다시 확인하거나 모임장에게 새 코드를 받아 주세요."),
+    PHOTO_NOT_FOUND(HttpStatus.NOT_FOUND, "사진을 찾을 수 없어요. 사진을 다시 올려 주세요."),
+    GROUP_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "모임에서 해당 멤버를 찾을 수 없어요."),
 
     // 405 Method Not Allowed
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
@@ -60,12 +64,17 @@ enum class ErrorCode(
     GROUP_CAPACITY_BELOW_MEMBER_COUNT(HttpStatus.CONFLICT, "현재 참여 인원보다 적은 정원으로는 바꿀 수 없어요. 참여 인원 이상으로 설정해 주세요."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
+    PHOTO_NOT_UPLOADED(HttpStatus.CONFLICT, "사진 업로드가 아직 끝나지 않았어요. 업로드를 마친 뒤 다시 시도해 주세요."),
+    PHOTO_ALREADY_ATTACHED(HttpStatus.CONFLICT, "이미 다른 곳에 사용한 사진이에요. 사진을 새로 올려 주세요."),
 
     // 413 Payload Too Large
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "요청 크기가 너무 큽니다."),
+    PHOTO_SIZE_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE, "사진은 10MB 이하만 올릴 수 있어요. 용량을 줄이거나 다른 사진을 골라 주세요."),
+    PHOTO_RESOLUTION_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE, "사진의 가로세로 크기가 너무 커요. 해상도를 줄이거나 다른 사진을 골라 주세요."),
 
     // 415 Unsupported Media Type
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
+    PHOTO_TYPE_NOT_SUPPORTED(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "JPEG 또는 PNG 사진만 올릴 수 있어요. 다른 사진을 골라 주세요."),
 
     // 500 Internal Server Error
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),
@@ -74,6 +83,7 @@ enum class ErrorCode(
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "잠시 후 다시 시도해 주세요."),
     SOCIAL_LOGIN_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "소셜 로그인 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     INVITE_CODE_GENERATION_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "초대 코드를 발급하지 못해 모임을 만들 수 없어요. 잠시 후 다시 시도해 주세요."),
+    PHOTO_STORAGE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "지금은 사진을 올릴 수 없어요. 잠시 후 다시 시도해 주세요."),
     ;
 
     override val code: String get() = name
