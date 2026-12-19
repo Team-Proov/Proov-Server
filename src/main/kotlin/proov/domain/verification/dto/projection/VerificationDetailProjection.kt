@@ -15,8 +15,6 @@ data class VerificationDetailProjection @QueryProjection constructor(
     val content: String,
     val recordedAt: Instant,
     val verificationDate: LocalDate,
+    val cheered: Boolean,
     val cheers: List<VerificationCheerCountProjection>,
-) {
-    val cheered: Boolean
-        get() = cheers.any { it.viewerCount > 0 }
-}
+)

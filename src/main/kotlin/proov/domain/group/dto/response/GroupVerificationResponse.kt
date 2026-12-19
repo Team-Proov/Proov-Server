@@ -17,9 +17,6 @@ class GroupVerificationResponse private constructor(
     val content: String,
     val recordedAt: Instant,
     val verificationDate: LocalDate,
-
-    @field:Schema(description = "요청한 회원이 이 인증에 응원을 보낸 적이 있는지 여부")
-    val cheered: Boolean,
 ) {
     companion object {
         fun from(
@@ -33,7 +30,6 @@ class GroupVerificationResponse private constructor(
                 content = verificationRecord.content,
                 recordedAt = verificationRecord.recordedAt,
                 verificationDate = verificationRecord.verificationDate,
-                cheered = verificationRecord.cheered,
             )
         }
     }

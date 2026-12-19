@@ -41,7 +41,7 @@ class GroupDetailResponse private constructor(
     val myPromises: List<PromiseSummary>,
 
     @field:Schema(description = "다른 멤버가 만든 공약. 공약 생성 최신순")
-    val friendPromises: List<PromiseSummary>,
+    val friendPromises: List<FriendPromiseSummary>,
 
     @field:Schema(description = "요청한 회원의 시간대로 오늘 등록된 인증 첫 페이지. ID 최신순, 기본 20개")
     val todayVerifications: List<GroupVerificationResponse>,
@@ -68,8 +68,8 @@ class GroupDetailResponse private constructor(
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
                 members = members.map(MemberProfile::from),
-                myPromises = myPromises.map { PromiseSummary.from(it.achievement, it.cheeredToday) },
-                friendPromises = friendPromises.map { PromiseSummary.from(it.achievement, it.cheeredToday) },
+                myPromises = myPromises.map { PromiseSummary.from(it.achievement) },
+                friendPromises = friendPromises.map(FriendPromiseSummary::from),
                 todayVerifications = verificationPage.items.map(GroupVerificationResponse::from),
                 nextTodayVerificationsCursor = verificationPage.nextCursor,
             )
@@ -113,14 +113,10 @@ class GroupDetailResponse private constructor(
 
         @field:Schema(description = "누적 인증 횟수를 전체 목표 인증 횟수로 나눠 반올림한 정수 백분율. 최대 100")
         val achievementRate: Int,
-
-        // 요청한 회원이 이 공약에 오늘 직접 응원을 보냈는지 여부다. 인증에 보낸 응원과는 구분한다.
-        val cheeredToday: Boolean,
     ) {
         companion object {
             fun from(
                 promiseAchievement: GroupPromiseAchievementProjection,
-                cheeredToday: Boolean,
             ): PromiseSummary {
                 return PromiseSummary(
                     promiseId = promiseAchievement.promiseId,
@@ -131,7 +127,46 @@ class GroupDetailResponse private constructor(
                     startsOn = promiseAchievement.startsOn,
                     endsOn = promiseAchievement.endsOn,
                     achievementRate = promiseAchievement.achievementRate(),
-                    cheeredToday = cheeredToday,
+                )
+            }
+        }
+    }
+    // 친구 공약 카드에만 응원 버튼이 있어 내 공약 카드와 나눈다.
+    @Schema(description = "모임의 친구의 공약 탭에 표시할 공약 카드")
+    class FriendPromiseSummary private constructor(
+        val promiseId: String,
+        val promiseTitle: String,
+
+        @field:Schema(description = "공약을 만든 멤버의 닉네임")
+        val authorNickname: String,
+
+        val weeklyTargetDays: Int,
+        val dailyTargetCount: Int,
+        val startsOn: LocalDate,
+        val endsOn: LocalDate,
+
+        @field:Schema(description = "누적 인증 횟수를 전체 목표 인증 횟수로 나눠 반올림한 정수 백분율. 최대 100")
+        val achievementRate: Int,
+
+        @field:Schema(description = "요청한 회원이 이 공약에 오늘 직접 응원을 보냈는지 여부")
+        val cheeredToday: Boolean,
+    ) {
+        companion object {
+            fun from(
+                promiseCard: GroupPromiseCardProjection,
+            ): FriendPromiseSummary {
+                val achievement = promiseCard.achievement
+
+                return FriendPromiseSummary(
+                    promiseId = achievement.promiseId,
+                    promiseTitle = achievement.promiseTitle,
+                    authorNickname = achievement.authorNickname,
+                    weeklyTargetDays = achievement.weeklyTargetDays,
+                    dailyTargetCount = achievement.dailyTargetCount,
+                    startsOn = achievement.startsOn,
+                    endsOn = achievement.endsOn,
+                    achievementRate = achievement.achievementRate(),
+                    cheeredToday = promiseCard.cheeredToday,
                 )
             }
         }

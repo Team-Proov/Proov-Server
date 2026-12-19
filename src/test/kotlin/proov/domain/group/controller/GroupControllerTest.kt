@@ -1058,7 +1058,7 @@ class GroupControllerTest(
         }
 
         context("GET /api/v1/groups/{groupId}") {
-            test("친구 공약의 당일 응원 여부와 오늘의 인증의 응원 여부를 함께 반환하고 재진입해도 복원한다") {
+            test("친구 공약에만 당일 응원 여부를 반환하고 재진입해도 복원한다") {
                 val viewerUserId = createUser("조회 회원")
                 val group = createGroup(viewerUserId)
                 val friendUserId = createUser("함께하는 친구")
@@ -1077,9 +1077,7 @@ class GroupControllerTest(
                 val detail = groupDetail(viewerUserId, group.groupId)
                 val cards = detail.path("friendPromises").associate { it.path("promiseId").asString() to it.path("cheeredToday").asBoolean() }
                 cards shouldBe mapOf(promiseId to true, untouchedPromiseId to false)
-                detail.path("todayVerifications").single().path("cheered").asBoolean() shouldBe true
-                data(requestGroupVerifications(viewerUserId, group.groupId)).path("records").single().path("cheered").asBoolean() shouldBe true
-                groupDetail(friendUserId, group.groupId).path("myPromises").values().forEach { it.path("cheeredToday").asBoolean() shouldBe false }
+                groupDetail(friendUserId, group.groupId).path("myPromises").values().forEach { it.has("cheeredToday") shouldBe false }
 
                 clock.advance(Duration.ofDays(1))
                 groupDetail(viewerUserId, group.groupId).path("friendPromises").values().forEach { it.path("cheeredToday").asBoolean() shouldBe false }
@@ -1192,7 +1190,6 @@ class GroupControllerTest(
                     "startsOn",
                     "endsOn",
                     "achievementRate",
-                    "cheeredToday",
                 )
                 weeklyPromiseCard.path("promiseId").asString() shouldBe weeklyPromiseId
                 weeklyPromiseCard.path("promiseTitle").asString() shouldBe "주간 운동"
@@ -1247,7 +1244,6 @@ class GroupControllerTest(
                     "content",
                     "recordedAt",
                     "verificationDate",
-                    "cheered",
                 )
                 latestVerification.path("promiseId").asString() shouldBe friendPromiseId
                 latestVerification.path("promiseTitle").asString() shouldBe "아침 달리기"

@@ -13,5 +13,4 @@ data class GroupVerificationRecordProjection @QueryProjection constructor(
     val content: String,
     val recordedAt: Instant,
     val verificationDate: LocalDate,
-    val cheered: Boolean,
 )
