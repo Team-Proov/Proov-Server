@@ -36,7 +36,10 @@ class UserService(
         // 중복 조회와 같은 보정 및 검증을 거친 값만 회원에 저장한다.
         val user = User.create(verifiedSocialAccount.provider, verifiedSocialAccount.socialId, nickname)
 
-        if (userRepository.findBySocialProviderAndSocialId(verifiedSocialAccount.provider, verifiedSocialAccount.socialId) != null) {
+        if (userRepository.findBySocialProviderAndSocialId(
+            verifiedSocialAccount.provider,
+            verifiedSocialAccount.socialId,
+        ) != null) {
             throw CustomException(ErrorCode.ALREADY_SIGNED_UP)
         }
 
@@ -128,7 +131,10 @@ class UserService(
                 else -> throw exception
             }
 
-            throw CustomException(errorCode, cause = exception)
+            throw CustomException(
+                errorCode,
+                cause = exception,
+            )
         }
     }
 }

@@ -22,7 +22,15 @@ class UpdatePromiseCommand private constructor(
             endsOn: LocalDate,
             verificationMethods: Set<VerificationMethod>,
         ): UpdatePromiseCommand {
-            return UpdatePromiseCommand(promiseId, title, weeklyTargetDays, dailyTargetCount, startsOn, endsOn, verificationMethods)
+            return UpdatePromiseCommand(
+                promiseId,
+                title,
+                weeklyTargetDays,
+                dailyTargetCount,
+                startsOn,
+                endsOn,
+                verificationMethods,
+            )
         }
     }
 }

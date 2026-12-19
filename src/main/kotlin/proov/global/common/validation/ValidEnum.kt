@@ -4,7 +4,10 @@ import jakarta.validation.Constraint
 import jakarta.validation.Payload
 import kotlin.reflect.KClass
 
-@Target(AnnotationTarget.FIELD, AnnotationTarget.VALUE_PARAMETER)
+@Target(
+    AnnotationTarget.FIELD,
+    AnnotationTarget.VALUE_PARAMETER,
+)
 @Retention(AnnotationRetention.RUNTIME)
 @Constraint(validatedBy = [EnumValidator::class])
 annotation class ValidEnum(

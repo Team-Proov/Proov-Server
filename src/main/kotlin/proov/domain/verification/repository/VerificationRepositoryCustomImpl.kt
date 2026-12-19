@@ -35,7 +35,10 @@ class VerificationRepositoryCustomImpl(
             .join(promise).on(promise.id.eq(verification.promiseId))
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
-            .join(viewerMember).on(viewerMember.groupId.eq(group.id), viewerMember.userId.eq(viewerUserId))
+            .join(viewerMember).on(
+                viewerMember.groupId.eq(group.id),
+                viewerMember.userId.eq(viewerUserId),
+            )
             .where(verification.id.eq(verificationId))
             .fetchOne()
     }

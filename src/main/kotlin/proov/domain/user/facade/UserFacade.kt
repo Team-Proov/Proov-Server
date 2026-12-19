@@ -21,7 +21,11 @@ class UserFacade(
 
         // 외부 공개키 조회는 DB 트랜잭션 밖에서 끝낸다. 파사드에 트랜잭션을 걸지 않는 이유다.
         // 서명과 nonce를 검증한 소셜 계정만 회원 생성 서비스에 전달한다.
-        val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken, loginAttempt.nonceHash)
+        val verifiedSocialAccount = socialTokenVerifier.verify(
+            command.provider,
+            command.idToken,
+            loginAttempt.nonceHash,
+        )
 
         return userService.signUp(verifiedSocialAccount, command.nickname, loginAttempt.id)
     }

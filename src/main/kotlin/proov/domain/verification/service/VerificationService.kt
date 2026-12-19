@@ -49,14 +49,20 @@ class VerificationService(
         viewerUserId: String,
         verificationId: String,
     ): String {
-        return verificationRepository.findPromiseIdByIdAndViewerId(verificationId, viewerUserId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+        return verificationRepository.findPromiseIdByIdAndViewerId(
+            verificationId,
+            viewerUserId,
+        ) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
     }
 
     fun getVerification(
         verificationId: String,
         promiseId: String,
     ): Verification {
-        return verificationRepository.findByIdAndPromiseId(verificationId, promiseId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+        return verificationRepository.findByIdAndPromiseId(
+            verificationId,
+            promiseId,
+        ) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
     }
 
     fun getPromiseVerifications(

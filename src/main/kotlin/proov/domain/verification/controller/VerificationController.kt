@@ -24,7 +24,7 @@ import proov.global.common.response.ApiResponse
 // 공약에 딸린 인증 API와 내 인증 기록 API를 함께 둔다. 두 경로의 앞부분이 달라 공통 경로는 /api/v1까지만 묶는다.
 @Tag(
     name = "Verification",
-    description = "공약 인증 API",
+    description = "인증 API",
 )
 @RestController
 @RequestMapping("/api/v1")

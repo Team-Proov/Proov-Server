@@ -22,7 +22,10 @@ class PromiseRepositoryCustomImpl(
             .from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
-            .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerUserId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerUserId),
+            )
             .where(promise.id.eq(promiseId))
             .fetchOne()
     }
@@ -73,13 +76,19 @@ class PromiseRepositoryCustomImpl(
         queryFactory.update(verification)
             .set(verification.deletedAt, deletedAt)
             .set(verification.updatedAt, deletedAt)
-            .where(verification.promiseId.eq(promiseId), verification.deletedAt.isNull)
+            .where(
+                verification.promiseId.eq(promiseId),
+                verification.deletedAt.isNull,
+            )
             .execute()
 
         queryFactory.update(cheer)
             .set(cheer.deletedAt, deletedAt)
             .set(cheer.updatedAt, deletedAt)
-            .where(cheer.promiseId.eq(promiseId), cheer.deletedAt.isNull)
+            .where(
+                cheer.promiseId.eq(promiseId),
+                cheer.deletedAt.isNull,
+            )
             .execute()
     }
 }

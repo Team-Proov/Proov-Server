@@ -73,7 +73,10 @@ class GroupRepositoryCustomImpl(
         return queryFactory.select(group)
             .from(viewerMember)
             .join(group).on(group.id.eq(viewerMember.groupId))
-            .where(viewerMember.userId.eq(viewerUserId), group.id.eq(groupId))
+            .where(
+                viewerMember.userId.eq(viewerUserId),
+                group.id.eq(groupId),
+            )
             .fetchOne()
     }
 
