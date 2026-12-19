@@ -1,4 +1,4 @@
-package proov.domain.group.dto.response
+package proov.domain.promise.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection

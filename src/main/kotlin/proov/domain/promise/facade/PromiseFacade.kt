@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
@@ -19,6 +20,20 @@ class PromiseFacade(
     private val promiseService: PromiseService,
     private val clock: Clock,
 ) {
+    @Transactional(readOnly = true)
+    fun getMyGroupPromises(
+        userId: String,
+        groupId: String,
+    ): MyGroupPromiseListResponse {
+        userService.getById(userId)
+
+        // 없는 모임과 현재 참여하지 않은 모임은 똑같이 거절한 뒤 공약을 읽는다.
+        groupService.getJoinedGroup(userId, groupId)
+        val myPromises = groupService.getMyPromiseAchievements(groupId, userId)
+
+        return MyGroupPromiseListResponse.from(myPromises)
+    }
+
     @Transactional
     fun createPromise(
         userId: String,

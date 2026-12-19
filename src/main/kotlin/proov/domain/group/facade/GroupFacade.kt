@@ -14,7 +14,6 @@ import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
-import proov.domain.group.dto.response.MyGroupPromiseListResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
 import proov.domain.user.service.UserService
@@ -98,20 +97,6 @@ class GroupFacade(
         )
 
         return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, verificationPage)
-    }
-
-    @Transactional(readOnly = true)
-    fun getMyGroupPromises(
-        userId: String,
-        groupId: String,
-    ): MyGroupPromiseListResponse {
-        userService.getById(userId)
-
-        // 없는 모임과 현재 참여하지 않은 모임은 똑같이 거절한 뒤 공약을 읽는다.
-        groupService.getJoinedGroup(userId, groupId)
-        val myPromises = groupService.getMyPromiseAchievements(groupId, userId)
-
-        return MyGroupPromiseListResponse.from(myPromises)
     }
 
     @Transactional(readOnly = true)
