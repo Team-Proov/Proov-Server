@@ -115,6 +115,9 @@ class VerificationService(
         viewerId: String,
         verificationId: String,
     ): VerificationDetailProjection {
-        return verificationRepository.findVisibleDetail(verificationId, viewerId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+        return verificationRepository.findVisibleDetail(
+            verificationId,
+            viewerId,
+        ) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
     }
 }
