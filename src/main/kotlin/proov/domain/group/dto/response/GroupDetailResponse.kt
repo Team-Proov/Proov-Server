@@ -42,7 +42,7 @@ class GroupDetailResponse private constructor(
     @field:Schema(description = "다른 멤버가 만든 공약. 공약 생성 최신순")
     val friendPromises: List<PromiseSummary>,
 
-    @field:Schema(description = "요청한 회원의 시간대로 오늘 등록된 인증 첫 페이지. ID 최신순, 기본 20개")
+    @field:Schema(description = "요청한 회원의 시간대로 오늘 등록된 인증 첫 페이지. ID 최신순, 최대 10개")
     val todayVerifications: List<GroupVerificationResponse>,
 
     // 다음 인증은 모임 오늘의 인증 조회 API의 cursor로 이어 읽는다. 마지막 페이지면 null이다.
