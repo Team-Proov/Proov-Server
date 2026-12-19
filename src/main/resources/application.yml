@@ -54,9 +54,6 @@ proov:
     region: ${S3_REGION:ap-northeast-2}
     upload-url-ttl: ${S3_UPLOAD_URL_TTL:10m}
 
-springdoc:
-  paths-to-exclude: /api/v1/auth/signup
-
 management:
   endpoints:
     web:

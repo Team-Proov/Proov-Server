@@ -17,16 +17,13 @@ import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
-import proov.domain.cheer.entity.Cheer
 import proov.domain.cheer.enums.CheerType
 import proov.domain.group.entity.Group
-import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
-import proov.domain.verification.entity.Verification
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
@@ -36,6 +33,11 @@ import java.time.ZoneId
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import proov.fixtures.groupFixture
+import proov.fixtures.groupMemberFixture
+import proov.fixtures.userFixture
+import proov.fixtures.verificationCheerFixture
+import proov.fixtures.verificationFixture
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -625,7 +627,7 @@ class PromiseControllerTest(
         zoneId: ZoneId? = null,
     ): User {
         return transaction.execute {
-            val user = User.create(SocialProvider.GOOGLE, name, name)
+            val user = userFixture(SocialProvider.GOOGLE, name, name)
             if (zoneId != null) {
                 user.updateTimeZone(zoneId)
             }
@@ -639,9 +641,9 @@ class PromiseControllerTest(
         vararg members: User,
     ): String {
         return transaction.execute {
-            val group = Group.create("책 읽는 모임", inviteCode, 10)
+            val group = groupFixture(inviteCode)
             entityManager.persist(group)
-            members.forEach { entityManager.persist(GroupMember.create(group.id, it.id)) }
+            members.forEach { entityManager.persist(groupMemberFixture(group.id, it.id)) }
             group.id
         }
     }
@@ -653,10 +655,10 @@ class PromiseControllerTest(
     ): String {
         return transaction.execute {
             val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = Verification.create(promiseId, "오늘의 책 읽기 실천 인증 기록입니다.", verifiedAt, verifiedOn)
+            val verification = verificationFixture(promiseId, verifiedAt, "오늘의 책 읽기 실천 인증 기록입니다.", verifiedOn)
             entityManager.persist(verification)
             if (senderId != null) {
-                entityManager.persist(Cheer.createForVerification(senderId, verification, CheerType.GREAT_JOB))
+                entityManager.persist(verificationCheerFixture(senderId, verification, CheerType.GREAT_JOB))
             }
             verification.id
         }

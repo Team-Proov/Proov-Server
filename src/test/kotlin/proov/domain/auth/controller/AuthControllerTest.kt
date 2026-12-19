@@ -7,7 +7,6 @@ import com.ninjasquad.springmockk.MockkBean
 import com.ninjasquad.springmockk.MockkSpyBean
 import io.hypersistence.tsid.TSID
 import io.kotest.assertions.assertSoftly
-import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldContain
@@ -18,7 +17,6 @@ import io.kotest.matchers.string.shouldHaveLength
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.mockk.clearMocks
 import io.mockk.every
-import io.mockk.slot
 import io.mockk.verify
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito.doReturn
@@ -28,7 +26,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
 import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.dao.InvalidDataAccessResourceUsageException
-import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -44,8 +41,6 @@ import org.springframework.test.web.servlet.post
 import org.springframework.transaction.CannotCreateTransactionException
 import org.springframework.transaction.TransactionSystemException
 import org.springframework.transaction.support.TransactionSynchronizationManager
-import org.springframework.util.MultiValueMap
-import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestOperations
 import proov.common.IntegrationSpec
@@ -54,7 +49,6 @@ import proov.config.AdjustableClockConfig
 import proov.domain.auth.component.RandomTokenGenerator
 import proov.domain.auth.dto.TokenRefreshResult
 import proov.domain.auth.dto.request.LoginRequest
-import proov.domain.auth.dto.request.SignUpRequest
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.entity.LoginAttempt
 import proov.domain.auth.entity.RefreshToken
@@ -62,9 +56,9 @@ import proov.domain.auth.repository.LoginAttemptRepository
 import proov.domain.auth.repository.RefreshTokenRepository
 import proov.domain.auth.scheduler.RefreshTokenScheduler
 import proov.domain.auth.service.RefreshTokenService
+import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
-import proov.domain.user.service.UserService
 import proov.fixtures.OidcTokenFixture
 import proov.fixtures.UNISSUED_LOGIN_TOKEN
 import proov.fixtures.loginRequestFixture
@@ -74,7 +68,6 @@ import proov.global.auth.jwt.components.AccessTokenGenerator
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
-import java.nio.charset.StandardCharsets
 import java.sql.SQLException
 import java.sql.SQLTransientConnectionException
 import java.time.Duration
@@ -93,7 +86,6 @@ class AuthControllerTest(
     @Autowired private val jwtDecoder: JwtDecoder,
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jsonMapper: JsonMapper,
-    @Autowired private val userService: UserService,
     @Autowired private val refreshTokenScheduler: RefreshTokenScheduler,
     @Autowired private val refreshTokenService: RefreshTokenService,
     @Autowired private val clock: AdjustableClock,
@@ -373,9 +365,14 @@ class AuthControllerTest(
                     response.status shouldBe HttpStatus.OK.value()
                     schema.path("properties").path("provider").path("enum").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("APPLE", "KAKAO", "GOOGLE")
-                    paths.path("/api/v1/auth/sign-up").has("post") shouldBe true
+                    paths.path("/api/v1/users").has("post") shouldBe true
+                    paths.has("/api/v1/auth/sign-up") shouldBe false
                     paths.has("/api/v1/auth/signup") shouldBe false
-                    paths.has("/api/v1/users") shouldBe false
+                    paths.has("/api/v1/users/me/nickname/availability") shouldBe false
+                    schemas.path("UpdateProfileRequest").path("properties").properties().map { it.key }
+                        .shouldContainExactlyInAnyOrder("nickname")
+                    schemas.path("UserProfileResponse").path("properties").properties().map { it.key }
+                        .shouldContainExactlyInAnyOrder("id", "nickname")
                     schema.path("required").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("provider", "idToken", "loginToken")
                     schemas.path("SignUpRequest").path("required").toList().map { it.asString() }
@@ -448,394 +445,6 @@ class AuthControllerTest(
             }
         }
 
-        context("POST /api/v1/auth/sign-up") {
-            test("토큰 발급이 실패하면 회원과 재발급 토큰을 함께 롤백한다") {
-                every {
-                    accessTokenGenerator.generate(
-                        any(),
-                        any(),
-                        any(),
-                    )
-                } throws IllegalStateException("Token signing failed")
-
-                assertError(
-                    signUp(request("token-failure-account")),
-                    ErrorCode.INTERNAL_SERVER_ERROR,
-                )
-                userRepository.count() shouldBe 0L
-                refreshTokenRepository.count() shouldBe 0L
-            }
-
-            test("로그인 API를 거치지 않아도 로그인 시작에서 받은 값과 유효한 소셜 토큰을 서버에서 검증하고 가입한다") {
-                signUp(request("direct-signup")).status shouldBe 201
-                userRepository.count() shouldBe 1L
-            }
-
-            test("기존 회원가입 경로에서도 같은 입력을 검증하고 회원을 생성한다") {
-                val path = "/api/v1/auth/signup"
-                assertError(
-                    signUp(emptyMap<String, String>(), path = path),
-                    ErrorCode.INVALID_INPUT,
-                )
-                val response = signUp(
-                    request("legacy-signup"),
-                    authorization = "Bearer outdated-access-token",
-                    path = path,
-                )
-
-                response.status shouldBe 201
-                data(response).path("accessToken").asString().isNotBlank() shouldBe true
-                userRepository.count() shouldBe 1L
-            }
-
-            test("오래된 Access Token 헤더가 남아 있어도 본문의 소셜 토큰으로 가입한다") {
-                signUp(
-                    request("stale-bearer"),
-                    "Bearer not-a-jwt",
-                ).status shouldBe 201
-            }
-
-            test("소셜 ID만 보내고 ID 토큰을 생략하면 거절한다") {
-                assertError(
-                    signUp(
-                        mapOf(
-                            "provider" to "KAKAO",
-                            "socialId" to "victim",
-                            "nickname" to "수달",
-                            "loginToken" to UNISSUED_LOGIN_TOKEN,
-                        ),
-                    ),
-                    ErrorCode.INVALID_INPUT,
-                )
-            }
-
-            test("유효하지 않은 소셜 제공자는 입력 오류로 거절한다") {
-                assertError(
-                    signUp(
-                        mapOf(
-                            "provider" to "NAVER",
-                            "idToken" to "x",
-                            "nickname" to "수달",
-                            "loginToken" to UNISSUED_LOGIN_TOKEN,
-                        ),
-                    ),
-                    ErrorCode.INVALID_INPUT,
-                )
-            }
-
-            test("서명이 다른 소셜 ID 토큰은 거절한다") {
-                assertError(
-                    signUp(requestWithToken(tokens.invalidSignatureToken())),
-                    ErrorCode.INVALID_ID_TOKEN,
-                )
-                userRepository.count() shouldBe 0L
-            }
-
-            test("JWT가 아닌 문자열은 거절한다") {
-                assertError(
-                    signUp(requestWithToken("not-an-id-token")),
-                    ErrorCode.INVALID_ID_TOKEN,
-                )
-            }
-
-            test("만료된 소셜 ID 토큰으로 가입할 수 없다") {
-                val loginRequest = loginRequestWithAttempt { expirationTime(Date.from(Instant.now().minusSeconds(3600))) }
-
-                assertError(
-                    signUp(signUpRequestFixture(loginRequest)),
-                    ErrorCode.INVALID_ID_TOKEN,
-                )
-            }
-
-            test("다른 앱의 소셜 ID 토큰은 거절한다") {
-                assertError(
-                    signUp(signUpRequestFixture(loginRequestWithAttempt { audience("another-client") })),
-                    ErrorCode.INVALID_ID_TOKEN,
-                )
-            }
-
-            test("소셜 제공자와 토큰 발급자가 다르면 거절한다") {
-                assertError(
-                    signUp(signUpRequestFixture(loginRequestWithAttempt { issuer("https://other.example") })),
-                    ErrorCode.INVALID_ID_TOKEN,
-                )
-            }
-
-            test("우리 Access Token은 소셜 ID 토큰으로 사용할 수 없다") {
-                assertError(
-                    signUp(
-                        requestWithToken(
-                            signUpAndGetAccessToken("existing-account", "기존 회원"),
-                        ),
-                    ),
-                    ErrorCode.INVALID_ID_TOKEN,
-                )
-            }
-
-            test("닉네임 오류 후 같은 소셜 인증 정보로 수정해 다시 제출할 수 있다") {
-                val loginRequest = socialRequest("retry-account")
-
-                assertError(
-                    signUp(
-                        signUpRequestFixture(
-                            loginRequest,
-                            "가".repeat(16),
-                        ),
-                    ),
-                    ErrorCode.NICKNAME_LENGTH,
-                )
-                signUp(
-                    signUpRequestFixture(loginRequest, "다시 시도"),
-                ).status shouldBe 201
-            }
-
-            test("같은 소셜 계정으로 두 회원을 만들 수 없다") {
-                signUpAndGetAccessToken("duplicate-account", "첫 회원")
-
-                assertError(
-                    signUp(
-                        request("duplicate-account", "다른 회원"),
-                    ),
-                    ErrorCode.ALREADY_SIGNED_UP,
-                )
-                userRepository.count() shouldBe 1L
-            }
-
-            test("같은 계정의 동시 가입은 한 회원만 만든다") {
-                val first = request("concurrent-account", "첫 닉네임")
-                val second = request("concurrent-account", "둘째 닉네임")
-
-                parallelStatuses(
-                    { signUp(first) },
-                    { signUp(second) },
-                ).shouldContainExactlyInAnyOrder(201, 409)
-                userRepository.count() shouldBe 1L
-            }
-
-            test("서로 다른 계정이 같은 닉네임으로 동시에 가입하면 한 명만 저장한다") {
-                val first = request("first-account", "같은 이름")
-                val second = request("second-account", "같은 이름")
-
-                parallelStatuses(
-                    { signUp(first) },
-                    { signUp(second) },
-                ).shouldContainExactlyInAnyOrder(201, 409)
-                userRepository.count() shouldBe 1L
-            }
-
-            test("특수문자는 허용하고 저장한다") {
-                signUpAndGetAccessToken("special-account", "가은_!@#*+")
-                userRepository.findAll().single().nickname shouldBe "가은_!@#*+"
-            }
-
-            test("앞뒤 공백은 제거하고 중간 연속 공백은 하나로 바꾼다") {
-                signUpAndGetAccessToken("space-account", "   가     은   ")
-                userRepository.findAll().single().nickname shouldBe "가 은"
-            }
-
-            test("공백 정리 이후의 값으로 15자 제한을 검사한다") {
-                signUpAndGetAccessToken(
-                    "length-account",
-                    "  " + "가".repeat(15) + "  ",
-                )
-                userRepository.findAll().single().nickname shouldBe "가".repeat(15)
-            }
-
-            test("분해된 한글은 NFC로 합친 뒤 15자를 검사한다") {
-                signUpAndGetAccessToken(
-                    "decomposed-account",
-                    "\u1100\u1161\u11A8".repeat(15),
-                )
-                userRepository.findAll().single().nickname shouldBe "각".repeat(15)
-            }
-
-            test("원문 100자는 정리 후 저장하고 101자는 정리 전에 거절한다") {
-                signUpAndGetAccessToken(
-                    "raw-limit-account",
-                    " ".repeat(99) + "가",
-                )
-                assertError(
-                    signUp(
-                        request(
-                            "raw-over-limit-account",
-                            " ".repeat(100) + "나",
-                        ),
-                    ),
-                    ErrorCode.INVALID_INPUT,
-                )
-                userRepository.count() shouldBe 1L
-            }
-
-            test("정리 후 16자인 닉네임은 길이 오류로 거절한다") {
-                assertError(
-                    signUp(
-                        request(
-                            "normalized-over-limit",
-                            "가".repeat(16),
-                        ),
-                    ),
-                    ErrorCode.NICKNAME_LENGTH,
-                )
-            }
-
-            listOf("♥", "©", "™", "☀", "✔", "♡", "☆").forEach { symbol ->
-                test("텍스트 기호 $symbol 은 가입과 사용 가능 여부 조회에서 허용한다") {
-                    data(availability(symbol)).path("available").asBoolean() shouldBe true
-                    signUpAndGetAccessToken("text-symbol-account", symbol)
-                    data(availability(symbol)).path("available").asBoolean() shouldBe false
-                }
-            }
-
-            test("공백만 입력한 닉네임은 미입력으로 거절한다") {
-                assertError(
-                    signUp(
-                        request("blank-account", "   "),
-                    ),
-                    ErrorCode.INVALID_INPUT,
-                )
-            }
-
-            listOf("가은😀", "가은1️⃣", "가은1\u20E3", "가은💗", "가은🇰🇷").forEach { nickname ->
-                test("이모지 닉네임 $nickname 거절") {
-                    assertError(
-                        signUp(
-                            request("emoji-account", nickname),
-                        ),
-                        ErrorCode.NICKNAME_EMOJI_NOT_ALLOWED,
-                    )
-                }
-            }
-
-            test("눈에 보이지 않는 제어 문자만으로 가입할 수 없다") {
-                assertError(
-                    signUp(
-                        request("invisible-account", "\u200B"),
-                    ),
-                    ErrorCode.NICKNAME_INVALID_CHAR,
-                )
-            }
-
-            listOf(
-                0x034F,
-                0x115F,
-                0x1160,
-                0x17B4,
-                0x17B5,
-                0x180B,
-                0x180D,
-                0x180E,
-                0x180F,
-                0x200B,
-                0x2800,
-                0x3164,
-                0xFE00,
-                0xFE0F,
-                0xFFA0,
-                0xE0100,
-                0xE01EF,
-            ).forEach { codePoint ->
-                test("U+${codePoint.toString(16).uppercase()} 단독 입력과 기존 닉네임 뒤에 붙이는 우회를 두 API 모두 거절한다") {
-                    signUpAndGetAccessToken("visible-account", "민경")
-                    val invisible = String(Character.toChars(codePoint))
-
-                    listOf(
-                        invisible,
-                        "민경" + invisible,
-                    ).forEach { nickname ->
-                        assertError(
-                            signUp(
-                                request("invisible-account", nickname),
-                            ),
-                            ErrorCode.NICKNAME_INVALID_CHAR,
-                        )
-                        assertError(
-                            availability(nickname),
-                            ErrorCode.NICKNAME_INVALID_CHAR,
-                        )
-                    }
-                    userRepository.count() shouldBe 1L
-                }
-            }
-
-            test("텍스트 기호를 이모지로 바꾸는 선택자도 거절한다") {
-                assertError(
-                    signUp(
-                        request("emoji-selector", "♥\uFE0F"),
-                    ),
-                    ErrorCode.NICKNAME_INVALID_CHAR,
-                )
-                assertError(
-                    availability("♥\uFE0F"),
-                    ErrorCode.NICKNAME_INVALID_CHAR,
-                )
-            }
-
-            test("정규화한 닉네임이 중복되면 수정 후 다시 제출할 수 있다") {
-                signUpAndGetAccessToken("first-account", "ＦＯＯ")
-                val loginRequest = socialRequest("second-account")
-
-                assertError(
-                    signUp(
-                        signUpRequestFixture(loginRequest, "foo"),
-                    ),
-                    ErrorCode.NICKNAME_TAKEN,
-                )
-                signUp(
-                    signUpRequestFixture(loginRequest, "다른 이름"),
-                ).status shouldBe 201
-            }
-        }
-
-        context("GET /api/v1/nicknames/availability") {
-            test("가입과 동일한 공백 처리 후 중복을 확인한다") {
-                signUpAndGetAccessToken("known-account", "가 은")
-                data(availability("  가     은  ")).path("available").asBoolean() shouldBe false
-            }
-
-            test("별도로 요청되지 않은 금칙어 정책은 적용하지 않는다") {
-                data(availability("admin")).path("available").asBoolean() shouldBe true
-            }
-
-            test("중복 확인에서도 이모지는 거절한다") {
-                assertError(
-                    availability("가은😀"),
-                    ErrorCode.NICKNAME_EMOJI_NOT_ALLOWED,
-                )
-            }
-
-            test("중복 확인에서도 공백만 입력하면 거절한다") {
-                assertError(
-                    availability("   "),
-                    ErrorCode.INVALID_INPUT,
-                )
-            }
-
-            test("중복 확인의 과도하게 긴 입력은 거절한다") {
-                assertError(
-                    availability("가".repeat(1000)),
-                    ErrorCode.INVALID_INPUT,
-                )
-            }
-
-            test("중복 확인도 원문 100자와 정리 후 15자 제한을 구분한다") {
-                data(availability(" ".repeat(99) + "가")).path("available").asBoolean() shouldBe true
-                assertError(
-                    availability(" ".repeat(100) + "가"),
-                    ErrorCode.INVALID_INPUT,
-                )
-                assertError(
-                    availability("가".repeat(16)),
-                    ErrorCode.NICKNAME_LENGTH,
-                )
-            }
-        }
-
-        test("서비스를 직접 호출해도 과도한 원문은 DB에 보내기 전에 거절한다") {
-            shouldThrow<proov.global.exception.CustomException> {
-                userService.isNicknameAvailable(" ".repeat(100) + "가")
-            }.errorCode shouldBe ErrorCode.INVALID_INPUT
-        }
-
         context("공개 API의 메서드와 context path") {
             test("context path가 있어도 로그인은 오래된 Bearer 헤더를 무시한다") {
                 val response = mockMvc.post("/proov/api/v1/auth/login") {
@@ -849,7 +458,7 @@ class AuthControllerTest(
             }
 
             test("context path가 있어도 회원가입은 오래된 Bearer 헤더를 무시한다") {
-                val response = mockMvc.post("/proov/api/v1/auth/sign-up") {
+                val response = mockMvc.post("/proov/api/v1/users") {
                     contextPath = "/proov"
                     header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt")
                     contentType = MediaType.APPLICATION_JSON
@@ -869,7 +478,7 @@ class AuthControllerTest(
                 response.status shouldBe 200
             }
 
-            listOf("/api/v1/auth/login", "/api/v1/auth/sign-up", "/api/v1/auth/signup").forEach { path ->
+            listOf("/api/v1/auth/login", "/api/v1/users").forEach { path ->
                 test("GET $path 는 POST 공개 설정을 공유하지 않는다") {
                     assertError(
                         mockMvc.get(path).andReturn().response,
@@ -891,13 +500,6 @@ class AuthControllerTest(
                     ErrorCode.UNAUTHORIZED,
                 )
             }
-        }
-
-        test("내 프로필 조회는 Access Token 없이 호출할 수 없다") {
-            assertError(
-                mockMvc.get("/api/v1/users/me").andReturn().response,
-                ErrorCode.UNAUTHORIZED,
-            )
         }
 
         context("인증 저장소 장애 응답") {
@@ -1560,12 +1162,6 @@ class AuthControllerTest(
         )
     }
 
-    private fun requestWithToken(
-        idToken: String,
-    ): SignUpRequest {
-        return signUpRequestFixture(loginRequestWithAttempt(idToken = idToken))
-    }
-
     private fun loginForSignUp(
         request: LoginRequest,
     ): MockHttpServletResponse {
@@ -1578,7 +1174,7 @@ class AuthControllerTest(
     private fun signUp(
         request: Any,
         authorization: String? = null,
-        path: String = "/api/v1/auth/sign-up",
+        path: String = "/api/v1/users",
     ): MockHttpServletResponse {
         return mockMvc.post(path) {
             authorization?.let {
@@ -1671,7 +1267,7 @@ class AuthControllerTest(
         }.andReturn().response
         login.status shouldBe 200
 
-        val response = mockMvc.post("/api/v1/auth/sign-up") {
+        val response = mockMvc.post("/api/v1/users") {
             contentType = MediaType.APPLICATION_JSON
             content = jsonMapper.writeValueAsString(
                 signUpRequestFixture(loginRequest, nickname),
