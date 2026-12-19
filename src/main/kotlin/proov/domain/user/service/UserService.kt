@@ -123,7 +123,7 @@ class UserService(
         // 후보마다 조회하지 않고 이미 쓰이는 비교 키를 한 번에 읽는다.
         val usedNicknameKeys = userRepository.findUsedNicknameKeys(nicknamesByKey.keys)
 
-        // 짧은 이름이 앞에 오는 후보 순서대로 쓰이지 않은 첫 이름을 고른다.
+        // 숫자 없는 이름이 앞에 오는 후보 순서대로 쓰이지 않은 첫 이름을 고른다.
         // 모두 쓰였으면 다른 회원의 이름을 추천하지 않고, 앱이 다시 요청해 새 후보를 받게 한다.
         return nicknamesByKey.entries.firstOrNull { it.key !in usedNicknameKeys }?.value
             ?: throw CustomException(ErrorCode.SERVICE_UNAVAILABLE)
