@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
 import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.service.PromiseService
@@ -20,6 +21,24 @@ class PromiseFacade(
     private val promiseService: PromiseService,
     private val clock: Clock,
 ) {
+    @Transactional(readOnly = true)
+    fun getFriendGroupPromises(
+        userId: String,
+        groupId: String,
+    ): FriendGroupPromiseListResponse {
+        val requestedAt = clock.instant()
+        val user = userService.getById(userId)
+
+        // 없는 모임과 현재 참여하지 않은 모임은 똑같이 거절한 뒤 공약을 읽는다.
+        groupService.getJoinedGroup(userId, groupId)
+
+        // 응원을 저장할 때와 같은 회원 시간대의 오늘로 버튼 상태를 조회한다.
+        val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
+        val friendPromises = groupService.getFriendPromiseCards(groupId, userId, requestedAt.atZone(timeZone).toLocalDate())
+
+        return FriendGroupPromiseListResponse.from(friendPromises)
+    }
+
     @Transactional(readOnly = true)
     fun getMyGroupPromises(
         userId: String,
