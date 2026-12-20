@@ -12,6 +12,9 @@ class GroupDetailResponse private constructor(
     val groupId: String,
     val groupName: String,
 
+    @field:Schema(description = "모임장 닉네임. 모임장 참여가 남아 있지 않은 모임은 null")
+    val ownerNickname: String?,
+
     @field:Schema(description = "모임장을 포함한 최대 참여 인원")
     val maxMemberCount: Int,
 
@@ -42,6 +45,7 @@ class GroupDetailResponse private constructor(
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
+                ownerNickname = groupSummary.ownerNickname,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,
                 averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
