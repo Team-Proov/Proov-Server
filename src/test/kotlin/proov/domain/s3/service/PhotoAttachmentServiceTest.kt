@@ -15,7 +15,7 @@ import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.config.FakeS3Config
-import proov.domain.s3.entity.StoredPhoto
+import proov.domain.s3.entity.Photo
 import proov.domain.s3.enums.PhotoContentType
 import proov.domain.s3.enums.PhotoTargetType
 import proov.global.exception.CustomException
@@ -200,13 +200,13 @@ class PhotoAttachmentServiceTest(
         contentType: PhotoContentType = PhotoContentType.JPEG,
     ): String {
         return transaction.execute {
-            val storedPhoto = StoredPhoto.create(uploaderId, contentType, 1_000, clock.instant())
+            val photo = Photo.create(uploaderId, contentType, 1_000, clock.instant())
             if (uploaded) {
-                storedPhoto.markUploaded()
+                photo.markUploaded()
             }
-            entityManager.persist(storedPhoto)
+            entityManager.persist(photo)
 
-            storedPhoto.id
+            photo.id
         }
     }
 
@@ -228,12 +228,12 @@ class PhotoAttachmentServiceTest(
     private fun targetIdOf(
         photoId: String,
     ): String? {
-        return database.queryForObject("select target_id from stored_photos where id = ?", String::class.java, photoId)
+        return database.queryForObject("select target_id from photos where id = ?", String::class.java, photoId)
     }
 
     private fun statusOf(
         photoId: String,
     ): String? {
-        return database.queryForObject("select status from stored_photos where id = ?", String::class.java, photoId)
+        return database.queryForObject("select status from photos where id = ?", String::class.java, photoId)
     }
 }
