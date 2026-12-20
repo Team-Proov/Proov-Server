@@ -19,7 +19,7 @@ import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.config.FakeS3Config
-import proov.domain.s3.entity.StoredPhoto
+import proov.domain.s3.entity.Photo
 import proov.domain.s3.enums.PhotoContentType
 import proov.domain.s3.enums.PhotoTargetType
 import proov.domain.user.entity.User
@@ -175,7 +175,7 @@ class UserProfilePhotoControllerTest(
                 val pendingPhotoId = createPhoto(userId, uploaded = false)
                 val attachedPhotoId = createPhoto(userId)
                 transaction.executeWithoutResult {
-                    entityManager.find(StoredPhoto::class.java, attachedPhotoId).attachTo(PhotoTargetType.VERIFICATION, "0000000000011")
+                    entityManager.find(Photo::class.java, attachedPhotoId).attachTo(PhotoTargetType.VERIFICATION, "0000000000011")
                 }
                 val rejections = linkedMapOf(
                     "not-tsid" to "PHOTO_NOT_FOUND",
@@ -287,13 +287,13 @@ class UserProfilePhotoControllerTest(
         uploaded: Boolean = true,
     ): String {
         return transaction.execute {
-            val storedPhoto = StoredPhoto.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
+            val photo = Photo.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
             if (uploaded) {
-                storedPhoto.markUploaded()
+                photo.markUploaded()
             }
-            entityManager.persist(storedPhoto)
+            entityManager.persist(photo)
 
-            storedPhoto.id
+            photo.id
         }
     }
 
@@ -307,12 +307,12 @@ class UserProfilePhotoControllerTest(
     private fun targetOf(
         photoId: String,
     ): String? {
-        return database.queryForObject("select target_type || ':' || target_id from stored_photos where id = ?", String::class.java, photoId)
+        return database.queryForObject("select target_type || ':' || target_id from photos where id = ?", String::class.java, photoId)
     }
 
     private fun statusOf(
         photoId: String,
     ): String? {
-        return database.queryForObject("select status from stored_photos where id = ?", String::class.java, photoId)
+        return database.queryForObject("select status from photos where id = ?", String::class.java, photoId)
     }
 }
