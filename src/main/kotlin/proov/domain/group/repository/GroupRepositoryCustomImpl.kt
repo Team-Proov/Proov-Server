@@ -102,19 +102,6 @@ class GroupRepositoryCustomImpl(
             .fetch()
     }
 
-    override fun existsOngoingByMemberUserId(
-        userId: String,
-    ): Boolean {
-        return queryFactory.selectOne()
-            .from(groupMember)
-            .join(group).on(group.id.eq(groupMember.groupId))
-            .where(
-                groupMember.userId.eq(userId),
-                group.endedAt.isNull,
-            )
-            .fetchFirst() != null
-    }
-
     // 여러 모임의 공약을 한 번에 읽는다. 참여를 조인해 모임을 나간 회원의 공약은 포함하지 않는다.
     override fun findGroupPromiseAchievements(
         groupIds: List<String>,

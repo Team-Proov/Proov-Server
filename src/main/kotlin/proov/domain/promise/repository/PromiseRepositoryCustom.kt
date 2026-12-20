@@ -20,10 +20,6 @@ interface PromiseRepositoryCustom {
         authorId: String,
     ): String?
 
-    fun existsInOngoingGroupByAuthorId(
-        authorId: String,
-    ): Boolean
-
     fun findGroupIdByPromiseId(
         promiseId: String,
     ): String?
