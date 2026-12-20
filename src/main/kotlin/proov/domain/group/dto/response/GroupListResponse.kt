@@ -37,8 +37,8 @@ class GroupListResponse private constructor(
         @field:Schema(description = "현재 참여 인원. 모임장 포함")
         val currentMemberCount: Long,
 
-        @field:Schema(description = "현재 참여자의 공약별 달성률을 평균해 반올림한 정수 백분율. 공약이 없으면 0")
-        val averageAchievementRate: Int,
+        @field:Schema(description = "현재 참여자의 공약별 달성률을 평균해 반올림한 정수 백분율. 공약이 없으면 0, 종료된 모임은 null")
+        val averageAchievementRate: Int?,
 
         @field:Schema(description = "모임 종료 일시. 진행 중인 모임은 null")
         val endedAt: Instant?,
@@ -52,12 +52,19 @@ class GroupListResponse private constructor(
                 promises: List<GroupPromiseAchievementProjection>,
                 coverPhoto: PhotoResponse?,
             ): GroupSummary {
+                // 종료된 모임은 공약을 읽지 않았으므로 0%로 보이지 않게 값을 비운다.
+                val averageAchievementRate = if (groupSummary.endedAt == null) {
+                    GroupPromiseAchievementProjection.averageAchievementRate(promises)
+                } else {
+                    null
+                }
+
                 return GroupSummary(
                     groupId = groupSummary.groupId,
                     groupName = groupSummary.groupName,
                     ownerNickname = groupSummary.ownerNickname,
                     currentMemberCount = groupSummary.currentMemberCount,
-                    averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
+                    averageAchievementRate = averageAchievementRate,
                     endedAt = groupSummary.endedAt,
                     coverPhoto = coverPhoto,
                 )

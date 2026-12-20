@@ -20,7 +20,7 @@ import java.time.Instant
 // 정리 작업이 행을 실제로 지우므로 소프트 삭제를 쓰지 않는다.
 @Entity
 @Table(
-    name = "stored_photos",
+    name = "photos",
     comment = "업로드한 사진",
     indexes = [
         Index(columnList = "target_type, target_id", options = "WHERE target_id IS NOT NULL"),
@@ -28,7 +28,7 @@ import java.time.Instant
         Index(columnList = "status, id", options = "WHERE status = 'DISCARDED'"),
     ],
 )
-class StoredPhoto private constructor(
+class Photo private constructor(
     @Column(nullable = false, length = 13, updatable = false, comment = "업로드한 회원 IDX")
     val uploaderUserId: String,
 
@@ -73,10 +73,10 @@ class StoredPhoto private constructor(
             contentType: PhotoContentType,
             sizeBytes: Long,
             issuedAt: Instant,
-        ): StoredPhoto {
+        ): Photo {
             require(sizeBytes in 1..PhotoUploadPolicy.MAX_SIZE_BYTES) { "사진 크기는 1바이트 이상 ${PhotoUploadPolicy.MAX_SIZE_BYTES}바이트 이하여야 합니다." }
 
-            return StoredPhoto(uploaderUserId, contentType, sizeBytes, issuedAt)
+            return Photo(uploaderUserId, contentType, sizeBytes, issuedAt)
         }
     }
 

@@ -29,7 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
 import proov.domain.s3.enums.PhotoTargetType
 import proov.domain.s3.enums.PhotoContentType
-import proov.domain.s3.entity.StoredPhoto
+import proov.domain.s3.entity.Photo
 import proov.config.FakeS3Config
 import org.springframework.test.context.TestPropertySource
 import proov.config.AdjustableClock
@@ -1030,6 +1030,21 @@ class GroupControllerTest(
                 groupCard.path("ownerNickname").isNull shouldBe true
                 groupCard.path("currentMemberCount").asLong() shouldBe 1L
                 groupDetail(viewerUserId, group.groupId).path("members").texts("memberNickname") shouldBe listOf("조회 회원")
+                groupDetail(viewerUserId, group.groupId).path("ownerNickname").isNull shouldBe true
+            }
+
+            test("종료 모임 목록은 공약과 인증을 읽지 않고 달성률을 null로 준다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId, "종료된 모임")
+                createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
+                endGroup(group.groupId, clock.instant())
+
+                // 회원 확인, 모임 요약, 대표 이미지만 읽는다.
+                countStatements { requestGroups(viewerUserId, "ENDED") } shouldBe 3L
+
+                val groupCard = groupCards(viewerUserId, "ENDED").single()
+                groupCard.has("averageAchievementRate") shouldBe true
+                groupCard.path("averageAchievementRate").isNull shouldBe true
             }
 
             test("status 값이 올바르지 않으면 400으로 응답한다") {
@@ -1077,6 +1092,7 @@ class GroupControllerTest(
                 detail.properties().map { it.key }.toSet() shouldBe setOf(
                     "groupId",
                     "groupName",
+                    "ownerNickname",
                     "coverPhoto",
                     "maxMemberCount",
                     "currentMemberCount",
@@ -1091,6 +1107,7 @@ class GroupControllerTest(
                 detail.has("inviteCode") shouldBe false
                 detail.path("maxMemberCount").asInt() shouldBe 10
                 detail.path("currentMemberCount").asLong() shouldBe 2L
+                detail.path("ownerNickname").asString() shouldBe "성실한 모임장"
                 detail.path("averageAchievementRate").asInt() shouldBe 0
                 detail.path("endedAt").isNull shouldBe true
                 detail.path("myRole").asString() shouldBe "MEMBER"
@@ -1720,7 +1737,7 @@ class GroupControllerTest(
                 val group = data(create(owner, createGroupRequestFixture(coverPhotoId = coverPhotoId)))
                 val profilePhotoId = createPhoto(owner)
                 transactions.executeWithoutResult {
-                    entityManager.find(StoredPhoto::class.java, profilePhotoId).attachTo(PhotoTargetType.PROFILE, owner)
+                    entityManager.find(Photo::class.java, profilePhotoId).attachTo(PhotoTargetType.PROFILE, owner)
                 }
 
                 val card = data(requestReadEndpoint(owner, "/api/v1/groups")).path("groups").single()
@@ -1854,20 +1871,20 @@ class GroupControllerTest(
         uploaded: Boolean = true,
     ): String {
         return transactions.execute {
-            val storedPhoto = StoredPhoto.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
+            val photo = Photo.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
             if (uploaded) {
-                storedPhoto.markUploaded()
+                photo.markUploaded()
             }
-            entityManager.persist(storedPhoto)
+            entityManager.persist(photo)
 
-            storedPhoto.id
+            photo.id
         }
     }
 
     private fun photoTargetId(
         photoId: String,
     ): String? {
-        return database.queryForObject("select target_id from stored_photos where id = ?", String::class.java, photoId)
+        return database.queryForObject("select target_id from photos where id = ?", String::class.java, photoId)
     }
 
     private fun create(

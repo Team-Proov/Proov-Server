@@ -7,7 +7,7 @@ import proov.domain.s3.component.PhotoStorage
 import proov.domain.s3.dto.response.PhotoResponse
 import proov.domain.s3.enums.PhotoStatus
 import proov.domain.s3.enums.PhotoTargetType
-import proov.domain.s3.repository.StoredPhotoRepository
+import proov.domain.s3.repository.PhotoRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
@@ -16,7 +16,7 @@ import java.time.Clock
 // 연결과 분리는 DB만 확인하며 S3를 호출하지 않는다. 대상에 대한 권한은 호출한 도메인이 먼저 확인한다.
 @Service
 class PhotoAttachmentService(
-    private val storedPhotoRepository: StoredPhotoRepository,
+    private val photoRepository: PhotoRepository,
     private val photoStorage: PhotoStorage,
     private val clock: Clock,
 ) {
@@ -33,29 +33,29 @@ class PhotoAttachmentService(
 
         // 사진 한 행을 잠근다. 같은 사진을 여러 대상에 동시에 연결하는 요청이 차례를 기다리고, 호출한 트랜잭션이 끝날 때 풀린다.
         // 모임과 공약 행을 잠그는 도메인에서는 그 잠금들 다음에 호출한다.
-        val storedPhoto = storedPhotoRepository.findByIdForUpdate(photoId)
+        val photo = photoRepository.findByIdForUpdate(photoId)
 
         // 없는 사진, 다른 회원이 올린 사진, 정리 대상은 존재를 구분하지 않고 같은 404로 응답한다.
-        if (storedPhoto == null || !storedPhoto.isUsableBy(uploaderUserId, attachedAt)) {
+        if (photo == null || !photo.isUsableBy(uploaderUserId, attachedAt)) {
             throw CustomException(ErrorCode.PHOTO_NOT_FOUND)
         }
 
         // 업로드 주소만 발급받고 완료 확인을 거치지 않은 사진이다.
-        if (storedPhoto.status == PhotoStatus.PENDING) {
+        if (photo.status == PhotoStatus.PENDING) {
             throw CustomException(ErrorCode.PHOTO_NOT_UPLOADED)
         }
 
         // 응답을 놓친 앱이 같은 대상에 다시 요청한 경우는 그대로 성공이다.
-        if (storedPhoto.isAttachedTo(targetType, targetId)) {
+        if (photo.isAttachedTo(targetType, targetId)) {
             return
         }
 
         // 한 사진은 한 대상에만 쓴다. 이미 다른 대상에 연결된 사진은 옮기지 않는다.
-        if (storedPhoto.targetId != null) {
+        if (photo.targetId != null) {
             throw CustomException(ErrorCode.PHOTO_ALREADY_ATTACHED)
         }
 
-        storedPhoto.attachTo(targetType, targetId)
+        photo.attachTo(targetType, targetId)
     }
 
     // 프로필 사진이나 모임 대표 이미지처럼 한 장만 갖는 대상에 쓴다. 새 사진을 연결한 뒤 이전 사진을 분리해 정리 대상으로 만든다.
@@ -70,7 +70,7 @@ class PhotoAttachmentService(
         attach(uploaderUserId, photoId, targetType, targetId)
 
         val targetIds = listOf(targetId)
-        storedPhotoRepository.findByTargetTypeAndTargetIdInOrderById(targetType, targetIds)
+        photoRepository.findByTargetTypeAndTargetIdInOrderById(targetType, targetIds)
             .filter { it.id != photoId }
             .forEach { it.discard() }
     }
@@ -82,7 +82,7 @@ class PhotoAttachmentService(
         targetId: String,
     ) {
         val targetIds = listOf(targetId)
-        storedPhotoRepository.findByTargetTypeAndTargetIdInOrderById(targetType, targetIds)
+        photoRepository.findByTargetTypeAndTargetIdInOrderById(targetType, targetIds)
             .forEach { it.discard() }
     }
 
@@ -97,11 +97,11 @@ class PhotoAttachmentService(
         }
 
         val photosByTargetId = LinkedHashMap<String, MutableList<PhotoResponse>>()
-        for (storedPhoto in storedPhotoRepository.findByTargetTypeAndTargetIdInOrderById(targetType, targetIds)) {
-            val targetId = storedPhoto.targetId ?: continue
-            val photoKey = storedPhoto.objectKey()
+        for (photo in photoRepository.findByTargetTypeAndTargetIdInOrderById(targetType, targetIds)) {
+            val targetId = photo.targetId ?: continue
+            val photoKey = photo.objectKey()
             val viewUrl = photoStorage.presignView(photoKey)
-            photosByTargetId.getOrPut(targetId) { mutableListOf() }.add(PhotoResponse.of(storedPhoto.id, viewUrl))
+            photosByTargetId.getOrPut(targetId) { mutableListOf() }.add(PhotoResponse.of(photo.id, viewUrl))
         }
 
         return photosByTargetId

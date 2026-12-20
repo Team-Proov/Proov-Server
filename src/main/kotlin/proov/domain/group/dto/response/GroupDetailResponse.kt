@@ -13,6 +13,8 @@ class GroupDetailResponse private constructor(
     val groupId: String,
     val groupName: String,
 
+    @field:Schema(description = "모임장 닉네임. 모임장 참여가 남아 있지 않은 모임은 null")
+    val ownerNickname: String?,
     @field:Schema(description = "모임 대표 이미지. 기본 이미지면 null")
     val coverPhoto: PhotoResponse?,
 
@@ -48,6 +50,7 @@ class GroupDetailResponse private constructor(
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
+                ownerNickname = groupSummary.ownerNickname,
                 coverPhoto = coverPhoto,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,

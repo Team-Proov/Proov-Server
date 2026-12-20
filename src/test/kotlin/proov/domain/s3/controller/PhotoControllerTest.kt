@@ -84,7 +84,7 @@ class PhotoControllerTest(
                 stored.content.contentEquals(photo) shouldBe true
                 fakeS3.objectCount() shouldBe 1
                 photoStatus(photoId) shouldBe "UPLOADED"
-                database.queryForObject("select uploader_user_id from stored_photos where id = ?", String::class.java, photoId) shouldBe userId
+                database.queryForObject("select uploader_user_id from photos where id = ?", String::class.java, photoId) shouldBe userId
             }
 
             test("PNG는 png 확장자의 키에 저장하고 요청마다 새 사진 ID를 만든다") {
@@ -184,7 +184,7 @@ class PhotoControllerTest(
 
                 response.status shouldBe 503
                 code(response) shouldBe "PHOTO_STORAGE_UNAVAILABLE"
-                database.queryForList("select status from stored_photos", String::class.java) shouldBe listOf("PENDING")
+                database.queryForList("select status from photos", String::class.java) shouldBe listOf("PENDING")
             }
 
             test("검증에서 거절한 파일은 사진 기록을 만들지 않는다") {
@@ -238,7 +238,7 @@ class PhotoControllerTest(
                 issued.path("expiresAt").asString() shouldBe "2026-12-12T03:10:00Z"
                 fakeS3.objectCount() shouldBe 0
                 photoStatus(photoId) shouldBe "PENDING"
-                database.queryForObject("select issued_at from stored_photos where id = ?", Instant::class.java, photoId) shouldBe clock.instant()
+                database.queryForObject("select issued_at from photos where id = ?", Instant::class.java, photoId) shouldBe clock.instant()
             }
 
             test("형식이나 크기 때문에 거절한 요청은 사진 기록을 만들지 않는다") {
@@ -454,7 +454,7 @@ class PhotoControllerTest(
                 transaction.executeWithoutResult { photoAttachmentService.detachAll(PhotoTargetType.VERIFICATION, "0000000000001") }
 
                 photoCleanupScheduler.deleteDiscardedPhotos()
-                database.queryForList("select id from stored_photos", String::class.java) shouldBe listOf(attachedId)
+                database.queryForList("select id from photos", String::class.java) shouldBe listOf(attachedId)
                 fakeS3.find(bucket, "photos/$userId/$detachedId.png") shouldBe null
 
                 clock.advance(Duration.ofDays(30))
@@ -529,11 +529,11 @@ class PhotoControllerTest(
     private fun photoStatus(
         photoId: String,
     ): String? {
-        return database.queryForObject("select status from stored_photos where id = ?", String::class.java, photoId)
+        return database.queryForObject("select status from photos where id = ?", String::class.java, photoId)
     }
 
     private fun photoCount(): Long {
-        return database.queryForObject("select count(*) from stored_photos", Long::class.java)!!
+        return database.queryForObject("select count(*) from photos", Long::class.java)!!
     }
 
     private fun uploadPhoto(
