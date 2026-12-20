@@ -30,7 +30,7 @@ import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
-import proov.domain.s3.entity.StoredPhoto
+import proov.domain.s3.entity.Photo
 import proov.domain.s3.enums.PhotoContentType
 import proov.domain.s3.enums.PhotoTargetType
 import proov.domain.user.entity.User
@@ -216,8 +216,8 @@ class VerificationControllerTest(
                 data(response).path("authorLocalDate").asString() shouldBe "2026-12-12"
                 database.queryForObject("select content from verifications where id = ?", String::class.java, verificationId) shouldBe null
                 database.queryForObject("select author_local_date from verifications where id = ?", LocalDate::class.java, verificationId) shouldBe today
-                database.queryForObject("select target_type from stored_photos where id = ?", String::class.java, photoId) shouldBe "VERIFICATION"
-                database.queryForObject("select target_id from stored_photos where id = ?", String::class.java, photoId) shouldBe verificationId
+                database.queryForObject("select target_type from photos where id = ?", String::class.java, photoId) shouldBe "VERIFICATION"
+                database.queryForObject("select target_id from photos where id = ?", String::class.java, photoId) shouldBe verificationId
                 onboardingCompleted(owner.id) shouldBe true
             }
 
@@ -234,7 +234,7 @@ class VerificationControllerTest(
                     code(response) shouldBe "VERIFICATION_METHOD_MISMATCH"
                 }
                 storedVerificationCount() shouldBe 0L
-                database.queryForObject("select target_id from stored_photos where id = ?", String::class.java, photoId) shouldBe null
+                database.queryForObject("select target_id from photos where id = ?", String::class.java, photoId) shouldBe null
 
                 register(owner.id, bothPromiseId, content, photoId).status shouldBe 201
                 database.queryForObject("select content from verifications", String::class.java) shouldBe content
@@ -933,8 +933,8 @@ class VerificationControllerTest(
                 val verificationId = verification(promiseId)
                 val discardedPhotoId = attachedPhoto(owner.id, verificationId)
                 transaction.executeWithoutResult {
-                    entityManager.find(StoredPhoto::class.java, discardedPhotoId).discard()
-                    val profilePhoto = StoredPhoto.create(owner.id, PhotoContentType.JPEG, 1_000, clock.instant())
+                    entityManager.find(Photo::class.java, discardedPhotoId).discard()
+                    val profilePhoto = Photo.create(owner.id, PhotoContentType.JPEG, 1_000, clock.instant())
                     profilePhoto.markUploaded()
                     profilePhoto.attachTo(PhotoTargetType.PROFILE, verificationId)
                     entityManager.persist(profilePhoto)
@@ -1090,11 +1090,11 @@ class VerificationControllerTest(
         verificationId: String,
     ): String {
         return transaction.execute {
-            val storedPhoto = StoredPhoto.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
-            storedPhoto.markUploaded()
-            storedPhoto.attachTo(PhotoTargetType.VERIFICATION, verificationId)
-            entityManager.persist(storedPhoto)
-            storedPhoto.id
+            val photo = Photo.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
+            photo.markUploaded()
+            photo.attachTo(PhotoTargetType.VERIFICATION, verificationId)
+            entityManager.persist(photo)
+            photo.id
         }
     }
 
@@ -1150,12 +1150,12 @@ class VerificationControllerTest(
         uploaded: Boolean = true,
     ): String {
         return transaction.execute {
-            val storedPhoto = StoredPhoto.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
+            val photo = Photo.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
             if (uploaded) {
-                storedPhoto.markUploaded()
+                photo.markUploaded()
             }
-            entityManager.persist(storedPhoto)
-            storedPhoto.id
+            entityManager.persist(photo)
+            photo.id
         }
     }
 
