@@ -108,7 +108,6 @@ class PromiseRepositoryCustomImpl(
             .set(verification.updatedAt, deletedAt)
             .where(
                 isWrittenBy(verification.promiseId, groupMemberId),
-                verification.deletedAt.isNull,
             )
             .execute()
 
@@ -119,7 +118,6 @@ class PromiseRepositoryCustomImpl(
             .set(cheer.updatedAt, deletedAt)
             .where(
                 isReceivedCheer.or(isSentCheer),
-                cheer.deletedAt.isNull,
             )
             .execute()
 
@@ -136,7 +134,6 @@ class PromiseRepositoryCustomImpl(
             )
             .where(
                 promise.groupMemberId.eq(groupMemberId),
-                promise.deletedAt.isNull,
             )
             .execute()
     }
