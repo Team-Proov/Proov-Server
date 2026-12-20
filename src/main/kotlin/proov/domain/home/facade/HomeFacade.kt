@@ -5,7 +5,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.home.dto.response.HomePromiseListResponse
 import proov.domain.home.dto.response.HomeWeeklySummaryResponse
 import proov.domain.home.service.HomeService
 import proov.domain.user.service.UserService
@@ -31,17 +30,6 @@ class HomeFacade(
         val verifications = homeService.getVerifications(promises.map { it.promise.id }, thisWeek)
 
         return HomeWeeklySummaryResponse.from(today, thisWeek, promises, verifications)
-    }
-
-    @Transactional(readOnly = true)
-    fun getTodayPromises(
-        userId: String,
-    ): HomePromiseListResponse {
-        val today = getToday(userId)
-        val promises = homeService.getPromises(userId, today..today)
-        val verifications = homeService.getVerifications(promises.map { it.promise.id }, today..today)
-
-        return HomePromiseListResponse.from(today, promises, verifications)
     }
 
     // 여러 조회를 거치는 사이 자정이 지나도 한 요청의 오늘은 진입한 시각으로 한 번만 정한다.
