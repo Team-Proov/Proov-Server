@@ -37,16 +37,16 @@ class PhotoFacade(
 
         // 형식과 크기가 정책에 맞고 실제로 디코딩되는 사진만 기록을 만든다.
         val contentType = PhotoFileValidator.validate(file)
-        val storedPhoto = photoUploadService.reservePhoto(userId, contentType, file.size, requestedAt)
+        val photo = photoUploadService.reservePhoto(userId, contentType, file.size, requestedAt)
 
         // 전송이 실패하면 대기 상태의 기록만 남고, 보존 기한이 지나면 정리 작업이 지운다.
-        val photoKey = storedPhoto.objectKey()
+        val photoKey = photo.objectKey()
         photoStorage.upload(photoKey, contentType, file.size, file)
 
         // 서버가 방금 보낸 크기 그대로 완료를 확정하므로 앱의 완료 확인 호출이 필요 없다.
-        photoUploadService.completeUpload(userId, storedPhoto.id, file.size, requestedAt)
+        photoUploadService.completeUpload(userId, photo.id, file.size, requestedAt)
 
-        return PhotoUploadResponse.of(storedPhoto.id, contentType, file.size)
+        return PhotoUploadResponse.of(photo.id, contentType, file.size)
     }
 
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여한다. 서명은 S3로 요청을 보내지 않는다.
@@ -73,22 +73,22 @@ class PhotoFacade(
         userService.getById(userId)
 
         // 이미 확인이 끝난 사진의 재요청은 S3를 다시 부르지 않고 같은 응답을 준다.
-        val storedPhoto = photoUploadService.getOwnPhoto(userId, photoId, requestedAt)
-        if (storedPhoto.status == PhotoStatus.UPLOADED) {
-            return PhotoUploadCompletedResponse(storedPhoto.id)
+        val photo = photoUploadService.getOwnPhoto(userId, photoId, requestedAt)
+        if (photo.status == PhotoStatus.UPLOADED) {
+            return PhotoUploadCompletedResponse(photo.id)
         }
 
         // 트랜잭션과 행 잠금 없이 S3에 묻는다. 객체가 없으면 앱이 업로드를 끝내지 않은 것이다.
-        val photoKey = storedPhoto.objectKey()
+        val photoKey = photo.objectKey()
         val uploadedSizeBytes = photoStorage.findObjectSize(photoKey)
             ?: throw CustomException(ErrorCode.PHOTO_NOT_UPLOADED)
 
         // 짧은 트랜잭션으로 상태만 바꾼다. 정리 대상 표시가 커밋된 뒤에 오류를 던져야 표시가 롤백되지 않는다.
-        val isAccepted = photoUploadService.completeUpload(userId, storedPhoto.id, uploadedSizeBytes, requestedAt)
+        val isAccepted = photoUploadService.completeUpload(userId, photo.id, uploadedSizeBytes, requestedAt)
         if (!isAccepted) {
             throw CustomException(ErrorCode.PHOTO_UPLOAD_INVALID)
         }
 
-        return PhotoUploadCompletedResponse(storedPhoto.id)
+        return PhotoUploadCompletedResponse(photo.id)
     }
 }
