@@ -177,6 +177,13 @@ class GroupService(
             ?: throw CustomException(ErrorCode.FORBIDDEN)
     }
 
+    // 진행 중인 모임에 현재 참여 중인지 확인한다. 온보딩의 모임 단계를 마쳤는지 판단하는 데 쓴다.
+    fun hasOngoingGroup(
+        userId: String,
+    ): Boolean {
+        return groupRepository.existsOngoingByMemberUserId(userId)
+    }
+
     fun isGroupMember(
         userId: String,
         groupId: String,

@@ -25,6 +25,10 @@ interface GroupRepositoryCustom {
         groupId: String,
     ): Group?
 
+    fun existsOngoingByMemberUserId(
+        userId: String,
+    ): Boolean
+
     fun findGroupMemberProfiles(
         groupId: String,
     ): List<GroupMemberProfileProjection>
