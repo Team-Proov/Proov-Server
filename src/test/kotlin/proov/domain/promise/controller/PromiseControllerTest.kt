@@ -19,11 +19,13 @@ import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.domain.cheer.enums.CheerType
 import proov.domain.group.entity.Group
+import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
+import proov.domain.verification.entity.Verification
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
@@ -562,6 +564,80 @@ class PromiseControllerTest(
                 executor.awaitTermination(15, TimeUnit.SECONDS) shouldBe true
             }
         }
+
+        context("공약 삭제 미리보기 API") {
+            test("작성자에게 제목과 함께 사라질 인증 수, 받은 응원 수만 반환하고 삭제한 인증과 다른 공약은 세지 않는다") {
+                val owner = account("owner")
+                val friend = account("friend")
+                val groupId = group("ABC12345", owner, friend)
+                val promiseId = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+                val otherPromiseId = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+                verification(promiseId, friend.id)
+                verification(promiseId)
+                val removedId = verification(promiseId)
+                verification(otherPromiseId, friend.id)
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Verification::class.java, removedId)) }
+
+                val response = call(HttpMethod.GET, deletionPreviewPath(promiseId), owner.id)
+
+                response.status shouldBe 200
+                val preview = data(response)
+                preview.properties().map { it.key }.toSet() shouldBe setOf("promiseTitle", "verificationCount", "receivedCheerCount")
+                preview.path("promiseTitle").asString() shouldBe "책 읽기"
+                preview.path("verificationCount").asLong() shouldBe 2L
+                preview.path("receivedCheerCount").asLong() shouldBe 1L
+            }
+
+            test("인증이 없는 공약은 0을 반환하고 종료된 모임에서도 작성자는 조회할 수 있다") {
+                val owner = account("owner")
+                val groupId = group("ABC12345", owner)
+                val promiseId = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+                transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
+
+                val preview = data(call(HttpMethod.GET, deletionPreviewPath(promiseId), owner.id))
+
+                preview.path("verificationCount").asLong() shouldBe 0L
+                preview.path("receivedCheerCount").asLong() shouldBe 0L
+            }
+
+            test("같은 모임의 다른 참여자는 403, 모임 밖 회원과 없는 공약은 404, 로그인하지 않으면 401이다") {
+                val owner = account("owner")
+                val friend = account("friend")
+                val outsider = account("outsider")
+                val path = deletionPreviewPath(createPromise(owner.id, createRequest(group("ABC12345", owner, friend))).path("promiseId").asString())
+
+                call(HttpMethod.GET, path, friend.id).status shouldBe 403
+                code(call(HttpMethod.GET, path, outsider.id)) shouldBe "PROMISE_NOT_FOUND"
+                code(call(HttpMethod.GET, deletionPreviewPath("missing"), owner.id)) shouldBe "PROMISE_NOT_FOUND"
+                call(HttpMethod.GET, path, null).status shouldBe 401
+                call(HttpMethod.GET, path, "missing-user").status shouldBe 401
+            }
+
+            test("삭제한 공약, 삭제한 모임, 작성자가 모임을 떠난 공약은 404다") {
+                val owner = account("owner")
+                val friend = account("friend")
+                val deletedPromiseId = createPromise(owner.id, createRequest(group("ABC12345", owner))).path("promiseId").asString()
+                val deletedGroupId = group("DEF12345", owner)
+                val deletedGroupPromiseId = createPromise(owner.id, createRequest(deletedGroupId)).path("promiseId").asString()
+                val leftGroupId = group("GHJ12345", owner, friend)
+                val leftPromiseId = createPromise(owner.id, createRequest(leftGroupId)).path("promiseId").asString()
+                call(HttpMethod.DELETE, "$basePath/$deletedPromiseId", owner.id).status shouldBe 200
+                transaction.executeWithoutResult {
+                    entityManager.remove(entityManager.find(Group::class.java, deletedGroupId))
+                    entityManager.remove(findDetailGroupMember(leftGroupId, owner.id))
+                }
+
+                for ((promiseId, viewerId) in listOf(deletedPromiseId to owner.id, deletedGroupPromiseId to owner.id, leftPromiseId to friend.id)) {
+                    code(call(HttpMethod.GET, deletionPreviewPath(promiseId), viewerId)) shouldBe "PROMISE_NOT_FOUND"
+                }
+            }
+        }
+    }
+
+    private fun deletionPreviewPath(
+        promiseId: String,
+    ): String {
+        return "$basePath/$promiseId/deletion-preview"
     }
 
     private fun createRequest(
@@ -669,6 +745,14 @@ class PromiseControllerTest(
         promiseId: String,
     ): Long {
         return database.queryForObject("select count(*) from $tableName where promise_id = ? and deleted_at is null", Long::class.java, promiseId)!!
+    }
+
+    private fun findDetailGroupMember(
+        groupId: String,
+        userId: String,
+    ): GroupMember {
+        return entityManager.createQuery("from GroupMember where groupId = :groupId and userId = :userId", GroupMember::class.java)
+            .setParameter("groupId", groupId).setParameter("userId", userId).singleResult
     }
 
     private fun awaitBlockedRequest() {

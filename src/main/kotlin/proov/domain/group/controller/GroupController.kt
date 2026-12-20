@@ -1,5 +1,6 @@
 package proov.domain.group.controller
 
+import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
@@ -8,7 +9,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -17,11 +17,9 @@ import proov.domain.group.dto.request.CreateGroupRequest
 import proov.domain.group.dto.request.GetGroupVerificationsRequest
 import proov.domain.group.dto.request.GetInviteCodeInfoRequest
 import proov.domain.group.dto.request.JoinGroupRequest
-import proov.domain.group.dto.request.UpdateGroupRequest
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
-import proov.domain.group.dto.response.GroupUpdatedResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -97,7 +95,7 @@ class GroupController(
 
     @Operation(
         summary = "모임 상세 조회 API",
-        description = "현재 참여자에게 모임 정보, 멤버, 공약과 오늘의 인증 첫 페이지를 반환합니다. 종료된 모임도 조회할 수 있습니다.",
+        description = "현재 참여자에게 모임 정보, 멤버와 공약 탭의 개수를 반환합니다. 공약과 오늘의 인증은 각 목록 API로 조회합니다. 종료된 모임도 조회할 수 있습니다.",
     )
     @GetMapping("/{groupId}")
     fun getGroupDetail(
@@ -133,7 +131,7 @@ class GroupController(
 
     @Operation(
         summary = "모임 오늘의 인증 조회 API",
-        description = "조회한 회원 시간대의 오늘 등록된 인증을 ID 최신순으로 읽습니다. 모임 상세의 nextTodayVerificationsCursor를 cursor로 보내 이어 읽을 수 있습니다.",
+        description = "조회한 회원 시간대의 오늘 등록된 인증을 ID 최신순으로 읽습니다. 응답의 nextCursor를 cursor로 보내 이어 읽을 수 있습니다.",
     )
     @GetMapping("/{groupId}/verifications")
     fun getTodayVerifications(
@@ -147,17 +145,14 @@ class GroupController(
     }
 
     @Operation(
-        summary = "모임 정보 수정 API",
-        description = "모임장이 진행 중인 모임의 이름과 정원을 수정합니다. 정원은 모임장을 포함한 현재 인원보다 작게 줄일 수 없습니다. 정리해 저장한 이름과 정원을 반환합니다.",
+        summary = "모임 나가기 미리보기 API",
+        description = "모임장이 아닌 참여자가 나가기를 확인하기 전에, 모임 이름과, 나가면 사라질 내 공약과 인증 수, 받은 응원과 보낸 응원 수를 반환합니다. 이 조회로 기록을 바꾸지 않습니다.",
     )
-    @PutMapping("/{groupId}")
-    fun updateGroup(
+    @GetMapping("/{groupId}/leave-preview")
+    fun getLeavePreview(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @PathVariable groupId: String,
-        @Valid @RequestBody request: UpdateGroupRequest,
-    ): ResponseEntity<ApiResponse<GroupUpdatedResponse>> {
-        val updateGroupCommand = request.toCommand(groupId)
-
-        return ApiResponse.ok(groupFacade.updateGroup(userId, updateGroupCommand))
+    ): ResponseEntity<ApiResponse<GroupLeavePreviewResponse>> {
+        return ApiResponse.ok(groupFacade.getLeavePreview(userId, groupId))
     }
 }
