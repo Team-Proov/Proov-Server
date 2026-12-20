@@ -1,7 +1,7 @@
-package proov.domain.user.dto.response
+package proov.domain.home.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.user.enums.OnboardingStep
+import proov.domain.home.enums.OnboardingStep
 
 class OnboardingResponse private constructor(
     @field:Schema(description = "모임 참여, 공약 만들기, 첫 인증을 모두 마쳤는지 여부")

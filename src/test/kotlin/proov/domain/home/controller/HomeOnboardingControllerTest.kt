@@ -1,4 +1,4 @@
-package proov.domain.user.controller
+package proov.domain.home.controller
 
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
 
 @ApplyExtension(SpringExtension::class)
-class OnboardingControllerTest(
+class HomeOnboardingControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val transaction: TransactionTemplate,
@@ -90,7 +90,7 @@ class OnboardingControllerTest(
             }
 
             test("로그인하지 않으면 401로 응답한다") {
-                mockMvc.perform(get("/api/v1/users/me/onboarding")).andReturn().response.status shouldBe 401
+                mockMvc.perform(get("/api/v1/home/onboarding")).andReturn().response.status shouldBe 401
             }
         }
     }
@@ -98,7 +98,7 @@ class OnboardingControllerTest(
     private fun onboarding(
         userId: String,
     ): JsonNode {
-        val response = mockMvc.perform(get("/api/v1/users/me/onboarding").with(jwt().jwt { it.subject(userId) })).andReturn().response
+        val response = mockMvc.perform(get("/api/v1/home/onboarding").with(jwt().jwt { it.subject(userId) })).andReturn().response
         response.status shouldBe 200
 
         return jsonMapper.readTree(response.contentAsByteArray).path("data")

@@ -17,7 +17,6 @@ import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.dto.request.UpdateProfileRequest
 import proov.domain.user.dto.response.NicknameAvailabilityResponse
 import proov.domain.user.dto.response.NicknameSuggestionResponse
-import proov.domain.user.dto.response.OnboardingResponse
 import proov.domain.user.dto.response.UserProfileResponse
 import proov.domain.user.facade.UserFacade
 import proov.domain.user.service.UserService
@@ -61,17 +60,6 @@ class UserController(
         @AuthenticationPrincipal(expression = "subject") userId: String,
     ): ResponseEntity<ApiResponse<UserProfileResponse>> {
         return ApiResponse.ok(UserProfileResponse.from(userService.getById(userId)))
-    }
-
-    @Operation(
-        summary = "내 온보딩 상태 조회 API",
-        description = "모임 참여, 공약 만들기, 첫 인증 가운데 이어서 할 단계를 반환합니다. 온보딩을 마친 회원은 모임을 나가도 다시 안내하지 않습니다.",
-    )
-    @GetMapping("/api/v1/users/me/onboarding")
-    fun getMyOnboarding(
-        @AuthenticationPrincipal(expression = "subject") userId: String,
-    ): ResponseEntity<ApiResponse<OnboardingResponse>> {
-        return ApiResponse.ok(userFacade.getOnboarding(userId))
     }
 
     @Operation(
