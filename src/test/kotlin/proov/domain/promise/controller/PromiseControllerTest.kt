@@ -32,6 +32,7 @@ import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
+import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.TemporalAdjusters
@@ -460,6 +461,23 @@ class PromiseControllerTest(
             for (table in listOf("verifications", "cheers")) {
                 database.queryForObject("select deleted_at from $table where promise_id = ?", Instant::class.java, id) shouldBe clock.instant()
                 activeCount(table, id) shouldBe 0L
+            }
+        }
+
+        test("먼저 삭제한 인증과 응원은 공약을 삭제해도 처음 삭제한 시각을 유지한다") {
+            val owner = account("owner")
+            val id = createPromise(owner.id, createRequest(group("ABC12345", owner))).path("promiseId").asString()
+            verification(id, owner.id)
+            val firstDeletedAt = clock.instant()
+            for (table in listOf("verifications", "cheers")) {
+                database.update("update $table set deleted_at = ? where promise_id = ?", Timestamp.from(firstDeletedAt), id)
+            }
+            clock.advance(Duration.ofHours(1))
+
+            call(HttpMethod.DELETE, "$basePath/$id", owner.id).status shouldBe 200
+
+            for (table in listOf("verifications", "cheers")) {
+                database.queryForObject("select deleted_at from $table where promise_id = ?", Instant::class.java, id) shouldBe firstDeletedAt
             }
         }
 

@@ -82,6 +82,7 @@ class PromiseRepositoryCustomImpl(
     }
 
     // 공약에 연결된 인증과 모든 응원을 숨긴다. 공약 삭제와 같은 트랜잭션에서 처리한다.
+    // 이미 삭제한 기록은 @SQLRestriction이 일괄 변경에서도 제외해 처음 삭제한 시각이 남는다.
     override fun deleteVerificationsAndCheersByPromiseId(
         promiseId: String,
         deletedAt: Instant,
@@ -89,13 +90,13 @@ class PromiseRepositoryCustomImpl(
         queryFactory.update(verification)
             .set(verification.deletedAt, deletedAt)
             .set(verification.updatedAt, deletedAt)
-            .where(verification.promiseId.eq(promiseId), verification.deletedAt.isNull)
+            .where(verification.promiseId.eq(promiseId))
             .execute()
 
         queryFactory.update(cheer)
             .set(cheer.deletedAt, deletedAt)
             .set(cheer.updatedAt, deletedAt)
-            .where(cheer.promiseId.eq(promiseId), cheer.deletedAt.isNull)
+            .where(cheer.promiseId.eq(promiseId))
             .execute()
     }
 
