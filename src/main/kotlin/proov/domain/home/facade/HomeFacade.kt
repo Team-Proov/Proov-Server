@@ -5,8 +5,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.home.dto.command.GetHomePeriodCommand
-import proov.domain.home.dto.response.HomeCalendarResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.HomeWeeklyAchievementResponse
 import proov.domain.home.service.HomeService
@@ -31,34 +29,15 @@ class HomeFacade(
         return HomeTodayVerificationResponse.from(today, todayVerifications)
     }
 
-    // 날짜를 생략하면 오늘이 속한 주다. 주는 월요일부터 일요일까지로 고정한다.
+    // 이번 주는 회원 시간대의 오늘이 속한 월요일부터 일요일까지로 고정한다.
     @Transactional(readOnly = true)
     fun getWeeklyAchievement(
         userId: String,
-        date: LocalDate?,
     ): HomeWeeklyAchievementResponse {
-        // 날짜를 보내면 오늘을 구하지 않으므로 회원 확인을 따로 한다.
-        if (date != null) {
-            userService.getById(userId)
-        }
-        val baseDate = date ?: getToday(userId)
-        val week = baseDate.with(DayOfWeek.MONDAY)..baseDate.with(DayOfWeek.SUNDAY)
+        val today = getToday(userId)
+        val thisWeek = today.with(DayOfWeek.MONDAY)..today.with(DayOfWeek.SUNDAY)
 
-        return HomeWeeklyAchievementResponse.from(week, homeService.getPromises(userId, week))
-    }
-
-    // 기간의 날짜는 앱이 정해 보내며 인증의 저장된 현지 날짜와 비교하므로 시간대 변환이 없다.
-    @Transactional(readOnly = true)
-    fun getCalendar(
-        userId: String,
-        command: GetHomePeriodCommand,
-    ): HomeCalendarResponse {
-        userService.getById(userId)
-
-        val promises = homeService.getPromises(userId, command.period)
-        val verifications = homeService.getVerifications(promises.map { it.promise.id }, command.period)
-
-        return HomeCalendarResponse.from(command.period, promises, verifications)
+        return HomeWeeklyAchievementResponse.from(thisWeek, homeService.getPromises(userId, thisWeek))
     }
 
     // 여러 조회를 거치는 사이 자정이 지나도 한 요청의 오늘은 진입한 시각으로 한 번만 정한다.
