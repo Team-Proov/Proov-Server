@@ -1985,7 +1985,53 @@ class GroupControllerTest(
                 }
             }
 
+            context("나간 뒤 다시 입장한 회원의 응원") {
+                listOf("나가기", "내보내기").forEach { removal ->
+                    test("${removal}로 보낸 응원이 지워진 회원은 다시 입장한 뒤 같은 인증과 공약에 다시 응원할 수 있다") {
+                        val owner = createUser()
+                        val friend = createUser()
+                        val group = data(create(owner))
+                        join(friend, group.code(), group.id()).status shouldBe 200
+                        val ownerPromiseId = createMemberPromiseRecord(groupMemberId(group.id(), owner))
+                        val ownerVerificationId = createMemberVerificationRecord(ownerPromiseId)
+                        sendCheer(friend, "/api/v1/promises/$ownerPromiseId/cheers").status shouldBe 201
+                        sendCheer(friend, "/api/v1/verifications/$ownerVerificationId/cheers").status shouldBe 201
+
+                        val inviteCode = if (removal == "나가기") {
+                            leaveGroup(friend, group.id()).status shouldBe 200
+                            group.code()
+                        } else {
+                            data(expelGroupMember(owner, group.id(), groupMemberId(group.id(), friend))).code()
+                        }
+                        assertJoinSuccess(join(friend, inviteCode, group.id()))
+
+                        // 나가며 숨겨진 응원은 버튼 상태에도 중복 판정에도 남지 않는다.
+                        friendPromises(friend, group.id()).cheeredTodayByPromiseId() shouldBe mapOf(ownerPromiseId to false)
+                        data(requestReadEndpoint(friend, "/api/v1/verifications/$ownerVerificationId")).path("cheered").asBoolean() shouldBe false
+                        sendCheer(friend, "/api/v1/promises/$ownerPromiseId/cheers").status shouldBe 201
+                        sendCheer(friend, "/api/v1/verifications/$ownerVerificationId/cheers").status shouldBe 201
+
+                        // 다시 보낸 응원끼리는 이전과 같이 하루 한 번, 인증마다 한 번으로 막는다.
+                        assertError(sendCheer(friend, "/api/v1/promises/$ownerPromiseId/cheers"), ErrorCode.CHEER_ALREADY_SENT_TODAY)
+                        assertError(sendCheer(friend, "/api/v1/verifications/$ownerVerificationId/cheers"), ErrorCode.CHEER_ALREADY_SENT)
+                    }
+                }
+            }
+
             context("권한과 대상 확인") {
+                test("종료된 모임에서는 내보내기와 나가기를 409로 거절하고 참여와 기록, 초대 코드를 그대로 둔다") {
+                    val records = createGroupRecords()
+                    val recordIdsBefore = activeRecordIds()
+                    markGroupEnded(records.groupId)
+
+                    assertError(expelGroupMember(records.ownerId, records.groupId, records.friendGroupMemberId), ErrorCode.GROUP_ENDED)
+                    assertError(leaveGroup(records.friendId, records.groupId), ErrorCode.GROUP_ENDED)
+
+                    activeRecordIds() shouldBe recordIdsBefore
+                    memberRepository.findByGroupIdAndUserId(records.groupId, records.friendId) shouldNotBe null
+                    groupRepository.findById(records.groupId).orElseThrow().inviteCode shouldBe records.inviteCode
+                }
+
                 test("모임장이 아닌 참여자의 종료와 내보내기는 403이고 아무것도 바꾸지 않는다") {
                     val owner = createUser()
                     val friend = createUser()
@@ -2672,6 +2718,18 @@ class GroupControllerTest(
             contentType = MediaType.APPLICATION_JSON
             content = jsonMapper.writeValueAsString(sendCheerRequestFixture())
         }.andReturn().response.status shouldBe 201
+    }
+
+    // 공약 응원과 인증 응원 API에 같은 본문을 보내고 응답을 그대로 돌려준다. 거절 응답도 확인할 때 쓴다.
+    private fun sendCheer(
+        senderUserId: String,
+        path: String,
+    ): MockHttpServletResponse {
+        return mockMvc.post(path) {
+            with(jwt().jwt { it.subject(senderUserId) })
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(sendCheerRequestFixture())
+        }.andReturn().response
     }
 
     // 공약 카드 배열의 응원 버튼 상태를 공약 ID별로 모은다.
