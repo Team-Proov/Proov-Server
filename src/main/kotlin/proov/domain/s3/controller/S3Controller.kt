@@ -32,7 +32,7 @@ class S3Controller(
 ) {
     @Operation(
         summary = "사진 업로드 API",
-        description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 multipart/form-data의 file 파트로 보내면 서버가 검증한 뒤 저장합니다. Lambda로 실행하는 dev 서버는 요청 본문 한도(약 6MB)가 있으므로 큰 사진은 업로드 주소 발급 API를 사용합니다.",
+        description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 multipart/form-data의 file 파트로 보내면 서버가 검증한 뒤 저장합니다. 파일 이름의 확장자는 .jpg, .jpeg, .png 중 하나, 파트의 Content-Type은 image/jpeg 또는 image/png여야 하며 둘 다 실제 파일 형식과 같아야 합니다. Lambda로 실행하는 dev 서버는 API Gateway와 Lambda가 바이너리 본문을 base64로 바꿔 전달하므로 약 4MB를 넘는 파일은 받을 수 없습니다. 큰 사진은 업로드 주소 발급 API를 사용합니다.",
     )
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun uploadImage(
