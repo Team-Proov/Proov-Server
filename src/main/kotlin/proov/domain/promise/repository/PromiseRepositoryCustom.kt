@@ -2,9 +2,19 @@ package proov.domain.promise.repository
 
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
 import java.time.Instant
+import java.time.LocalDate
 
 interface PromiseRepositoryCustom {
+    // 진행 중인 모임에 현재 참여 중인 회원의 공약 가운데 조회 기간과 하루라도 겹치는 공약을 누적 인증 수와 함께 읽는다.
+    // 공약을 만든 순서(TSID)의 내림차순으로 정렬한다. 모임 참가 시점은 정렬에 쓰지 않는다.
+    fun findUserPromisesWithVerificationCount(
+        userId: String,
+        periodStartsOn: LocalDate,
+        periodEndsOn: LocalDate,
+    ): List<PromiseVerificationCountProjection>
+
     fun findGroupIdByPromiseIdAndViewerId(
         promiseId: String,
         viewerUserId: String,

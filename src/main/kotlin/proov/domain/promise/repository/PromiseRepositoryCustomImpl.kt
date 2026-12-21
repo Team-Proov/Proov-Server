@@ -9,6 +9,9 @@ import com.querydsl.core.types.dsl.BooleanExpression
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
 import com.querydsl.jpa.JPQLQueryFactory
+import com.querydsl.jpa.JPQLSubQuery
+import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
+import proov.domain.promise.dto.projection.QPromiseVerificationCountProjection
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
@@ -16,12 +19,33 @@ import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
+import java.time.LocalDate
 
 class PromiseRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : PromiseRepositoryCustom {
     // 인증이나 응원이 달린 공약을 하위 조회로 확인할 때 쓴다. 바깥 조회가 다루는 공약과 별칭이 겹치지 않게 따로 둔다.
     private val targetPromise = QPromise("targetPromise")
+
+    override fun findUserPromisesWithVerificationCount(
+        userId: String,
+        periodStartsOn: LocalDate,
+        periodEndsOn: LocalDate,
+    ): List<PromiseVerificationCountProjection> {
+        return queryFactory
+            .select(QPromiseVerificationCountProjection(promise, group.id, group.name, verificationCountQuery()))
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .where(
+                groupMember.userId.eq(userId),
+                group.endedAt.isNull,
+                promise.startsOn.loe(periodEndsOn),
+                promise.endsOn.goe(periodStartsOn),
+            )
+            .orderBy(promise.id.desc())
+            .fetch()
+    }
 
     override fun findGroupIdByPromiseIdAndViewerId(
         promiseId: String,
@@ -179,5 +203,13 @@ class PromiseRepositoryCustomImpl(
             .exists()
 
         return cheer.senderUserId.eq(userId).and(isOtherGroupMemberPromise)
+    }
+
+    // 공약 행마다 전체 기간에 올린 인증 수를 센다. 달성률은 이번 주가 아닌 누적 인증으로 계산하기 때문이다.
+    private fun verificationCountQuery(): JPQLSubQuery<Long> {
+        return JPAExpressions
+            .select(verification.id.count())
+            .from(verification)
+            .where(verification.promiseId.eq(promise.id))
     }
 }

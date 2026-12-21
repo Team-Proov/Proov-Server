@@ -25,9 +25,8 @@ import proov.domain.promise.entity.Promise
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
-import proov.global.common.time.TimeZones
-import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -85,10 +84,13 @@ class HomeControllerTest(
                 createVerification(losAngelesPromise)
                 createVerification(losAngelesPromise, Instant.parse("2026-12-15T07:59:59.999999Z"))
 
+                // 로스앤젤레스의 12-14 23:59는 어제이므로 오늘 인증한 공약은 하나뿐이다.
                 val seoulResponse = todayVerification(seoulUserId)
                 seoulResponse.path("today").asString() shouldBe "2026-12-16"
+                seoulResponse.path("verifiedPromiseCount").asInt() shouldBe 1
                 val losAngelesResponse = todayVerification(losAngelesUserId)
                 losAngelesResponse.path("today").asString() shouldBe "2026-12-15"
+                losAngelesResponse.path("verifiedPromiseCount").asInt() shouldBe 1
             }
 
             test("일광 절약 시간이 시작되는 23시간짜리 하루의 자정에 오늘이 바뀐다") {
@@ -104,8 +106,8 @@ class HomeControllerTest(
                 todayVerification(userId).path("verifiedPromiseCount").asInt() shouldBe 1
 
                 clock.advance(Duration.ofNanos(1_000))
-                val monday = todayVerification(userId)
-                monday.path("today").asString() shouldBe "2026-03-09"
+                val afterMidnight = todayVerification(userId)
+                afterMidnight.path("today").asString() shouldBe "2026-03-09"
             }
 
             test("종료된 모임, 나간 모임, 삭제된 공약과 인증, 다른 회원의 공약은 세지 않는다") {
@@ -562,12 +564,10 @@ class HomeControllerTest(
         verifiedAt: Instant = clock.instant(),
     ): String {
         return transaction.execute {
-            val recordedAt = verifiedAt
             val promise = entityManager.find(Promise::class.java, promiseId)
             val membership = entityManager.find(GroupMember::class.java, promise.groupMemberId)
             val owner = entityManager.find(User::class.java, membership.userId)
-            val authorLocalDate = recordedAt.atZone(owner.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
-            val verification = Verification.create(promiseId, "오늘도 책을 읽고 인증 기록을 남겼어요", recordedAt, authorLocalDate)
+            val verification = Verification.create(promiseId, "오늘도 책을 읽고 인증 기록을 남겼어요", verifiedAt, owner.todayAt(verifiedAt))
             entityManager.persist(verification)
 
             verification.id

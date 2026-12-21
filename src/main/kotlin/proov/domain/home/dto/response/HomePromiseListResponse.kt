@@ -3,8 +3,8 @@ package proov.domain.home.dto.response
 import io.swagger.v3.oas.annotations.media.Schema
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import proov.domain.home.dto.projection.HomePromiseProjection
-import proov.domain.home.dto.projection.HomeVerificationProjection
+import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
+import proov.domain.verification.dto.projection.VerificationLocalDateProjection
 
 // 홈의 내 공약 카드 목록이다. 조회 기간에 기간이 걸치는 공약을 모두 담고, 인증 전과 완료는 카드마다 내려 앱이 탭을 나눈다.
 class HomePromiseListResponse private constructor(
@@ -17,8 +17,8 @@ class HomePromiseListResponse private constructor(
     companion object {
         fun from(
             period: ClosedRange<LocalDate>,
-            periodPromises: List<HomePromiseProjection>,
-            periodVerifications: List<HomeVerificationProjection>,
+            periodPromises: List<PromiseVerificationCountProjection>,
+            periodVerifications: List<VerificationLocalDateProjection>,
         ): HomePromiseListResponse {
             val countsByPromise = periodVerifications.groupingBy { it.promiseId }.eachCount()
             val promises = periodPromises.map { PromiseItem.from(it, period, countsByPromise[it.promise.id] ?: 0) }
@@ -50,7 +50,7 @@ class HomePromiseListResponse private constructor(
     ) {
         companion object {
             fun from(
-                homePromise: HomePromiseProjection,
+                homePromise: PromiseVerificationCountProjection,
                 period: ClosedRange<LocalDate>,
                 verificationCount: Int,
             ): PromiseItem {

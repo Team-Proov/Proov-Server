@@ -2,6 +2,7 @@ package proov.domain.promise.service
 
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
 import proov.domain.group.entity.GroupMember
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -96,6 +97,14 @@ class PromiseService(
         promiseId: String,
     ): PromiseDeletionPreviewProjection {
         return promiseRepository.findDeletionPreview(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
+    // 회원이 진행 중인 모임에서 작성한 공약 가운데 조회 기간과 겹치는 공약을 누적 인증 수와 함께 읽는다.
+    fun getUserPromisesWithVerificationCount(
+        userId: String,
+        period: ClosedRange<LocalDate>,
+    ): List<PromiseVerificationCountProjection> {
+        return promiseRepository.findUserPromisesWithVerificationCount(userId, period.start, period.endInclusive)
     }
 
     fun getGroupIdForPromiseAuthor(
