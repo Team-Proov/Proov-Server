@@ -79,7 +79,7 @@ class S3Facade(
         // 이미 확인이 끝난 사진의 재요청은 S3를 다시 부르지 않고 같은 응답을 준다.
         val image = s3Service.getOwnImage(userId, imageId, requestedAt)
         if (image.status == ImageStatus.UPLOADED) {
-            return ImageUploadCompletedResponse(image.id)
+            return ImageUploadCompletedResponse.of(image.id)
         }
 
         // 트랜잭션과 행 잠금 없이 S3에 묻는다. 객체가 없으면 앱이 업로드를 끝내지 않은 것이다.
@@ -93,6 +93,6 @@ class S3Facade(
             throw CustomException(ErrorCode.IMAGE_UPLOAD_INVALID)
         }
 
-        return ImageUploadCompletedResponse(image.id)
+        return ImageUploadCompletedResponse.of(image.id)
     }
 }
