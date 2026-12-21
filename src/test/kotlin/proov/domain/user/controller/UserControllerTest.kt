@@ -17,6 +17,7 @@ import io.mockk.every
 import jakarta.persistence.EntityManager
 import java.net.URI
 import java.sql.SQLException
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.Callable
@@ -946,6 +947,40 @@ class UserControllerTest(
                     statusOf(newImageId) shouldBe "UPLOADED"
                 }
 
+                test("교체로 정리 대상이 된 이전 사진을 다시 보내면 404로 거절하고 현재 사진을 유지한다") {
+                    val userId = createUser()
+                    val previousImageId = createImage(userId)
+                    val currentImageId = createImage(userId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to previousImageId)).status shouldBe 200
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to currentImageId)).status shouldBe 200
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to previousImageId))
+
+                    assertError(response, ErrorCode.IMAGE_NOT_FOUND)
+                    statusOf(previousImageId) shouldBe "DISCARDED"
+                    targetOf(previousImageId) shouldBe null
+                    data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").path("imageId").asString() shouldBe currentImageId
+                }
+
+                test("발급 후 24시간이 지나도록 연결하지 않은 사진은 그 시각부터 404로 거절하고 닉네임도 바꾸지 않는다") {
+                    // DB가 마이크로초로 저장하므로 경계 시각이 반올림되지 않게 마이크로초 단위 시각에서 시작한다.
+                    clock.reset(Instant.parse("2026-12-12T03:00:00Z"))
+                    val userId = createUser()
+                    val nickname = nicknameOf(userId)
+                    val usableImageId = createImage(userId)
+                    val expiredImageId = createImage(userId)
+
+                    clock.advance(Image.UNATTACHED_RETENTION.minus(Duration.ofNanos(1_000)))
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to usableImageId)).status shouldBe 200
+                    clock.advance(Duration.ofNanos(1_000))
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("nickname" to "바뀌면 안 됨", "imageId" to expiredImageId))
+
+                    assertError(response, ErrorCode.IMAGE_NOT_FOUND)
+                    nicknameOf(userId) shouldBe nickname
+                    targetOf(expiredImageId) shouldBe null
+                    data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").path("imageId").asString() shouldBe usableImageId
+                }
+
                 test("resetImage가 true면 기본 이미지로 되돌리고 사진이 없는 회원이 다시 요청해도 성공한다") {
                     val userId = createUser()
                     val imageId = createImage(userId)
@@ -958,6 +993,22 @@ class UserControllerTest(
                     statusOf(imageId) shouldBe "DISCARDED"
                     callMyProfile(HttpMethod.PATCH, userId, mapOf("resetImage" to true)).status shouldBe 200
                     data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").isNull shouldBe true
+                }
+
+                test("닉네임과 resetImage를 함께 보내면 닉네임을 바꾸고 기본 이미지로 되돌린다") {
+                    val userId = createUser()
+                    val imageId = createImage(userId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageId)).status shouldBe 200
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("nickname" to "새 이름", "resetImage" to true))
+
+                    response.status shouldBe 200
+                    data(response).path("nickname").asString() shouldBe "새 이름"
+                    data(response).path("profileImage").isNull shouldBe true
+                    statusOf(imageId) shouldBe "DISCARDED"
+                    val profile = data(callMyProfile(HttpMethod.GET, userId))
+                    profile.path("nickname").asString() shouldBe "새 이름"
+                    profile.path("profileImage").isNull shouldBe true
                 }
 
                 test("사진 교체와 기본 이미지 복귀를 함께 보내거나 바꿀 항목이 없으면 400으로 거절한다") {
