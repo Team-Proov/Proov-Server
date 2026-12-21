@@ -3,7 +3,7 @@ package proov.domain.home.dto.response
 import io.swagger.v3.oas.annotations.media.Schema
 import java.time.LocalDate
 import kotlin.math.roundToInt
-import proov.domain.home.dto.projection.HomePromiseProjection
+import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
 
 // 한 주(월요일~일요일)에 기간이 걸치는 내 공약들의 평균 달성률이다.
 class HomeWeeklyAchievementResponse private constructor(
@@ -22,9 +22,9 @@ class HomeWeeklyAchievementResponse private constructor(
     companion object {
         fun from(
             week: ClosedRange<LocalDate>,
-            weeklyPromises: List<HomePromiseProjection>,
+            weeklyPromises: List<PromiseVerificationCountProjection>,
         ): HomeWeeklyAchievementResponse {
-            val averageRate = if (weeklyPromises.isEmpty()) 0 else weeklyPromises.map(HomePromiseProjection::achievementRate).average().roundToInt()
+            val averageRate = if (weeklyPromises.isEmpty()) 0 else weeklyPromises.map(PromiseVerificationCountProjection::achievementRate).average().roundToInt()
 
             return HomeWeeklyAchievementResponse(week.start, week.endInclusive, weeklyPromises.size, averageRate)
         }

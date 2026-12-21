@@ -1,11 +1,11 @@
-package proov.domain.home.dto.projection
+package proov.domain.promise.dto.projection
 
 import com.querydsl.core.annotations.QueryProjection
 import java.time.LocalDate
 import proov.domain.promise.entity.Promise
 
-// 홈 집계 대상인 내 공약 한 건이다. 카드에 함께 보일 모임과 달성률에 쓰는 누적 인증 수를 같이 읽는다.
-data class HomePromiseProjection @QueryProjection constructor(
+// 회원의 공약 한 건이다. 카드에 함께 보일 모임과 달성률에 쓰는 누적 인증 수를 같이 읽는다.
+data class PromiseVerificationCountProjection @QueryProjection constructor(
     val promise: Promise,
     val groupId: String,
     val groupName: String,

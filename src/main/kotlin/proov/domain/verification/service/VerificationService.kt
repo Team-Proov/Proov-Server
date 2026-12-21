@@ -22,6 +22,14 @@ import java.time.LocalDate
 class VerificationService(
     private val verificationRepository: VerificationRepository,
 ) {
+    // 회원이 진행 중인 모임에서 작성자 날짜 기준으로 해당 날짜에 한 번 이상 인증한 공약 수를 센다.
+    fun countVerifiedPromisesOn(
+        userId: String,
+        date: LocalDate,
+    ): Long {
+        return verificationRepository.countVerifiedPromisesOn(userId, date)
+    }
+
     @Transactional
     fun createVerification(
         command: CreateVerificationCommand,
