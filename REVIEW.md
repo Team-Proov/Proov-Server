@@ -8,11 +8,11 @@
 
 ## 로컬 검증
 
-JDK 21과 Docker가 있는 환경에서 저장소 루트의 Gradle Wrapper를 실행한다. 전체 검사에는 PostgreSQL 17 통합 테스트가 포함된다.
+JDK 21과 Docker가 있는 환경에서 저장소 루트의 Gradle Wrapper를 실행한다. 전체 검사에는 PostgreSQL 17 통합 테스트가 포함된다. Windows에서는 Lambda 테스트를 빼고 실행하며 Lambda 테스트는 GitHub CI에서 확인한다.
 
 | 검사 | macOS 또는 Linux | Windows PowerShell |
 |---|---|---|
-| 전체 검사 | `./gradlew check` | `.\gradlew.bat check` |
+| 전체 검사 | `./gradlew check` | `.\gradlew.bat check -x lambdaTest` |
 | 하네스 검사 | `./gradlew test --tests 'proov.harness.*'` | `.\gradlew.bat test --tests 'proov.harness.*'` |
 
 - `ArchitectureTest`는 패키지 의존 방향, 컨트롤러와 파사드의 저장소 직접 참조, JPA 엔티티 간 참조를 검사한다. 조회 전용 `XxxQueryController`·`XxxQueryFacade`·`XxxQueryService`가 생겼는지, `com.querydsl.jpa` 패키지를 `XxxRepositoryCustomImpl`에서만 쓰는지, 컨트롤러 태그 설명이 겹치는지도 확인한다.
