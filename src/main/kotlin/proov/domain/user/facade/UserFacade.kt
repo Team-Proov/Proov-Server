@@ -38,7 +38,11 @@ class UserFacade(
                 throw CustomException(ErrorCode.NICKNAME_TAKEN)
             }
         }
-        val appleCredential = appleOAuthClient.exchangeIfApple(command.provider, command.authorizationCode, verifiedSocialAccount)
+        val appleCredential = appleOAuthClient.exchangeIfApple(
+            command.provider,
+            command.authorizationCode,
+            verifiedSocialAccount,
+        )
 
         return userService.signUp(verifiedSocialAccount, command.nickname, loginAttempt.id, appleCredential)
     }
