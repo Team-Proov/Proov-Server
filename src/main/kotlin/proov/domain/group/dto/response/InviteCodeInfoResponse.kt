@@ -2,7 +2,7 @@ package proov.domain.group.dto.response
 
 import proov.domain.s3.dto.response.PhotoResponse
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.group.repository.InviteCodeInfo
+import proov.domain.group.dto.projection.InviteCodeInfoProjection
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 
@@ -34,7 +34,7 @@ class InviteCodeInfoResponse private constructor(
 ) {
     companion object {
         fun from(
-            inviteCodeInfo: InviteCodeInfo,
+            inviteCodeInfo: InviteCodeInfoProjection,
             coverPhoto: PhotoResponse?,
         ): InviteCodeInfoResponse {
             val group = inviteCodeInfo.targetGroup

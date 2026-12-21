@@ -8,12 +8,14 @@ import proov.domain.s3.dto.response.PhotoResponse
 import java.time.Clock
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.dto.GroupJoinResult
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
+import proov.domain.group.dto.response.GroupJoinRejectedResponse
 import proov.domain.group.dto.response.GroupListResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
@@ -70,7 +72,16 @@ class GroupFacade(
     ): JoinedGroupResponse {
         userService.getById(userId)
 
-        return groupService.join(userId, command, ::getCoverPhoto)
+        // 거절이면 판정 때 읽은 모임 카드에 대표 이미지를 붙여 오류 응답의 data로 내려준다. 앱은 이 값으로 카드를 갱신한다.
+        return when (val joinResult = groupService.join(userId, command)) {
+            is GroupJoinResult.Joined -> JoinedGroupResponse(joinResult.groupId)
+            is GroupJoinResult.Rejected -> {
+                val inviteCodeInfo = joinResult.inviteCodeInfo
+                val groupInfo = InviteCodeInfoResponse.from(inviteCodeInfo, getCoverPhoto(inviteCodeInfo.targetGroup.id))
+
+                throw CustomException(joinResult.errorCode, data = GroupJoinRejectedResponse(groupInfo))
+            }
+        }
     }
 
     @Transactional(readOnly = true)
