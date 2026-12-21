@@ -18,19 +18,19 @@ import proov.domain.s3.dto.request.IssuePhotoUploadUrlRequest
 import proov.domain.s3.dto.response.PhotoUploadCompletedResponse
 import proov.domain.s3.dto.response.PhotoUploadResponse
 import proov.domain.s3.dto.response.PhotoUploadUrlResponse
-import proov.domain.s3.facade.PhotoFacade
+import proov.domain.s3.facade.S3Facade
 import proov.global.common.response.ApiResponse
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 
 @Tag(
-    name = "Photo",
-    description = "사진 API",
+    name = "S3",
+    description = "S3 사진 API",
 )
 @RestController
 @RequestMapping("/api/v1/s3/photos")
-class PhotoController(
-    private val photoFacade: PhotoFacade,
+class S3Controller(
+    private val s3Facade: S3Facade,
 ) {
     @Operation(
         summary = "사진 업로드 API",
@@ -47,7 +47,7 @@ class PhotoController(
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
-        return ApiResponse.created(photoFacade.uploadPhoto(userId, file))
+        return ApiResponse.created(s3Facade.uploadPhoto(userId, file))
     }
 
     @Operation(
@@ -61,7 +61,7 @@ class PhotoController(
     ): ResponseEntity<ApiResponse<PhotoUploadUrlResponse>> {
         val issuePhotoUploadUrlCommand = request.toCommand()
 
-        return ApiResponse.created(photoFacade.issueUploadUrl(userId, issuePhotoUploadUrlCommand))
+        return ApiResponse.created(s3Facade.issueUploadUrl(userId, issuePhotoUploadUrlCommand))
     }
 
     @Operation(
@@ -73,6 +73,6 @@ class PhotoController(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @PathVariable photoId: String,
     ): ResponseEntity<ApiResponse<PhotoUploadCompletedResponse>> {
-        return ApiResponse.ok(photoFacade.completeUpload(userId, photoId))
+        return ApiResponse.ok(s3Facade.completeUpload(userId, photoId))
     }
 }
