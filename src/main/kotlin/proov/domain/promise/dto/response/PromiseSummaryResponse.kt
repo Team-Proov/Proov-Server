@@ -1,0 +1,52 @@
+package proov.domain.promise.dto.response
+
+import io.swagger.v3.oas.annotations.media.Schema
+import proov.domain.promise.dto.PromiseVerificationStatistics
+import proov.domain.promise.dto.projection.PromiseDetailProjection
+import proov.domain.promise.entity.Promise
+
+// 공약 상세 화면 위쪽 카드다. 공약과 모임 이름, 달성률, 인증한 횟수와 연속 인증 일수, 목표 인증 수를 담는다.
+class PromiseSummaryResponse private constructor(
+    val promiseId: String,
+    val promiseTitle: String,
+    val groupId: String,
+    val groupName: String,
+
+    @field:Schema(description = "요청한 회원이 공약 작성자인지 여부. 화면 우상단 메뉴(수정·삭제)를 보일지 정하는 값")
+    val isMine: Boolean,
+
+    @field:Schema(description = "설정 변경 전 기록까지 포함한 누적 인증 횟수")
+    val verificationCount: Long,
+
+    @field:Schema(description = "공약 전체 기간의 목표 인증 수")
+    val targetVerificationCount: Long,
+
+    @field:Schema(description = "누적 인증 수 / 전체 목표 수를 반올림한 정수 백분율. 최대 100")
+    val achievementRate: Int,
+
+    @field:Schema(description = "공약 작성자의 시간대 날짜 기준 오늘 또는 어제까지 이어진 연속 인증 일수")
+    val currentStreakDays: Int,
+) {
+    companion object {
+        fun from(
+            promiseDetail: PromiseDetailProjection,
+            verificationStatistics: PromiseVerificationStatistics,
+            viewerUserId: String,
+        ): PromiseSummaryResponse {
+            val promise = promiseDetail.promise
+            val targetVerificationCount = promise.targetVerificationCount()
+
+            return PromiseSummaryResponse(
+                promiseId = promise.id,
+                promiseTitle = promise.title,
+                groupId = promiseDetail.groupId,
+                groupName = promiseDetail.groupName,
+                isMine = promiseDetail.authorUserId == viewerUserId,
+                verificationCount = verificationStatistics.verificationCount,
+                targetVerificationCount = targetVerificationCount,
+                achievementRate = Promise.achievementRate(verificationStatistics.verificationCount, targetVerificationCount),
+                currentStreakDays = verificationStatistics.currentStreakDays,
+            )
+        }
+    }
+}

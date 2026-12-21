@@ -32,6 +32,7 @@ import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ObjectNode
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
@@ -595,7 +596,7 @@ class PromiseControllerTest(
             }
         }
 
-        test("공약 상세는 인증 수와 무관하게 네 번의 SQL로 읽고 외부 회원은 집계 전에 거절한다") {
+        test("공약 상세 요약은 세 번, 정보는 인증 방식까지 네 번의 SQL로 인증 수와 무관하게 읽고 외부 회원은 집계 전에 거절한다") {
             val owner = account("owner")
             val outsider = account("outsider")
             val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
@@ -605,49 +606,59 @@ class PromiseControllerTest(
             statistics.isStatisticsEnabled = true
             try {
                 statistics.clear()
-                getPromiseDetail(owner.id, promiseId).path("verificationCount").asLong() shouldBe 30L
-                statistics.prepareStatementCount shouldBe 4L
+                getPromiseSummary(owner.id, promiseId).path("verificationCount").asLong() shouldBe 30L
+                statistics.prepareStatementCount shouldBe 3L
 
                 statistics.clear()
-                call(HttpMethod.GET, promiseDetailPath(promiseId), outsider.id).status shouldBe 404
-                statistics.prepareStatementCount shouldBe 2L
+                getPromiseInfo(owner.id, promiseId).path("todayVerificationCount").asLong() shouldBe 30L
+                statistics.prepareStatementCount shouldBe 4L
+
+                for (kind in listOf("summary", "info")) {
+                    statistics.clear()
+                    call(HttpMethod.GET, promiseDetailPath(promiseId, kind), outsider.id).status shouldBe 404
+                    statistics.prepareStatementCount shouldBe 2L
+                }
             } finally {
                 statistics.isStatisticsEnabled = false
             }
         }
 
-        context("공약 상세 조회 API") {
+        context("공약 상세 요약·정보 조회 API") {
             test("작성자의 최신 설정과 남은 수정 횟수 및 빈 인증 지표를 반환한다") {
                 val owner = account("owner")
                 val groupId = createDetailGroup(owner)
                 val promiseId = createDetailPromise(groupId, owner.id)
 
-                val detail = getPromiseDetail(owner.id, promiseId)
-                detail.properties().map { it.key }.toSet() shouldBe setOf(
-                    "promiseId", "groupId", "groupName", "ownerNickname", "isMine", "promiseTitle", "verificationMethods",
-                    "startsOn", "endsOn", "weeklyTargetDays", "dailyTargetCount", "revisionCount", "remainingRevisionCount",
-                    "verificationCount", "targetVerificationCount", "todayVerificationCount", "achievementRate", "currentStreakDays",
-                    "thisWeekAchievedDays",
+                val summary = getPromiseSummary(owner.id, promiseId)
+                summary.properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId", "promiseTitle", "groupId", "groupName", "isMine", "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays",
                 )
-                detail.path("promiseId").asString() shouldBe promiseId
-                detail.path("groupId").asString() shouldBe groupId
-                detail.path("groupName").asString() shouldBe "책 읽는 모임"
-                detail.path("ownerNickname").asString() shouldBe "owner"
-                detail.path("isMine").asBoolean() shouldBe true
-                detail.path("promiseTitle").asString() shouldBe "책 읽기"
-                detail.path("verificationMethods").values().map { it.asString() } shouldBe listOf("TEXT")
-                detail.path("startsOn").asString() shouldBe "2026-12-12"
-                detail.path("endsOn").asString() shouldBe "2027-01-08"
-                detail.path("weeklyTargetDays").asInt() shouldBe 7
-                detail.path("dailyTargetCount").asInt() shouldBe 1
-                detail.path("revisionCount").asInt() shouldBe 0
-                detail.path("remainingRevisionCount").asInt() shouldBe 3
-                detail.path("verificationCount").asLong() shouldBe 0L
-                detail.path("targetVerificationCount").asLong() shouldBe 28L
-                detail.path("todayVerificationCount").asLong() shouldBe 0L
-                detail.path("achievementRate").asInt() shouldBe 0
-                detail.path("currentStreakDays").asInt() shouldBe 0
-                detail.path("thisWeekAchievedDays").asInt() shouldBe 0
+                summary.path("promiseId").asString() shouldBe promiseId
+                summary.path("promiseTitle").asString() shouldBe "책 읽기"
+                summary.path("groupId").asString() shouldBe groupId
+                summary.path("groupName").asString() shouldBe "책 읽는 모임"
+                summary.path("isMine").asBoolean() shouldBe true
+                summary.path("verificationCount").asLong() shouldBe 0L
+                summary.path("targetVerificationCount").asLong() shouldBe 28L
+                summary.path("achievementRate").asInt() shouldBe 0
+                summary.path("currentStreakDays").asInt() shouldBe 0
+
+                val info = getPromiseInfo(owner.id, promiseId)
+                info.properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId", "ownerNickname", "verificationMethods", "startsOn", "endsOn", "weeklyTargetDays", "dailyTargetCount",
+                    "revisionCount", "remainingRevisionCount", "todayVerificationCount", "thisWeekAchievedDays",
+                )
+                info.path("promiseId").asString() shouldBe promiseId
+                info.path("ownerNickname").asString() shouldBe "owner"
+                info.path("verificationMethods").values().map { it.asString() } shouldBe listOf("TEXT")
+                info.path("startsOn").asString() shouldBe "2026-12-12"
+                info.path("endsOn").asString() shouldBe "2027-01-08"
+                info.path("weeklyTargetDays").asInt() shouldBe 7
+                info.path("dailyTargetCount").asInt() shouldBe 1
+                info.path("revisionCount").asInt() shouldBe 0
+                info.path("remainingRevisionCount").asInt() shouldBe 3
+                info.path("todayVerificationCount").asLong() shouldBe 0L
+                info.path("thisWeekAchievedDays").asInt() shouldBe 0
             }
 
             test("같은 모임 친구는 조회할 수 있지만 isMine은 false이고 종료된 모임의 공약도 계속 조회할 수 있다") {
@@ -656,25 +667,29 @@ class PromiseControllerTest(
                 val groupId = createDetailGroup(owner, friend)
                 val promiseId = createDetailPromise(groupId, owner.id)
 
-                getPromiseDetail(friend.id, promiseId).path("isMine").asBoolean() shouldBe false
+                getPromiseSummary(friend.id, promiseId).path("isMine").asBoolean() shouldBe false
                 transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
-                getPromiseDetail(friend.id, promiseId).path("ownerNickname").asString() shouldBe "owner"
+                getPromiseInfo(friend.id, promiseId).path("ownerNickname").asString() shouldBe "owner"
             }
 
             test("모임 외부 회원과 없는 공약은 같은 404로 응답한다") {
                 val owner = account("owner")
                 val outsider = account("outsider")
                 val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
-                for ((userId, id) in listOf(outsider.id to promiseId, owner.id to "missing-promise")) {
-                    val response = mockMvc.perform(get(promiseDetailPath(id)).with(jwt().jwt { it.subject(userId) })).andReturn().response
-                    response.status shouldBe 404
-                    jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "PROMISE_NOT_FOUND"
+                for (kind in listOf("summary", "info")) {
+                    for ((userId, id) in listOf(outsider.id to promiseId, owner.id to "missing-promise")) {
+                        val response = mockMvc.perform(get(promiseDetailPath(id, kind)).with(jwt().jwt { it.subject(userId) })).andReturn().response
+                        response.status shouldBe 404
+                        jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "PROMISE_NOT_FOUND"
+                    }
                 }
             }
 
             test("로그인하지 않았거나 JWT의 회원이 없으면 401로 응답한다") {
-                mockMvc.perform(get(promiseDetailPath("missing"))).andReturn().response.status shouldBe 401
-                mockMvc.perform(get(promiseDetailPath("missing")).with(jwt().jwt { it.subject("missing-user") })).andReturn().response.status shouldBe 401
+                for (kind in listOf("summary", "info")) {
+                    mockMvc.perform(get(promiseDetailPath("missing", kind))).andReturn().response.status shouldBe 401
+                    mockMvc.perform(get(promiseDetailPath("missing", kind)).with(jwt().jwt { it.subject("missing-user") })).andReturn().response.status shouldBe 401
+                }
             }
 
             test("삭제한 공약과 현재 모임 참여를 종료한 회원에게는 상세를 노출하지 않는다") {
@@ -683,9 +698,9 @@ class PromiseControllerTest(
                 val groupId = createDetailGroup(owner, friend)
                 val promiseId = createDetailPromise(groupId, owner.id)
                 transaction.executeWithoutResult { entityManager.remove(findDetailGroupMember(groupId, friend.id)) }
-                mockMvc.perform(get(promiseDetailPath(promiseId)).with(jwt().jwt { it.subject(friend.id) })).andReturn().response.status shouldBe 404
+                mockMvc.perform(get(promiseDetailPath(promiseId, "summary")).with(jwt().jwt { it.subject(friend.id) })).andReturn().response.status shouldBe 404
                 transaction.executeWithoutResult { entityManager.remove(entityManager.find(Promise::class.java, promiseId)) }
-                mockMvc.perform(get(promiseDetailPath(promiseId)).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
+                mockMvc.perform(get(promiseDetailPath(promiseId, "info")).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
             }
 
             test("수정 전 인증도 누적하고 부분 주차의 목표와 현재 연속 인증 일수를 계산한다") {
@@ -865,15 +880,43 @@ class PromiseControllerTest(
 
     private fun promiseDetailPath(
         promiseId: String,
+        kind: String,
     ): String {
-        return "/api/v1/promises/$promiseId"
+        return "/api/v1/promises/$promiseId/$kind"
     }
 
+    private fun getPromiseSummary(
+        userId: String,
+        promiseId: String,
+    ): JsonNode {
+        return getPromiseDetailPart(userId, promiseId, "summary")
+    }
+
+    private fun getPromiseInfo(
+        userId: String,
+        promiseId: String,
+    ): JsonNode {
+        return getPromiseDetailPart(userId, promiseId, "info")
+    }
+
+    // 요약과 정보는 서로 다른 API다. 계산 규칙을 같이 확인하는 테스트는 두 응답의 값을 합쳐 읽는다.
     private fun getPromiseDetail(
         userId: String,
         promiseId: String,
     ): JsonNode {
-        val response = mockMvc.perform(get(promiseDetailPath(promiseId)).with(jwt().jwt { it.subject(userId) })).andReturn().response
+        val merged = jsonMapper.createObjectNode()
+        merged.setAll(getPromiseSummary(userId, promiseId) as ObjectNode)
+        merged.setAll(getPromiseInfo(userId, promiseId) as ObjectNode)
+
+        return merged
+    }
+
+    private fun getPromiseDetailPart(
+        userId: String,
+        promiseId: String,
+        kind: String,
+    ): JsonNode {
+        val response = mockMvc.perform(get(promiseDetailPath(promiseId, kind)).with(jwt().jwt { it.subject(userId) })).andReturn().response
         response.status shouldBe 200
 
         return jsonMapper.readTree(response.contentAsByteArray).path("data")

@@ -1,12 +1,15 @@
 package proov.domain.promise.facade
 
+import proov.domain.promise.dto.projection.PromiseDetailProjection
+import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.dto.response.PromiseDeletionPreviewResponse
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
-import proov.domain.promise.dto.response.PromiseDetailResponse
+import proov.domain.promise.dto.response.PromiseInfoResponse
+import proov.domain.promise.dto.response.PromiseSummaryResponse
 import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
 import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
@@ -129,10 +132,29 @@ class PromiseFacade(
     }
 
     @Transactional(readOnly = true)
-    fun getPromiseDetail(
+    fun getPromiseSummary(
         userId: String,
         promiseId: String,
-    ): PromiseDetailResponse {
+    ): PromiseSummaryResponse {
+        val (promiseDetail, verificationStatistics) = getPromiseDetailWithStatistics(userId, promiseId)
+
+        return PromiseSummaryResponse.from(promiseDetail, verificationStatistics, userId)
+    }
+
+    @Transactional(readOnly = true)
+    fun getPromiseInfo(
+        userId: String,
+        promiseId: String,
+    ): PromiseInfoResponse {
+        val (promiseDetail, verificationStatistics) = getPromiseDetailWithStatistics(userId, promiseId)
+
+        return PromiseInfoResponse.from(promiseDetail, verificationStatistics)
+    }
+
+    private fun getPromiseDetailWithStatistics(
+        userId: String,
+        promiseId: String,
+    ): Pair<PromiseDetailProjection, PromiseVerificationStatistics> {
         // 조회하는 사이 자정이 지나도 요청에 진입한 시각으로 연속 인증의 오늘을 정한다.
         val requestedAt = clock.instant()
         userService.getById(userId)
@@ -142,6 +164,6 @@ class PromiseFacade(
         val today = requestedAt.atZone(promiseDetail.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
         val verificationStatistics = promiseService.getVerificationStatistics(promiseId, promiseDetail.promise.dailyTargetCount, today)
 
-        return PromiseDetailResponse.from(promiseDetail, verificationStatistics, userId)
+        return promiseDetail to verificationStatistics
     }
 }
