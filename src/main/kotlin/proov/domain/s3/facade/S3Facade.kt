@@ -5,7 +5,7 @@ import org.springframework.web.multipart.MultipartFile
 import proov.domain.s3.dto.command.IssuePhotoUploadUrlCommand
 import proov.domain.s3.dto.response.PhotoUploadResponse
 import proov.domain.s3.dto.response.PhotoUploadUrlResponse
-import proov.domain.s3.service.PhotoUploadService
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
 import java.time.Clock
 
@@ -13,7 +13,7 @@ import java.time.Clock
 @Component
 class S3Facade(
     private val userService: UserService,
-    private val photoUploadService: PhotoUploadService,
+    private val s3Service: S3Service,
     private val clock: Clock,
 ) {
     fun uploadPhoto(
@@ -23,7 +23,7 @@ class S3Facade(
         // 탈퇴했거나 없는 회원의 토큰으로는 사진을 저장하지 않는다.
         userService.getById(userId)
 
-        return photoUploadService.uploadPhoto(userId, file)
+        return s3Service.uploadPhoto(userId, file)
     }
 
     fun issueUploadUrl(
@@ -36,6 +36,6 @@ class S3Facade(
         // 탈퇴했거나 없는 회원의 토큰으로는 업로드 주소를 만들지 않는다.
         userService.getById(userId)
 
-        return photoUploadService.issueUploadUrl(userId, command, requestedAt)
+        return s3Service.issueUploadUrl(userId, command, requestedAt)
     }
 }

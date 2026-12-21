@@ -16,7 +16,7 @@ import java.time.Instant
 
 // 사진을 받아 저장하거나 앱이 직접 올릴 주소를 발급한다. 두 방식이 같은 형식·크기 정책과 객체 키 규칙을 쓴다.
 @Service
-class PhotoUploadService(
+class S3Service(
     private val photoStorage: PhotoStorage,
 ) {
     fun uploadPhoto(
