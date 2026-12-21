@@ -62,7 +62,7 @@ enum class ErrorCode(
     GROUP_OWNER_CANNOT_LEAVE(HttpStatus.CONFLICT, "모임장은 모임에서 나갈 수 없어요. 모임을 그만하려면 모임을 종료해 주세요."),
     ALREADY_SIGNED_UP(HttpStatus.CONFLICT, "이미 가입한 소셜 계정입니다."),
     REFRESH_TOKEN_RACE(HttpStatus.CONFLICT, "토큰이 이미 갱신되었습니다. 최신 토큰을 사용해 주세요."),
-    WITHDRAWAL_PENDING(HttpStatus.CONFLICT, "탈퇴한 계정의 소셜 연결 해제가 아직 진행 중이에요. 잠시 후 다시 로그인해 주세요."),
+    WITHDRAWAL_PENDING(HttpStatus.CONFLICT, "탈퇴한 계정의 소셜 연결 해제가 아직 끝나지 않았어요. 잠시 후 다시 로그인하고, 계속 안 되면 문의하기로 알려 주세요."),
     WITHDRAWAL_MANUAL_REQUIRED(HttpStatus.CONFLICT, "탈퇴한 계정의 소셜 연결 해제를 확인하고 있어요. 다시 가입하려면 문의하기로 알려 주세요."),
 
     // 413 Payload Too Large
