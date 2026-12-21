@@ -10,7 +10,7 @@ import proov.domain.s3.dto.response.PhotoUploadCompletedResponse
 import proov.domain.s3.dto.response.PhotoUploadResponse
 import proov.domain.s3.dto.response.PhotoUploadUrlResponse
 import proov.domain.s3.enums.PhotoStatus
-import proov.domain.s3.service.PhotoUploadService
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -21,7 +21,7 @@ import java.time.temporal.ChronoUnit
 @Component
 class S3Facade(
     private val userService: UserService,
-    private val photoUploadService: PhotoUploadService,
+    private val s3Service: S3Service,
     private val photoStorage: PhotoStorage,
     private val clock: Clock,
 ) {
@@ -37,14 +37,14 @@ class S3Facade(
 
         // 형식과 크기가 정책에 맞고 실제로 디코딩되는 사진만 기록을 만든다.
         val contentType = PhotoFileValidator.validate(file)
-        val photo = photoUploadService.reservePhoto(userId, contentType, file.size, requestedAt)
+        val photo = s3Service.reservePhoto(userId, contentType, file.size, requestedAt)
 
         // 전송이 실패하면 대기 상태의 기록만 남고, 보존 기한이 지나면 정리 작업이 지운다.
         val photoKey = photo.objectKey()
         photoStorage.upload(photoKey, contentType, file.size, file)
 
         // 서버가 방금 보낸 크기 그대로 완료를 확정하므로 앱의 완료 확인 호출이 필요 없다.
-        photoUploadService.completeUpload(userId, photo.id, file.size, requestedAt)
+        s3Service.completeUpload(userId, photo.id, file.size, requestedAt)
 
         return PhotoUploadResponse.of(photo.id, contentType, file.size)
     }
@@ -61,7 +61,7 @@ class S3Facade(
         // 탈퇴했거나 없는 회원의 토큰으로는 업로드 주소를 만들지 않는다.
         userService.getById(userId)
 
-        return photoUploadService.issueUploadUrl(userId, command, requestedAt)
+        return s3Service.issueUploadUrl(userId, command, requestedAt)
     }
 
     // 앱이 S3에 PUT을 마친 뒤 호출한다. 다른 도메인이 자기 트랜잭션 안에서 사진을 연결할 때 S3를 부르지 않도록 여기서 미리 확인해 둔다.
@@ -73,7 +73,7 @@ class S3Facade(
         userService.getById(userId)
 
         // 이미 확인이 끝난 사진의 재요청은 S3를 다시 부르지 않고 같은 응답을 준다.
-        val photo = photoUploadService.getOwnPhoto(userId, photoId, requestedAt)
+        val photo = s3Service.getOwnPhoto(userId, photoId, requestedAt)
         if (photo.status == PhotoStatus.UPLOADED) {
             return PhotoUploadCompletedResponse(photo.id)
         }
@@ -84,7 +84,7 @@ class S3Facade(
             ?: throw CustomException(ErrorCode.PHOTO_NOT_UPLOADED)
 
         // 짧은 트랜잭션으로 상태만 바꾼다. 정리 대상 표시가 커밋된 뒤에 오류를 던져야 표시가 롤백되지 않는다.
-        val isAccepted = photoUploadService.completeUpload(userId, photo.id, uploadedSizeBytes, requestedAt)
+        val isAccepted = s3Service.completeUpload(userId, photo.id, uploadedSizeBytes, requestedAt)
         if (!isAccepted) {
             throw CustomException(ErrorCode.PHOTO_UPLOAD_INVALID)
         }

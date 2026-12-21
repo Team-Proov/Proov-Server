@@ -17,7 +17,7 @@ import java.time.Instant
 
 // 사진 기록을 예약하고 업로드 완료를 확정한다. 서버가 받아 저장하는 방식과 앱이 직접 올리는 방식이 같은 기록과 객체 키 규칙을 쓴다.
 @Service
-class PhotoUploadService(
+class S3Service(
     private val photoRepository: PhotoRepository,
     private val photoStorage: PhotoStorage,
 ) {
