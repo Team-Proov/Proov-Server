@@ -28,12 +28,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-// HTTP API 없이 다른 도메인이 호출하는 서비스라 직접 호출해 검증한다. 프로필, 모임, 인증 API가 붙으면 각 컨트롤러 테스트가 이어받는다.
+// 업로드는 S3ControllerTest가 API로 검증한다. 다른 도메인이 호출하는 연결과 조회는 HTTP API가 없어 직접 호출해 검증하고, 프로필, 모임, 인증 API가 붙으면 각 컨트롤러 테스트가 이어받는다.
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class, FakeS3Config::class)
 @TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos", "proov.s3.cleanup-batch-size=2"])
-class PhotoAttachmentServiceTest(
-    @Autowired private val photoAttachmentService: PhotoAttachmentService,
+class S3ServiceTest(
+    @Autowired private val s3Service: S3Service,
     @Autowired private val transaction: TransactionTemplate,
     @Autowired private val entityManager: EntityManager,
     @Autowired private val database: JdbcTemplate,
@@ -54,7 +54,7 @@ class PhotoAttachmentServiceTest(
                 val photoId = createPhoto()
 
                 shouldThrow<IllegalTransactionStateException> {
-                    photoAttachmentService.attach(uploaderId, photoId, PhotoTargetType.VERIFICATION, firstTargetId)
+                    s3Service.attach(uploaderId, photoId, PhotoTargetType.VERIFICATION, firstTargetId)
                 }
                 targetIdOf(photoId) shouldBe null
             }
@@ -116,7 +116,7 @@ class PhotoAttachmentServiceTest(
                 val photoId = createPhoto()
 
                 transaction.executeWithoutResult { status ->
-                    photoAttachmentService.attach(uploaderId, photoId, PhotoTargetType.VERIFICATION, firstTargetId)
+                    s3Service.attach(uploaderId, photoId, PhotoTargetType.VERIFICATION, firstTargetId)
                     status.setRollbackOnly()
                 }
 
@@ -129,22 +129,22 @@ class PhotoAttachmentServiceTest(
             test("한 장만 갖는 대상은 새 사진을 연결하면서 이전 사진을 정리 대상으로 분리한다") {
                 val firstId = createPhoto()
                 val secondId = createPhoto()
-                transaction.executeWithoutResult { photoAttachmentService.replaceSingle(uploaderId, firstId, PhotoTargetType.PROFILE, uploaderId) }
+                transaction.executeWithoutResult { s3Service.replaceSingle(uploaderId, firstId, PhotoTargetType.PROFILE, uploaderId) }
 
                 transaction.executeWithoutResult { status ->
-                    photoAttachmentService.replaceSingle(uploaderId, secondId, PhotoTargetType.PROFILE, uploaderId)
+                    s3Service.replaceSingle(uploaderId, secondId, PhotoTargetType.PROFILE, uploaderId)
                     status.setRollbackOnly()
                 }
                 targetIdOf(firstId) shouldBe uploaderId
                 statusOf(secondId) shouldBe "UPLOADED"
 
-                transaction.executeWithoutResult { photoAttachmentService.replaceSingle(uploaderId, secondId, PhotoTargetType.PROFILE, uploaderId) }
-                transaction.executeWithoutResult { photoAttachmentService.replaceSingle(uploaderId, secondId, PhotoTargetType.PROFILE, uploaderId) }
+                transaction.executeWithoutResult { s3Service.replaceSingle(uploaderId, secondId, PhotoTargetType.PROFILE, uploaderId) }
+                transaction.executeWithoutResult { s3Service.replaceSingle(uploaderId, secondId, PhotoTargetType.PROFILE, uploaderId) }
 
                 statusOf(firstId) shouldBe "DISCARDED"
                 targetIdOf(firstId) shouldBe null
                 statusOf(secondId) shouldBe "UPLOADED"
-                photoAttachmentService.readByTargets(PhotoTargetType.PROFILE, listOf(uploaderId)).getValue(uploaderId).map { it.photoId } shouldBe listOf(secondId)
+                s3Service.readByTargets(PhotoTargetType.PROFILE, listOf(uploaderId)).getValue(uploaderId).map { it.photoId } shouldBe listOf(secondId)
             }
 
             test("분리한 사진은 조회되지 않고 다시 연결할 수도 없으며 다른 대상의 사진은 그대로 둔다") {
@@ -153,12 +153,12 @@ class PhotoAttachmentServiceTest(
                 attachError(uploaderId, detachedId, firstTargetId) shouldBe null
                 attachError(uploaderId, keptId, secondTargetId) shouldBe null
 
-                transaction.executeWithoutResult { photoAttachmentService.detachAll(PhotoTargetType.VERIFICATION, firstTargetId) }
+                transaction.executeWithoutResult { s3Service.detachAll(PhotoTargetType.VERIFICATION, firstTargetId) }
 
                 statusOf(detachedId) shouldBe "DISCARDED"
                 attachError(uploaderId, detachedId, firstTargetId) shouldBe ErrorCode.PHOTO_NOT_FOUND
-                photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, listOf(firstTargetId, secondTargetId)).keys shouldBe setOf(secondTargetId)
-                shouldThrow<IllegalTransactionStateException> { photoAttachmentService.detachAll(PhotoTargetType.VERIFICATION, secondTargetId) }
+                s3Service.readByTargets(PhotoTargetType.VERIFICATION, listOf(firstTargetId, secondTargetId)).keys shouldBe setOf(secondTargetId)
+                shouldThrow<IllegalTransactionStateException> { s3Service.detachAll(PhotoTargetType.VERIFICATION, secondTargetId) }
             }
         }
 
@@ -173,7 +173,7 @@ class PhotoAttachmentServiceTest(
                 attachError(uploaderId, thirdId, secondTargetId) shouldBe null
                 attachError(uploaderId, profileId, firstTargetId, PhotoTargetType.PROFILE) shouldBe null
 
-                val photos = photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, listOf(firstTargetId, secondTargetId, "0000000000099"))
+                val photos = s3Service.readByTargets(PhotoTargetType.VERIFICATION, listOf(firstTargetId, secondTargetId, "0000000000099"))
 
                 photos.keys shouldBe setOf(firstTargetId, secondTargetId)
                 photos.getValue(firstTargetId).map { it.photoId } shouldBe listOf(firstId, secondId)
@@ -188,8 +188,8 @@ class PhotoAttachmentServiceTest(
             test("대상이 없거나 연결된 사진이 없으면 빈 결과를 준다") {
                 createPhoto()
 
-                photoAttachmentService.readByTargets(PhotoTargetType.PROFILE, emptyList()) shouldBe emptyMap()
-                photoAttachmentService.readByTargets(PhotoTargetType.PROFILE, listOf(uploaderId)) shouldBe emptyMap()
+                s3Service.readByTargets(PhotoTargetType.PROFILE, emptyList()) shouldBe emptyMap()
+                s3Service.readByTargets(PhotoTargetType.PROFILE, listOf(uploaderId)) shouldBe emptyMap()
             }
         }
     }
@@ -218,7 +218,7 @@ class PhotoAttachmentServiceTest(
         targetType: PhotoTargetType = PhotoTargetType.VERIFICATION,
     ): ErrorCode? {
         return try {
-            transaction.executeWithoutResult { photoAttachmentService.attach(userId, photoId, targetType, targetId) }
+            transaction.executeWithoutResult { s3Service.attach(userId, photoId, targetType, targetId) }
             null
         } catch (exception: CustomException) {
             exception.errorCode as ErrorCode
