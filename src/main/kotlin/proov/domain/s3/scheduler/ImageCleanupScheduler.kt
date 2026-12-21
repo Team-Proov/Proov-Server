@@ -3,15 +3,15 @@ package proov.domain.s3.scheduler
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import proov.domain.s3.component.PhotoStorage
+import proov.domain.s3.component.ImageStorage
 import proov.domain.s3.service.S3Service
 import proov.global.exception.CustomException
 import java.time.Clock
 
 @Component
-class PhotoCleanupScheduler(
+class ImageCleanupScheduler(
     private val s3Service: S3Service,
-    private val photoStorage: PhotoStorage,
+    private val imageStorage: ImageStorage,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -24,24 +24,24 @@ class PhotoCleanupScheduler(
         fixedDelayString = "\${proov.s3.cleanup-delay}",
         initialDelayString = "\${proov.s3.cleanup-delay}",
     )
-    fun deleteDiscardedPhotos() {
-        val discardedPhotos = s3Service.discardExpiredPhotos(clock.instant())
-        if (discardedPhotos.isEmpty()) {
+    fun deleteDiscardedImages() {
+        val discardedImages = s3Service.discardExpiredImages(clock.instant())
+        if (discardedImages.isEmpty()) {
             return
         }
 
         // S3 삭제가 실패하면 행을 그대로 둔다. 정리 대상 상태로 남아 있어 다음 주기에 다시 시도한다.
-        val photoKeys = discardedPhotos.map { it.objectKey() }
-        val deletedPhotoKeys = try {
-            photoStorage.deleteObjects(photoKeys)
+        val imageKeys = discardedImages.map { it.objectKey() }
+        val deletedImageKeys = try {
+            imageStorage.deleteObjects(imageKeys)
         } catch (exception: CustomException) {
-            log.warn("[{}] 사진 {}건의 S3 삭제에 실패해 다음 주기에 다시 시도합니다.", exception.errorCode.code, discardedPhotos.size)
+            log.warn("[{}] 사진 {}건의 S3 삭제에 실패해 다음 주기에 다시 시도합니다.", exception.errorCode.code, discardedImages.size)
 
             return
         }
 
         // 일부 객체만 지워졌으면 지워진 사진의 행만 지운다.
-        val deletedPhotoIds = discardedPhotos.filter { it.objectKey() in deletedPhotoKeys }.map { it.id }
-        s3Service.deletePhotos(deletedPhotoIds)
+        val deletedImageIds = discardedImages.filter { it.objectKey() in deletedImageKeys }.map { it.id }
+        s3Service.deleteImages(deletedImageIds)
     }
 }

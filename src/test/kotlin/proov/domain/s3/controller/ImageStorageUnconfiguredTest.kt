@@ -21,35 +21,35 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 
-// S3 버킷을 설정하지 않은 기본 구성으로 서버를 띄운다. 버킷을 지정한 PhotoControllerTest와 Spring 구성이 달라 파일을 나눈다.
+// S3 버킷을 설정하지 않은 기본 구성으로 서버를 띄운다. 버킷을 지정한 S3ControllerTest와 Spring 구성이 달라 파일을 나눈다.
 @ApplyExtension(SpringExtension::class)
-class PhotoStorageUnconfiguredTest(
+class ImageStorageUnconfiguredTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val transaction: TransactionTemplate,
     @Autowired private val entityManager: EntityManager,
 ) : IntegrationSpec() {
     init {
-        test("버킷을 설정하지 않은 서버도 기동하며 사진 업로드와 주소 발급만 503 PHOTO_STORAGE_UNAVAILABLE로 응답한다") {
+        test("버킷을 설정하지 않은 서버도 기동하며 사진 업로드와 주소 발급만 503 IMAGE_STORAGE_UNAVAILABLE로 응답한다") {
             val userId = transaction.execute {
-                val user = User.create(SocialProvider.KAKAO, "photo-user", "사진회원")
+                val user = User.create(SocialProvider.KAKAO, "image-user", "사진회원")
                 entityManager.persist(user)
 
                 user.id
             }
             val body = jsonMapper.writeValueAsBytes(mapOf("contentType" to "image/jpeg", "contentLength" to 1_000))
-            val photo = ByteArrayOutputStream()
-            ImageIO.write(BufferedImage(5, 4, BufferedImage.TYPE_INT_RGB), "png", photo)
-            val file = MockMultipartFile("file", "photo.png", "image/png", photo.toByteArray())
+            val image = ByteArrayOutputStream()
+            ImageIO.write(BufferedImage(5, 4, BufferedImage.TYPE_INT_RGB), "png", image)
+            val file = MockMultipartFile("file", "image.png", "image/png", image.toByteArray())
             val requests = listOf(
-                multipart("/api/v1/s3/photos").file(file),
-                post("/api/v1/s3/photos/upload-url").contentType(MediaType.APPLICATION_JSON).content(body),
+                multipart("/api/v1/s3/images").file(file),
+                post("/api/v1/s3/images/upload-url").contentType(MediaType.APPLICATION_JSON).content(body),
             )
 
             for (request in requests) {
                 val response = mockMvc.perform(request.with(jwt().jwt { it.subject(userId) })).andReturn().response
                 response.status shouldBe 503
-                jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "PHOTO_STORAGE_UNAVAILABLE"
+                jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "IMAGE_STORAGE_UNAVAILABLE"
             }
             mockMvc.perform(get("/api/v1/users/me").with(jwt().jwt { it.subject(userId) })).andReturn().response.status shouldBe 200
         }

@@ -1,7 +1,7 @@
 package proov.domain.s3.enums
 
 // 사진 한 장이 거치는 단계다. DISCARDED에서는 다른 상태로 돌아가지 않는다.
-enum class PhotoStatus {
+enum class ImageStatus {
     // 사진 ID만 예약했고 S3에 객체가 있는지 아직 확인하지 않았다.
     PENDING,
 
