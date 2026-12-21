@@ -84,7 +84,7 @@ class GlobalExceptionHandlerTest(
             val response = mockMvc.get("/exception-probe-upload-limit").andReturn().response
 
             response.status shouldBe HttpStatus.PAYLOAD_TOO_LARGE.value()
-            jsonMapper.readTree(response.contentAsString).path("code").asString() shouldBe "PHOTO_SIZE_EXCEEDED"
+            jsonMapper.readTree(response.contentAsString).path("code").asString() shouldBe "IMAGE_SIZE_EXCEEDED"
         }
     }
 })

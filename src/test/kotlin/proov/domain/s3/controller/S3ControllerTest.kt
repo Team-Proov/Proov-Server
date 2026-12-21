@@ -23,7 +23,7 @@ import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.config.FakeS3Client
 import proov.config.FakeS3Config
-import proov.domain.s3.policy.PhotoUploadPolicy
+import proov.domain.s3.policy.ImageUploadPolicy
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import tools.jackson.databind.JsonNode
@@ -40,7 +40,7 @@ import javax.imageio.ImageIO
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class, FakeS3Config::class)
-@TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos"])
+@TestPropertySource(properties = ["proov.s3.bucket=proov-test-images"])
 class S3ControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
@@ -49,9 +49,9 @@ class S3ControllerTest(
     @Autowired private val clock: AdjustableClock,
     @Autowired private val fakeS3: FakeS3Client,
 ) : IntegrationSpec() {
-    private val bucket = "proov-test-photos"
-    private val photosPath = "/api/v1/s3/photos"
-    private val uploadUrlPath = "/api/v1/s3/photos/upload-url"
+    private val bucket = "proov-test-images"
+    private val imagesPath = "/api/v1/s3/images"
+    private val uploadUrlPath = "/api/v1/s3/images/upload-url"
 
     init {
         beforeEach {
@@ -59,107 +59,107 @@ class S3ControllerTest(
             clock.reset(Instant.parse("2026-12-12T03:00:00.750Z"))
         }
 
-        context("POST /api/v1/s3/photos") {
+        context("POST /api/v1/s3/images") {
             test("JPEG를 원본 파일 이름과 무관한 회원별 키에 저장하고 사진 ID와 형식, 크기를 반환한다") {
                 val userId = createUser()
-                val photo = imageBytes("jpeg")
-                val response = uploadPhoto(userId, MockMultipartFile("file", "..\\camera.JPEG", "image/jpeg", photo))
+                val image = imageBytes("jpeg")
+                val response = uploadImage(userId, MockMultipartFile("file", "..\\camera.JPEG", "image/jpeg", image))
                 response.status shouldBe 201
                 val uploaded = data(response)
-                uploaded.properties().map { it.key }.toSet() shouldBe setOf("photoId", "contentType", "sizeBytes")
+                uploaded.properties().map { it.key }.toSet() shouldBe setOf("imageId", "contentType", "sizeBytes")
 
-                val photoId = uploaded.path("photoId").asString()
-                photoId shouldMatch Regex("[0-9A-Z]{13}")
+                val imageId = uploaded.path("imageId").asString()
+                imageId shouldMatch Regex("[0-9A-Z]{13}")
                 uploaded.path("contentType").asString() shouldBe "image/jpeg"
-                uploaded.path("sizeBytes").asLong() shouldBe photo.size.toLong()
-                val stored = fakeS3.find(bucket, "photos/$userId/$photoId.jpg")!!
+                uploaded.path("sizeBytes").asLong() shouldBe image.size.toLong()
+                val stored = fakeS3.find(bucket, "images/$userId/$imageId.jpg")!!
                 stored.contentType shouldBe "image/jpeg"
-                stored.content.contentEquals(photo) shouldBe true
+                stored.content.contentEquals(image) shouldBe true
                 fakeS3.objectCount() shouldBe 1
             }
 
             test("PNG는 png 확장자의 키에 저장하고 요청마다 새 사진 ID를 만든다") {
                 val userId = createUser()
-                val file = MockMultipartFile("file", "photo.png", "IMAGE/PNG", imageBytes("png"))
+                val file = MockMultipartFile("file", "image.png", "IMAGE/PNG", imageBytes("png"))
 
-                val firstId = data(uploadPhoto(userId, file)).path("photoId").asString()
-                val secondId = data(uploadPhoto(userId, file)).path("photoId").asString()
+                val firstId = data(uploadImage(userId, file)).path("imageId").asString()
+                val secondId = data(uploadImage(userId, file)).path("imageId").asString()
 
                 firstId shouldNotBe secondId
-                fakeS3.find(bucket, "photos/$userId/$firstId.png")!!.contentType shouldBe "image/png"
-                fakeS3.find(bucket, "photos/$userId/$secondId.png") shouldNotBe null
+                fakeS3.find(bucket, "images/$userId/$firstId.png")!!.contentType shouldBe "image/png"
+                fakeS3.find(bucket, "images/$userId/$secondId.png") shouldNotBe null
             }
 
-            test("허용하지 않는 형식이거나 확장자, 헤더, 실제 내용의 형식이 서로 다르면 415 PHOTO_TYPE_NOT_SUPPORTED로 거절한다") {
+            test("허용하지 않는 형식이거나 확장자, 헤더, 실제 내용의 형식이 서로 다르면 415 IMAGE_TYPE_NOT_SUPPORTED로 거절한다") {
                 val userId = createUser()
                 val files = listOf(
-                    MockMultipartFile("file", "photo.gif", "image/gif", imageBytes("gif")),
-                    MockMultipartFile("file", "photo.png.exe", "image/png", imageBytes("png")),
-                    MockMultipartFile("file", "photo.jpg", "image/jpeg", imageBytes("png")),
-                    MockMultipartFile("file", "photo.png", "image/jpeg", imageBytes("png")),
-                    MockMultipartFile("file", "photo.jpg", "image/jpeg", "text".toByteArray()),
-                    MockMultipartFile("file", "photo.jpg", null, imageBytes("jpeg")),
+                    MockMultipartFile("file", "image.gif", "image/gif", imageBytes("gif")),
+                    MockMultipartFile("file", "image.png.exe", "image/png", imageBytes("png")),
+                    MockMultipartFile("file", "image.jpg", "image/jpeg", imageBytes("png")),
+                    MockMultipartFile("file", "image.png", "image/jpeg", imageBytes("png")),
+                    MockMultipartFile("file", "image.jpg", "image/jpeg", "text".toByteArray()),
+                    MockMultipartFile("file", "image.jpg", null, imageBytes("jpeg")),
                 )
                 for (file in files) {
-                    val response = uploadPhoto(userId, file)
+                    val response = uploadImage(userId, file)
                     response.status shouldBe 415
-                    code(response) shouldBe "PHOTO_TYPE_NOT_SUPPORTED"
+                    code(response) shouldBe "IMAGE_TYPE_NOT_SUPPORTED"
                 }
                 fakeS3.objectCount() shouldBe 0
             }
 
-            test("중간에 잘린 사진은 400 PHOTO_FILE_DAMAGED로, 빈 파일은 400 INVALID_INPUT으로 거절한다") {
+            test("중간에 잘린 사진은 400 IMAGE_FILE_DAMAGED로, 빈 파일은 400 INVALID_INPUT으로 거절한다") {
                 val userId = createUser()
                 val png = imageBytes("png")
                 val jpeg = imageBytes("jpeg", 64, 64)
                 val damagedFiles = listOf(
-                    MockMultipartFile("file", "photo.png", "image/png", png.copyOf(png.size - 5)),
-                    MockMultipartFile("file", "photo.png", "image/png", png.copyOf(png.size / 2)),
-                    MockMultipartFile("file", "photo.jpg", "image/jpeg", jpeg.copyOf(jpeg.size / 2)),
+                    MockMultipartFile("file", "image.png", "image/png", png.copyOf(png.size - 5)),
+                    MockMultipartFile("file", "image.png", "image/png", png.copyOf(png.size / 2)),
+                    MockMultipartFile("file", "image.jpg", "image/jpeg", jpeg.copyOf(jpeg.size / 2)),
                 )
                 for (file in damagedFiles) {
-                    val response = uploadPhoto(userId, file)
+                    val response = uploadImage(userId, file)
                     response.status shouldBe 400
-                    code(response) shouldBe "PHOTO_FILE_DAMAGED"
+                    code(response) shouldBe "IMAGE_FILE_DAMAGED"
                 }
 
-                val empty = uploadPhoto(userId, MockMultipartFile("file", "photo.png", "image/png", ByteArray(0)))
+                val empty = uploadImage(userId, MockMultipartFile("file", "image.png", "image/png", ByteArray(0)))
                 empty.status shouldBe 400
                 code(empty) shouldBe "INVALID_INPUT"
                 fakeS3.objectCount() shouldBe 0
             }
 
-            test("정확히 10,000,000바이트인 사진은 저장하고 1바이트라도 넘으면 413 PHOTO_SIZE_EXCEEDED로 거절한다") {
+            test("정확히 10,000,000바이트인 사진은 저장하고 1바이트라도 넘으면 413 IMAGE_SIZE_EXCEEDED로 거절한다") {
                 val userId = createUser()
-                PhotoUploadPolicy.MAX_SIZE_BYTES shouldBe 10_000_000L
+                ImageUploadPolicy.MAX_SIZE_BYTES shouldBe 10_000_000L
                 val boundary = pngOfSize(10_000_000)
 
-                val accepted = uploadPhoto(userId, MockMultipartFile("file", "photo.png", "image/png", boundary))
+                val accepted = uploadImage(userId, MockMultipartFile("file", "image.png", "image/png", boundary))
                 accepted.status shouldBe 201
                 data(accepted).path("sizeBytes").asLong() shouldBe 10_000_000L
 
-                val exceeded = uploadPhoto(userId, MockMultipartFile("file", "photo.png", "image/png", boundary.copyOf(10_000_001)))
+                val exceeded = uploadImage(userId, MockMultipartFile("file", "image.png", "image/png", boundary.copyOf(10_000_001)))
                 exceeded.status shouldBe 413
-                code(exceeded) shouldBe "PHOTO_SIZE_EXCEEDED"
+                code(exceeded) shouldBe "IMAGE_SIZE_EXCEEDED"
                 fakeS3.objectCount() shouldBe 1
             }
 
-            test("한 변이나 전체 픽셀 수가 너무 큰 사진은 디코딩하지 않고 413 PHOTO_RESOLUTION_EXCEEDED로 거절한다") {
+            test("한 변이나 전체 픽셀 수가 너무 큰 사진은 디코딩하지 않고 413 IMAGE_RESOLUTION_EXCEEDED로 거절한다") {
                 val userId = createUser()
                 for ((width, height) in listOf(10_000 to 10_000, 20_000 to 2)) {
-                    val response = uploadPhoto(userId, MockMultipartFile("file", "photo.png", "image/png", pngDeclaring(width, height)))
+                    val response = uploadImage(userId, MockMultipartFile("file", "image.png", "image/png", pngDeclaring(width, height)))
                     response.status shouldBe 413
-                    code(response) shouldBe "PHOTO_RESOLUTION_EXCEEDED"
+                    code(response) shouldBe "IMAGE_RESOLUTION_EXCEEDED"
                 }
                 fakeS3.objectCount() shouldBe 0
             }
 
             test("사진을 두 장 보내거나 file이 아닌 이름으로 함께 보내면 저장하지 않고 400 INVALID_INPUT으로 거절한다") {
                 val userId = createUser()
-                val file = MockMultipartFile("file", "photo.png", "image/png", imageBytes("png"))
+                val file = MockMultipartFile("file", "image.png", "image/png", imageBytes("png"))
                 val extraFiles = listOf(file, MockMultipartFile("other", "extra.png", "image/png", imageBytes("png")))
                 for (extraFile in extraFiles) {
-                    val request = multipart(photosPath).file(file).file(extraFile).with(jwt().jwt { it.subject(userId) })
+                    val request = multipart(imagesPath).file(file).file(extraFile).with(jwt().jwt { it.subject(userId) })
                     val response = mockMvc.perform(request).andReturn().response
                     response.status shouldBe 400
                     code(response) shouldBe "INVALID_INPUT"
@@ -167,48 +167,48 @@ class S3ControllerTest(
                 fakeS3.objectCount() shouldBe 0
             }
 
-            test("S3 저장이 실패하면 사진 ID 대신 503 PHOTO_STORAGE_UNAVAILABLE로 응답한다") {
+            test("S3 저장이 실패하면 사진 ID 대신 503 IMAGE_STORAGE_UNAVAILABLE로 응답한다") {
                 val userId = createUser()
                 fakeS3.unavailable = true
 
-                val response = uploadPhoto(userId, MockMultipartFile("file", "photo.png", "image/png", imageBytes("png")))
+                val response = uploadImage(userId, MockMultipartFile("file", "image.png", "image/png", imageBytes("png")))
 
                 response.status shouldBe 503
-                code(response) shouldBe "PHOTO_STORAGE_UNAVAILABLE"
+                code(response) shouldBe "IMAGE_STORAGE_UNAVAILABLE"
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 거절하고 저장하지 않는다") {
-                val file = MockMultipartFile("file", "photo.png", "image/png", imageBytes("png"))
+                val file = MockMultipartFile("file", "image.png", "image/png", imageBytes("png"))
 
-                uploadPhoto(null, file).status shouldBe 401
-                uploadPhoto("0000000000000", file).status shouldBe 401
+                uploadImage(null, file).status shouldBe 401
+                uploadImage("0000000000000", file).status shouldBe 401
                 fakeS3.objectCount() shouldBe 0
             }
 
             test("API 문서의 multipart 요청은 사진 한 장을 담는 file 필드로 선언한다") {
                 val response = mockMvc.perform(get("/v3/api-docs")).andReturn().response
                 response.status shouldBe 200
-                val upload = jsonMapper.readTree(response.contentAsByteArray).path("paths").path(photosPath).path("post")
+                val upload = jsonMapper.readTree(response.contentAsByteArray).path("paths").path(imagesPath).path("post")
                 val schema = upload.path("requestBody").path("content").path("multipart/form-data").path("schema")
 
                 schema.path("properties").path("file").path("type").asString() shouldBe "string"
             }
         }
 
-        context("POST /api/v1/s3/photos/upload-url") {
+        context("POST /api/v1/s3/images/upload-url") {
             test("사진 ID와 S3에 직접 올릴 주소, 보내야 하는 헤더, 초 단위 만료 시각을 반환하고 서버는 아무것도 저장하지 않는다") {
                 val userId = createUser()
                 val response = issueUploadUrl(userId, mapOf("contentType" to "image/jpeg", "contentLength" to 482_113))
                 response.status shouldBe 201
                 val issued = data(response)
-                issued.properties().map { it.key }.toSet() shouldBe setOf("photoId", "uploadUrl", "uploadHeaders", "expiresAt")
+                issued.properties().map { it.key }.toSet() shouldBe setOf("imageId", "uploadUrl", "uploadHeaders", "expiresAt")
 
-                val photoId = issued.path("photoId").asString()
-                photoId shouldMatch Regex("[0-9A-Z]{13}")
+                val imageId = issued.path("imageId").asString()
+                imageId shouldMatch Regex("[0-9A-Z]{13}")
                 val uploadUrl = URI.create(issued.path("uploadUrl").asString())
                 uploadUrl.scheme shouldBe "https"
-                uploadUrl.host shouldBe "proov-test-photos.s3.ap-northeast-2.amazonaws.com"
-                uploadUrl.path shouldBe "/photos/$userId/$photoId.jpg"
+                uploadUrl.host shouldBe "proov-test-images.s3.ap-northeast-2.amazonaws.com"
+                uploadUrl.path shouldBe "/images/$userId/$imageId.jpg"
                 val signature = queryParameters(uploadUrl)
                 signature["X-Amz-Expires"] shouldBe "600"
                 signature["X-Amz-SignedHeaders"] shouldBe "content-length;content-type;host"
@@ -226,7 +226,7 @@ class S3ControllerTest(
                 val userId = createUser()
                 val issued = data(issueUploadUrl(userId, mapOf("contentType" to "IMAGE/PNG", "contentLength" to 1)))
 
-                URI.create(issued.path("uploadUrl").asString()).path shouldBe "/photos/$userId/${issued.path("photoId").asString()}.png"
+                URI.create(issued.path("uploadUrl").asString()).path shouldBe "/images/$userId/${issued.path("imageId").asString()}.png"
                 issued.path("uploadHeaders").path("Content-Type").asString() shouldBe "image/png"
             }
 
@@ -234,8 +234,8 @@ class S3ControllerTest(
                 val userId = createUser()
                 val request = mapOf("contentType" to "image/jpeg", "contentLength" to 1_000)
 
-                val firstId = data(issueUploadUrl(userId, request)).path("photoId").asString()
-                val secondId = data(issueUploadUrl(userId, request)).path("photoId").asString()
+                val firstId = data(issueUploadUrl(userId, request)).path("imageId").asString()
+                val secondId = data(issueUploadUrl(userId, request)).path("imageId").asString()
 
                 firstId shouldNotBe secondId
             }
@@ -248,16 +248,16 @@ class S3ControllerTest(
                 issued.path("expiresAt").asString() shouldBe "2026-12-12T03:11:30Z"
             }
 
-            test("JPEG와 PNG가 아닌 형식은 415 PHOTO_TYPE_NOT_SUPPORTED로 거절한다") {
+            test("JPEG와 PNG가 아닌 형식은 415 IMAGE_TYPE_NOT_SUPPORTED로 거절한다") {
                 val userId = createUser()
                 for (contentType in listOf("image/gif", "image/webp", "image/heic", "image/jpg", "application/pdf", "image/jpeg; charset=binary")) {
                     val response = issueUploadUrl(userId, mapOf("contentType" to contentType, "contentLength" to 1_000))
                     response.status shouldBe 415
-                    code(response) shouldBe "PHOTO_TYPE_NOT_SUPPORTED"
+                    code(response) shouldBe "IMAGE_TYPE_NOT_SUPPORTED"
                 }
             }
 
-            test("정확히 10,000,000바이트까지 발급하고 1바이트라도 넘으면 413 PHOTO_SIZE_EXCEEDED로 거절한다") {
+            test("정확히 10,000,000바이트까지 발급하고 1바이트라도 넘으면 413 IMAGE_SIZE_EXCEEDED로 거절한다") {
                 val userId = createUser()
                 val boundary = issueUploadUrl(userId, mapOf("contentType" to "image/jpeg", "contentLength" to 10_000_000))
                 boundary.status shouldBe 201
@@ -265,13 +265,13 @@ class S3ControllerTest(
 
                 val exceeded = issueUploadUrl(userId, mapOf("contentType" to "image/jpeg", "contentLength" to 10_000_001))
                 exceeded.status shouldBe 413
-                code(exceeded) shouldBe "PHOTO_SIZE_EXCEEDED"
+                code(exceeded) shouldBe "IMAGE_SIZE_EXCEEDED"
             }
 
             test("형식과 크기가 모두 맞지 않으면 형식 오류를 먼저 안내한다") {
                 val response = issueUploadUrl(createUser(), mapOf("contentType" to "video/mp4", "contentLength" to 10_000_001))
 
-                code(response) shouldBe "PHOTO_TYPE_NOT_SUPPORTED"
+                code(response) shouldBe "IMAGE_TYPE_NOT_SUPPORTED"
             }
 
             test("필드가 빠졌거나 비어 있고 크기가 1바이트 미만이면 400 INVALID_INPUT으로 거절한다") {
@@ -303,11 +303,11 @@ class S3ControllerTest(
         }
     }
 
-    private fun uploadPhoto(
+    private fun uploadImage(
         userId: String?,
         file: MockMultipartFile,
     ): MockHttpServletResponse {
-        val builder = multipart(photosPath).file(file)
+        val builder = multipart(imagesPath).file(file)
         if (userId != null) {
             builder.with(jwt().jwt { it.subject(userId) })
         }
@@ -347,7 +347,7 @@ class S3ControllerTest(
 
     private fun createUser(): String {
         return transaction.execute {
-            val user = User.create(SocialProvider.KAKAO, "photo-user", "사진회원")
+            val user = User.create(SocialProvider.KAKAO, "image-user", "사진회원")
             entityManager.persist(user)
 
             user.id

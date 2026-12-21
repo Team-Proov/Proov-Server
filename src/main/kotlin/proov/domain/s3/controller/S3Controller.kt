@@ -13,9 +13,9 @@ import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.multipart.MultipartHttpServletRequest
-import proov.domain.s3.dto.request.IssuePhotoUploadUrlRequest
-import proov.domain.s3.dto.response.PhotoUploadResponse
-import proov.domain.s3.dto.response.PhotoUploadUrlResponse
+import proov.domain.s3.dto.request.IssueImageUploadUrlRequest
+import proov.domain.s3.dto.response.ImageUploadResponse
+import proov.domain.s3.dto.response.ImageUploadUrlResponse
 import proov.domain.s3.facade.S3Facade
 import proov.global.common.response.ApiResponse
 import proov.global.exception.CustomException
@@ -26,7 +26,7 @@ import proov.global.exception.ErrorCode
     description = "S3 사진 API",
 )
 @RestController
-@RequestMapping("/api/v1/s3/photos")
+@RequestMapping("/api/v1/s3/images")
 class S3Controller(
     private val s3Facade: S3Facade,
 ) {
@@ -35,17 +35,17 @@ class S3Controller(
         description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 multipart/form-data의 file 파트로 보내면 서버가 검증한 뒤 저장합니다. Lambda로 실행하는 dev 서버는 요청 본문 한도(약 6MB)가 있으므로 큰 사진은 업로드 주소 발급 API를 사용합니다.",
     )
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
-    fun uploadPhoto(
+    fun uploadImage(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @RequestPart("file") file: MultipartFile,
         request: MultipartHttpServletRequest,
-    ): ResponseEntity<ApiResponse<PhotoUploadResponse>> {
+    ): ResponseEntity<ApiResponse<ImageUploadResponse>> {
         // 같은 이름으로 여러 장을 보내거나 다른 이름의 파일을 함께 보내면 한 장만 골라 저장하지 않고 거절한다.
         if (request.multiFileMap.values.singleOrNull()?.size != 1) {
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
-        return ApiResponse.created(s3Facade.uploadPhoto(userId, file))
+        return ApiResponse.created(s3Facade.uploadImage(userId, file))
     }
 
     @Operation(
@@ -53,12 +53,12 @@ class S3Controller(
         description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 S3에 직접 올릴 주소를 발급합니다. 앱은 expiresAt 전에 uploadUrl로 파일 바이트를 PUT하고, uploadHeaders의 헤더를 같은 값으로 보냅니다. 형식이나 크기가 발급 요청과 다르면 S3가 업로드를 거절합니다. 파일이 서버를 거치지 않으므로 요청 본문 한도가 있는 Lambda(dev) 환경에서도 10MB까지 올릴 수 있습니다.",
     )
     @PostMapping("/upload-url")
-    fun issuePhotoUploadUrl(
+    fun issueImageUploadUrl(
         @AuthenticationPrincipal(expression = "subject") userId: String,
-        @Valid @RequestBody request: IssuePhotoUploadUrlRequest,
-    ): ResponseEntity<ApiResponse<PhotoUploadUrlResponse>> {
-        val issuePhotoUploadUrlCommand = request.toCommand()
+        @Valid @RequestBody request: IssueImageUploadUrlRequest,
+    ): ResponseEntity<ApiResponse<ImageUploadUrlResponse>> {
+        val issueImageUploadUrlCommand = request.toCommand()
 
-        return ApiResponse.created(s3Facade.issueUploadUrl(userId, issuePhotoUploadUrlCommand))
+        return ApiResponse.created(s3Facade.issueImageUploadUrl(userId, issueImageUploadUrlCommand))
     }
 }
