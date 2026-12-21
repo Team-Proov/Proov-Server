@@ -56,7 +56,7 @@ class UserController(
 
     @Operation(
         summary = "내 기본 정보 조회 API",
-        description = "내 닉네임과 프로필 사진을 반환합니다. 프로필 사진을 설정하지 않았으면 profilePhoto가 null입니다.",
+        description = "내 닉네임과 프로필 사진을 반환합니다. 프로필 사진을 설정하지 않았으면 profileImage가 null입니다.",
     )
     @GetMapping("/api/v1/users/me")
     fun getMyProfile(
@@ -68,7 +68,7 @@ class UserController(
     @Operation(
         summary = "내 프로필 수정 API",
         description = "이번에 바꿀 항목만 보냅니다. nickname은 가입과 같은 규칙으로 변경하고, 이전 닉네임은 다른 회원이 바로 사용할 수 있습니다. " +
-            "photoId로 프로필 사진을 바꾸고 resetPhoto가 true면 기본 이미지로 되돌립니다. 한 항목이라도 실패하면 아무것도 바꾸지 않습니다.",
+            "imageId로 프로필 사진을 바꾸고 resetImage가 true면 기본 이미지로 되돌립니다. 한 항목이라도 실패하면 아무것도 바꾸지 않습니다.",
     )
     @PatchMapping("/api/v1/users/me")
     fun updateProfile(

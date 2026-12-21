@@ -5,7 +5,7 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.auth.service.LoginAttemptService
-import proov.domain.s3.enums.PhotoTargetType
+import proov.domain.s3.enums.ImageTargetType
 import proov.domain.s3.service.S3Service
 import proov.domain.user.dto.command.SignUpCommand
 import proov.domain.user.dto.command.UpdateProfileCommand
@@ -54,10 +54,10 @@ class UserFacade(
 
         // 새 사진을 연결하면 이전 사진은 정리 대상이 된다. 기본 이미지 복귀는 연결된 사진만 분리한다.
         // 남의 사진, 완료 확인 전 사진, 다른 대상에 쓴 사진은 사진 서비스가 거절하고 닉네임 변경도 함께 롤백된다.
-        if (command.photoId != null) {
-            s3Service.replaceSingle(userId, command.photoId, PhotoTargetType.PROFILE, userId)
-        } else if (command.resetPhoto) {
-            s3Service.detachAll(PhotoTargetType.PROFILE, userId)
+        if (command.imageId != null) {
+            s3Service.replaceImage(userId, command.imageId, ImageTargetType.PROFILE, userId)
+        } else if (command.resetImage) {
+            s3Service.detachAllImages(ImageTargetType.PROFILE, userId)
         }
 
         return toProfileResponse(user)
@@ -67,8 +67,9 @@ class UserFacade(
     private fun toProfileResponse(
         user: User,
     ): UserProfileResponse {
-        val profilePhoto = s3Service.readByTargets(PhotoTargetType.PROFILE, listOf(user.id))[user.id]?.firstOrNull()
+        val userIds = listOf(user.id)
+        val profileImage = s3Service.getImagesByTargets(ImageTargetType.PROFILE, userIds)[user.id]?.firstOrNull()
 
-        return UserProfileResponse.from(user, profilePhoto)
+        return UserProfileResponse.from(user, profileImage)
     }
 }

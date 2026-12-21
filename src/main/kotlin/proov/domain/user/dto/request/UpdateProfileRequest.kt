@@ -13,15 +13,15 @@ class UpdateProfileRequest(
     val nickname: String? = null,
 
     @field:Schema(description = "업로드 완료를 확인한 새 프로필 사진 ID. 생략하면 현재 사진을 유지")
-    val photoId: String? = null,
+    val imageId: String? = null,
 
-    @field:Schema(description = "true면 현재 프로필 사진을 지우고 기본 이미지로 되돌림. photoId와 함께 보낼 수 없음")
-    val resetPhoto: Boolean = false,
+    @field:Schema(description = "true면 현재 프로필 사진을 지우고 기본 이미지로 되돌림. imageId와 함께 보낼 수 없음")
+    val resetImage: Boolean = false,
 ) {
     fun toCommand(): UpdateProfileCommand {
         // 사진을 바꾸면서 동시에 지울 수는 없다. 바꿀 항목이 하나도 없는 저장도 받지 않는다.
-        val hasNoChange = nickname == null && photoId == null && !resetPhoto
-        if (hasNoChange || (photoId != null && resetPhoto)) {
+        val hasNoChange = nickname == null && imageId == null && !resetImage
+        if (hasNoChange || (imageId != null && resetImage)) {
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
@@ -30,6 +30,6 @@ class UpdateProfileRequest(
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
-        return UpdateProfileCommand.of(nickname, photoId, resetPhoto)
+        return UpdateProfileCommand.of(nickname, imageId, resetImage)
     }
 }

@@ -550,7 +550,7 @@ class UserControllerTest(
 
                 response.status shouldBe 200
                 val profile = data(response)
-                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "profilePhoto")
+                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "profileImage")
                 profile.path("id").asString() shouldBe userId
                 profile.path("nickname").asString() shouldBe "갱신 이름"
                 data(me(accessToken)).path("nickname").asString() shouldBe "갱신 이름"
