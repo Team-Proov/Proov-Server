@@ -236,11 +236,54 @@ class VerificationControllerTest(
                 storedVerificationCount() shouldBe 0L
                 database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe null
 
-                register(owner.id, bothPromiseId, content, imageId).status shouldBe 201
-                database.queryForObject("select content from verifications", String::class.java) shouldBe content
+                val response = register(owner.id, bothPromiseId, content, imageId)
+                response.status shouldBe 201
+                val verificationId = data(response).path("verificationId").asString()
+                database.queryForObject("select content from verifications where id = ?", String::class.java, verificationId) shouldBe content
+                database.queryForObject("select target_type from images where id = ?", String::class.java, imageId) shouldBe "VERIFICATION"
+                database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe verificationId
             }
 
-            test("연결할 수 없는 사진이면 인증 저장과 온보딩 완료를 함께 되돌리고 같은 사진을 두 인증에 쓸 수 없다") {
+            test("사진만 선택한 공약에 글을 함께 보내거나 글만 선택한 공약에 사진만 보내면 인증 방식 불일치로 거절한다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+                val imagePromiseId = promise(groupId, owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+                val textPromiseId = promise(groupId, owner.id, today)
+                val imageId = image(owner.id)
+
+                val mismatchedResponses = listOf(
+                    register(owner.id, imagePromiseId, content, imageId),
+                    register(owner.id, textPromiseId, null, imageId),
+                )
+                for (response in mismatchedResponses) {
+                    response.status shouldBe 400
+                    code(response) shouldBe "VERIFICATION_METHOD_MISMATCH"
+                }
+                storedVerificationCount() shouldBe 0L
+                database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe null
+                onboardingCompleted(owner.id) shouldBe false
+            }
+
+            test("사진과 함께 공백만 있는 내용을 보내거나 빈 사진 ID를 보내면 사진을 찾기 전에 입력 오류로 거절한다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+                val imageId = image(owner.id)
+
+                val invalidResponses = listOf(
+                    register(owner.id, promiseId, "   ", imageId),
+                    register(owner.id, promiseId, "", imageId),
+                    register(owner.id, promiseId, null, ""),
+                    register(owner.id, promiseId, null, "   "),
+                )
+                for (response in invalidResponses) {
+                    response.status shouldBe 400
+                    code(response) shouldBe "INVALID_INPUT"
+                }
+                storedVerificationCount() shouldBe 0L
+                database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe null
+            }
+
+            test("연결할 수 없는 사진이면 인증도 온보딩 완료도 남기지 않고 같은 사진을 두 인증에 쓸 수 없다") {
                 val owner = user("owner")
                 val friend = user("friend")
                 val promiseId = promise(group(owner, friend), owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
