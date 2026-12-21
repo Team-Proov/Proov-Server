@@ -112,13 +112,20 @@ class PromiseRepositoryCustomImpl(
             )
             .execute()
 
-        val isReceivedCheer = isWrittenBy(cheer.promiseId, groupMemberId)
-        val isSentCheer = isSentToOtherGroupMembers(groupMemberId, groupId, userId)
+        // 받은 응원과 보낸 응원을 OR로 묶으면 응원 전체를 읽으므로, 모임 행을 잠근 동안 각자 인덱스를 타는 두 번의 갱신으로 나눈다.
+        // 받은 응원은 공약 ID 인덱스로, 보낸 응원은 보낸 회원과 공약 ID 인덱스로 찾는다. 같은 응원은 두 조건에 함께 걸리지 않는다.
         queryFactory.update(cheer)
             .set(cheer.deletedAt, deletedAt)
             .set(cheer.updatedAt, deletedAt)
             .where(
-                isReceivedCheer.or(isSentCheer),
+                isWrittenBy(cheer.promiseId, groupMemberId),
+            )
+            .execute()
+        queryFactory.update(cheer)
+            .set(cheer.deletedAt, deletedAt)
+            .set(cheer.updatedAt, deletedAt)
+            .where(
+                isSentToOtherGroupMembers(groupMemberId, groupId, userId),
             )
             .execute()
 
@@ -193,35 +200,33 @@ class PromiseRepositoryCustomImpl(
     }
 
     // 주어진 공약 ID가 이 참여가 작성한 공약인지 확인한다. 인증과 받은 응원은 모두 공약 ID로 이어져 같은 조건을 쓴다.
+    // 작성자의 공약 ID를 참여 인덱스로 먼저 고르고, 바깥 행은 공약 ID 인덱스로 찾도록 IN 하위 조회로 쓴다.
     private fun isWrittenBy(
         promiseId: StringPath,
         groupMemberId: String,
     ): BooleanExpression {
-        return JPAExpressions.selectOne()
+        val writtenPromiseIds = JPAExpressions.select(targetPromise.id)
             .from(targetPromise)
-            .where(
-                targetPromise.id.eq(promiseId),
-                targetPromise.groupMemberId.eq(groupMemberId),
-            )
-            .exists()
+            .where(targetPromise.groupMemberId.eq(groupMemberId))
+
+        return promiseId.`in`(writtenPromiseIds)
     }
 
     // 이 회원이 같은 모임의 다른 참여자가 작성한 공약과 그 인증에 보낸 응원이다. 다른 모임에 보낸 응원은 포함하지 않는다.
+    // 보낸 회원 조건과 다른 참여자의 공약 ID 목록을 함께 걸어 보낸 회원과 공약 ID 인덱스로 찾는다.
     private fun isSentToOtherGroupMembers(
         groupMemberId: String,
         groupId: String,
         userId: String,
     ): BooleanExpression {
-        val isOtherGroupMemberPromise = JPAExpressions.selectOne()
+        val otherGroupMemberPromiseIds = JPAExpressions.select(targetPromise.id)
             .from(targetPromise)
             .join(groupMember).on(groupMember.id.eq(targetPromise.groupMemberId))
             .where(
-                targetPromise.id.eq(cheer.promiseId),
                 groupMember.groupId.eq(groupId),
                 groupMember.id.ne(groupMemberId),
             )
-            .exists()
 
-        return cheer.senderUserId.eq(userId).and(isOtherGroupMemberPromise)
+        return cheer.senderUserId.eq(userId).and(cheer.promiseId.`in`(otherGroupMemberPromiseIds))
     }
 }
