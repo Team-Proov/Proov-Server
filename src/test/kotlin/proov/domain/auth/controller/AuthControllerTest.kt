@@ -962,6 +962,35 @@ class AuthControllerTest(
                 jdbcTemplate.queryForObject("select count(*) from user_withdrawals", Long::class.java) shouldBe 1L
             }
 
+            test("동시에 실행한 탈퇴와 토큰 재발급이 끝나면 활성 세션이 남지 않는다") {
+                val session = signUpAndGetTokens("withdraw-refresh-race", provider = SocialProvider.GOOGLE)
+
+                val (withdrawStatus, refreshStatus) = parallelSessionStatuses(
+                    { withdraw(session.accessToken) },
+                    { refresh(session.refreshToken) },
+                )
+
+                // 재발급이 먼저 끝나면 새 토큰까지 탈퇴가 폐기하고, 탈퇴가 먼저 끝나면 재발급이 삭제된 회원을 찾지 못해 401이다.
+                withdrawStatus shouldBe 200
+                (refreshStatus in setOf(200, 401)) shouldBe true
+                refreshTokenRepository.findAll().all { it.revokedAt != null } shouldBe true
+                assertError(me(session.accessToken), ErrorCode.INVALID_TOKEN)
+                userRepository.count() shouldBe 0L
+            }
+
+            test("같은 회원의 탈퇴를 동시에 두 번 보내면 한 요청만 탈퇴하고 탈퇴 이유는 한 건만 남는다") {
+                val session = signUpAndGetTokens("withdraw-twice", provider = SocialProvider.GOOGLE)
+
+                val statuses = parallelSessionStatuses(
+                    { withdraw(session.accessToken) },
+                    { withdraw(session.accessToken) },
+                )
+
+                // 늦은 요청은 세션 확인에서 거절되거나, 회원 행 잠금을 기다린 뒤 삭제된 회원을 찾지 못해 401이다.
+                statuses.shouldContainExactlyInAnyOrder(200, 401)
+                jdbcTemplate.queryForObject("select count(*) from user_withdrawals", Long::class.java) shouldBe 1L
+            }
+
             test("탈퇴한 소셜 계정과 닉네임으로 다시 가입하면 새 회원 ID를 받는다") {
                 val session = signUpAndGetTokens("rejoin-account", "돌아온 수달", SocialProvider.GOOGLE)
                 val withdrawnUserId = data(me(session.accessToken)).path("id").asString()
