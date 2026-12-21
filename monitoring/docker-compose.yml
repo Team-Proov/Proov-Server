@@ -23,6 +23,9 @@ services:
     secrets:
       - metrics_username
       - metrics_password
+    # 비밀번호가 비어 있으면 Prometheus는 떠도 수집이 401로만 실패하므로 compose가 실행 전에 멈추게 한다.
+    # x- 확장 필드는 컨테이너에 전달되지 않는다. 다만 docker compose config 출력에는 값이 보인다.
+    x-metrics-password-required: ${METRICS_PASSWORD:?monitoring/.env에 METRICS_PASSWORD를 설정하세요}
     extra_hosts:
       # Linux에서도 컨테이너가 호스트에서 실행 중인 서버를 host.docker.internal로 찾게 한다.
       - "host.docker.internal:host-gateway"
