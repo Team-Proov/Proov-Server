@@ -42,7 +42,8 @@ class UserService(
         appleCredential: AppleCredential?,
     ): TokenResponse {
         // 로그인 시도 사용, 회원 생성과 첫 토큰 발급을 한 트랜잭션에 묶는다.
-        // 닉네임 중복이나 토큰 발급 오류로 실패하면 사용 처리도 되돌아가 같은 가입 요청을 재시도할 수 있다.
+        // 닉네임 중복이나 토큰 발급 오류로 실패하면 사용 처리도 되돌아가 같은 로그인 시도로 다시 가입할 수 있다.
+        // Apple은 UserFacade가 인가 코드를 이미 교환했으므로 같은 코드로는 다시 가입할 수 없고, Apple 로그인으로 새 코드를 받아야 한다.
         loginAttemptService.consume(loginAttemptId)
 
         // 탈퇴한 계정의 소셜 연결 해제가 끝나기 전에는 같은 계정으로 다시 가입할 수 없다.
