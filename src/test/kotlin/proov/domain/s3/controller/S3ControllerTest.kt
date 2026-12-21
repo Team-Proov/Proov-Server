@@ -552,14 +552,10 @@ class S3ControllerTest(
                 fakeS3.objectCount() shouldBe 0
             }
 
-            test("한 번에 설정한 개수만 지우고 남은 사진은 다음 주기에 지운다") {
+            test("설정한 개수씩 나눠 지우고 배치가 가득 차면 같은 주기에 다음 배치를 이어서 지운다") {
                 val userId = createUser()
-                repeat(3) { uploadPng(userId) }
+                repeat(5) { uploadPng(userId) }
                 clock.advance(Duration.ofHours(24))
-
-                imageCleanupScheduler.deleteDiscardedImages()
-                imageCount() shouldBe 1L
-                fakeS3.objectCount() shouldBe 1
 
                 imageCleanupScheduler.deleteDiscardedImages()
                 imageCount() shouldBe 0L
