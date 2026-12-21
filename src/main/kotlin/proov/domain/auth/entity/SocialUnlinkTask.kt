@@ -59,14 +59,10 @@ class SocialUnlinkTask protected constructor(
     var attempts: Int = 0
         protected set
 
-    // Apple은 저장한 재발급 토큰이 있어야 폐기를 요청할 수 있다. 토큰 없이 탈퇴한 계정은 처음부터 수동 확인 대상이다.
+    // 새 작업은 자동 시도 대상으로 시작한다. 재발급 토큰이 없는 Apple 계정은 서버가 해제할 수 없어 작업을 만들지 않는다.
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20, comment = "연결 해제 상태")
-    var status: UnlinkTaskStatus = if (provider == SocialProvider.APPLE && encryptedRefreshToken == null) {
-        UnlinkTaskStatus.MANUAL_REQUIRED
-    } else {
-        UnlinkTaskStatus.PENDING
-    }
+    var status: UnlinkTaskStatus = UnlinkTaskStatus.PENDING
         protected set
 
     @Column(length = 255, comment = "마지막 실패 예외 타입")

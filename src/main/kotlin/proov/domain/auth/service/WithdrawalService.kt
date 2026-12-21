@@ -34,8 +34,8 @@ class WithdrawalService(
         // 회원 행의 소셜 계정 ID는 삭제와 함께 지우므로, 그 전에 해제에 필요한 값을 작업으로 옮겨 저장한다.
         val appleCredentials = socialCredentialService.removeAllByUserId(userId)
         val unlinkCredentials: List<AppleCredential?> = when (user.socialProvider) {
-            // 로그인한 앱(Client ID)마다 받은 재발급 토큰을 각각 폐기한다. 저장한 토큰이 없으면 수동 확인 작업 하나를 남긴다.
-            SocialProvider.APPLE -> appleCredentials.ifEmpty { listOf(null) }
+            // 로그인한 앱(Client ID)마다 받은 재발급 토큰을 각각 폐기한다.
+            SocialProvider.APPLE -> appleCredentials
 
             // Kakao는 저장한 토큰 없이 Admin Key와 회원번호로 연결을 끊는다.
             SocialProvider.KAKAO -> listOf(null)
@@ -45,12 +45,16 @@ class WithdrawalService(
         }
         val unlinkTasks = socialUnlinkService.createTasks(user.socialProvider, socialId, unlinkCredentials, withdrawnAt)
 
+        // 재발급 토큰을 보관하지 않은 Apple 회원은 서버가 해제할 수 없어 회원이 직접 해제하도록 안내한다.
+        // 작업은 남기지 않는다. 남겨도 자동으로 풀리지 않아 같은 계정의 재가입만 계속 막기 때문이다.
+        val isManualRevocationRequired = user.socialProvider == SocialProvider.APPLE && appleCredentials.isEmpty()
+
         // 모든 기기의 세션을 폐기한다. 이미 발급한 Access Token도 다음 요청의 세션 확인에서 거절된다.
         refreshTokenService.revokeAllSessions(userId, withdrawnAt)
 
         // 탈퇴 이유를 남기고 회원을 삭제한다. 소셜 계정 ID와 닉네임 정보도 이때 지운다.
         userService.withdraw(user, command.reason, command.detail)
 
-        return WithdrawalResult.from(unlinkTasks)
+        return WithdrawalResult.of(unlinkTasks, isManualRevocationRequired)
     }
 }

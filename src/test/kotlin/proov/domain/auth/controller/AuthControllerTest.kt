@@ -1314,7 +1314,7 @@ class AuthControllerTest(
                 refreshTokenRepository.count() shouldBe 2L
             }
 
-            test("재발급 토큰을 보관하지 않은 Apple 회원은 직접 해제하는 주소를 안내하고 로그인과 재가입을 막는다") {
+            test("재발급 토큰을 보관하지 않은 Apple 회원은 직접 해제하는 주소를 안내하고 같은 계정의 재가입을 막지 않는다") {
                 val socialId = "apple-without-credential"
                 every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } returns
                     appleTokenResponse(socialId)
@@ -1326,16 +1326,21 @@ class AuthControllerTest(
                 response.status shouldBe 200
                 data(response).path("revocationStatus").asString() shouldBe "MANUAL_REQUIRED"
                 data(response).path("revocationUrl").asString() shouldBe "https://support.apple.com/102571"
-                val unlinkTask = socialUnlinkTaskRepository.findAll().single()
-                unlinkTask.status shouldBe UnlinkTaskStatus.MANUAL_REQUIRED
-                socialUnlinkService.findReadyTaskIds().shouldNotContain(unlinkTask.id)
-                assertError(loginSocialAccount(socialId, SocialProvider.APPLE), ErrorCode.WITHDRAWAL_MANUAL_REQUIRED)
-                val signUpRequest = signUpRequestFixture(loginRequestWithAttempt(SocialProvider.APPLE, socialId))
-                assertError(signUp(signUpRequest), ErrorCode.WITHDRAWAL_MANUAL_REQUIRED)
-                userRepository.count() shouldBe 0L
 
-                // 거절될 가입에는 한 번만 쓸 수 있는 인가 코드를 교환하지 않는다. 교환은 처음 가입할 때 한 번뿐이다.
-                verify(exactly = 1) {
+                // 서버가 해제할 수 없는 연결이라 작업을 남기지 않는다. 남기면 자동으로 풀리지 않아 재가입을 계속 막는다.
+                // 다시 가입하는 과정의 로그인은 200, 가입은 201이어야 한다.
+                socialUnlinkTaskRepository.count() shouldBe 0L
+                signUpAndGetTokens(socialId, provider = SocialProvider.APPLE).accessToken.shouldNotBeBlank()
+                userRepository.count() shouldBe 1L
+                socialCredentialRepository.count() shouldBe 1L
+            }
+
+            test("닉네임이 이미 쓰여 거절될 Apple 가입은 한 번만 쓸 수 있는 인가 코드를 교환하지 않는다") {
+                signUpAndGetTokens("kakao-nickname-owner", "겹치는 수달")
+                val loginRequest = loginRequestWithAttempt(SocialProvider.APPLE, "apple-nickname")
+
+                assertError(signUp(signUpRequestFixture(loginRequest, "겹치는 수달")), ErrorCode.NICKNAME_TAKEN)
+                verify(exactly = 0) {
                     restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java)
                 }
             }
