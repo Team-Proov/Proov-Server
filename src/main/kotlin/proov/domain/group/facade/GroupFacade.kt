@@ -169,7 +169,8 @@ class GroupFacade(
         groupId: String,
         groupMemberId: String,
     ): InviteCodeResponse {
-        // 모임 잠금을 기다리는 사이 시간이 흘러도 기록을 숨긴 시각은 요청에 진입한 시각으로 남긴다.
+        // 공약과 인증, 응원을 숨긴 시각은 모임 잠금을 기다린 시간과 관계없이 요청에 진입한 시각으로 남긴다.
+        // 참여 행은 엔티티의 @SQLDelete가 DB의 statement_timestamp()로 삭제 시각을 따로 남긴다.
         val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
         userService.getById(userId)
 
@@ -193,7 +194,8 @@ class GroupFacade(
         userId: String,
         groupId: String,
     ) {
-        // 모임 잠금을 기다리는 사이 시간이 흘러도 기록을 숨긴 시각은 요청에 진입한 시각으로 남긴다.
+        // 공약과 인증, 응원을 숨긴 시각은 모임 잠금을 기다린 시간과 관계없이 요청에 진입한 시각으로 남긴다.
+        // 참여 행은 엔티티의 @SQLDelete가 DB의 statement_timestamp()로 삭제 시각을 따로 남긴다.
         val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
         userService.getById(userId)
 
