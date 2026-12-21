@@ -1,8 +1,8 @@
 package proov.domain.group.dto.response
 
-import proov.domain.s3.dto.response.ImageResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.InviteCodeInfoProjection
+import proov.domain.s3.dto.response.ImageResponse
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 

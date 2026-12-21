@@ -1,9 +1,9 @@
 package proov.domain.group.dto.response
 
-import proov.domain.s3.dto.response.ImageResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
+import proov.domain.s3.dto.response.ImageResponse
 import java.time.Instant
 
 class GroupListResponse private constructor(
@@ -17,8 +17,13 @@ class GroupListResponse private constructor(
         ): GroupListResponse {
             val promisesByGroup = promises.groupBy { it.groupId }
 
-            val groups = summaries.map {
-                GroupSummary.from(it, promisesByGroup[it.groupId].orEmpty(), coverImages[it.groupId])
+            // 대표 이미지가 없는 모임은 coverImages에 없어 null이 된다.
+            val groups = summaries.map { summary ->
+                GroupSummary.from(
+                    summary,
+                    promisesByGroup[summary.groupId].orEmpty(),
+                    coverImages[summary.groupId],
+                )
             }
 
             return GroupListResponse(groups)

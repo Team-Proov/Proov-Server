@@ -2,9 +2,6 @@ package proov.domain.group.facade
 
 import proov.domain.promise.service.PromiseService
 import proov.domain.group.dto.response.GroupLeavePreviewResponse
-import proov.domain.s3.service.S3Service
-import proov.domain.s3.enums.ImageTargetType
-import proov.domain.s3.dto.response.ImageResponse
 import java.time.Clock
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -23,6 +20,9 @@ import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
+import proov.domain.s3.dto.response.ImageResponse
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
 import proov.global.common.time.TimeZones
 import proov.global.exception.ErrorCode
@@ -60,8 +60,9 @@ class GroupFacade(
         command: GetInviteCodeInfoCommand,
     ): InviteCodeInfoResponse {
         val inviteCodeInfo = groupService.getInviteCodeInfo(userId, command)
+        val coverImage = getCoverImage(inviteCodeInfo.targetGroup.id)
 
-        return InviteCodeInfoResponse.from(inviteCodeInfo, getCoverImage(inviteCodeInfo.targetGroup.id))
+        return InviteCodeInfoResponse.from(inviteCodeInfo, coverImage)
     }
 
     // 회원 확인부터 입장 판정과 참여 저장까지 한 트랜잭션으로 묶고, 모임 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -103,7 +104,9 @@ class GroupFacade(
             GroupStatus.ENDED -> emptyList()
         }
 
-        val coverImages = getImages(ImageTargetType.GROUP_COVER, groupSummaries.map { it.groupId })
+        // 대표 이미지는 모임 수와 관계없이 한 번에 읽는다. 기본 이미지를 쓰는 모임은 결과에 없다.
+        val groupIds = groupSummaries.map { it.groupId }
+        val coverImages = getImages(ImageTargetType.GROUP_COVER, groupIds)
 
         return GroupListResponse.from(groupSummaries, promiseAchievements, coverImages)
     }
@@ -123,7 +126,8 @@ class GroupFacade(
 
         // 사진은 대상 종류별로 한 번씩 읽어 참여자가 늘어도 조회 횟수가 같다.
         val coverImage = getCoverImage(groupId)
-        val profileImages = getImages(ImageTargetType.PROFILE, memberProfiles.map { it.userId })
+        val memberUserIds = memberProfiles.map { it.userId }
+        val profileImages = getImages(ImageTargetType.PROFILE, memberUserIds)
 
         return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, coverImage, profileImages)
     }
@@ -156,7 +160,9 @@ class GroupFacade(
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
-        val images = getImages(ImageTargetType.VERIFICATION, verificationPage.items.map { it.verificationId })
+        // 이 페이지 인증의 사진을 한 번에 읽는다. 사진이 없는 인증은 결과에 없다.
+        val verificationIds = verificationPage.items.map { it.verificationId }
+        val images = getImages(ImageTargetType.VERIFICATION, verificationIds)
 
         return GroupVerificationListResponse.from(verificationPage, images)
     }
@@ -201,7 +207,9 @@ class GroupFacade(
     private fun getCoverImage(
         groupId: String,
     ): ImageResponse? {
-        return getImages(ImageTargetType.GROUP_COVER, listOf(groupId))[groupId]
+        val groupIds = listOf(groupId)
+
+        return getImages(ImageTargetType.GROUP_COVER, groupIds)[groupId]
     }
 
     // 여기서 다루는 대상은 사진을 한 장만 가지므로 대상 ID마다 첫 장을 쓴다.
