@@ -1768,8 +1768,8 @@ class GroupControllerTest(
                     val group = data(create(owner, createGroupRequestFixture(capacity = 2)))
                     join(friend, group.code(), group.id()).status shouldBe 200
                     val formerGroupMemberId = groupMemberId(group.id(), friend)
-                    val formerPromiseId = createMemberPromiseRecord(formerGroupMemberId)
-                    val formerVerificationId = createMemberVerificationRecord(formerPromiseId)
+                    val formerPromiseId = createPromise(formerGroupMemberId, "책 읽기")
+                    val formerVerificationId = createVerification(formerPromiseId)
                     val formerCheerId = createCheer(owner, formerPromiseId)
                     val newInviteCode = data(expelGroupMember(owner, group.id(), formerGroupMemberId)).code()
 
@@ -1795,7 +1795,7 @@ class GroupControllerTest(
                     val group = data(create(owner))
                     join(friend, group.code(), group.id()).status shouldBe 200
                     val friendGroupMemberId = groupMemberId(group.id(), friend)
-                    val promiseId = createMemberPromiseRecord(friendGroupMemberId)
+                    val promiseId = createPromise(friendGroupMemberId, "책 읽기")
                     clearMocks(codeGenerator)
                     every { codeGenerator.generate() } returns group.code()
 
@@ -1844,8 +1844,8 @@ class GroupControllerTest(
                         val group = data(create(owner))
                         join(friend, group.code(), group.id()).status shouldBe 200
                         val friendGroupMemberId = groupMemberId(group.id(), friend)
-                        val promiseId = createMemberPromiseRecord(friendGroupMemberId)
-                        val verificationId = createMemberVerificationRecord(promiseId)
+                        val promiseId = createPromise(friendGroupMemberId, "책 읽기")
+                        val verificationId = createVerification(promiseId)
                         val body = if (method == HttpMethod.PUT) promiseUpdateRequest() else null
 
                         val (expelled, rejectedWrite) = sendWhileGroupLocked(
@@ -1873,7 +1873,7 @@ class GroupControllerTest(
                     val group = data(create(owner))
                     join(friend, group.code(), group.id()).status shouldBe 200
                     val friendGroupMemberId = groupMemberId(group.id(), friend)
-                    val promiseId = createMemberPromiseRecord(friendGroupMemberId)
+                    val promiseId = createPromise(friendGroupMemberId, "책 읽기")
 
                     val (revised, expelled) = sendWhileGroupLocked(
                         group.id(),
@@ -1912,7 +1912,7 @@ class GroupControllerTest(
                     val group = data(create(owner, createGroupRequestFixture(capacity = 2)))
                     join(friend, group.code(), group.id()).status shouldBe 200
                     val formerGroupMemberId = groupMemberId(group.id(), friend)
-                    val formerPromiseId = createMemberPromiseRecord(formerGroupMemberId)
+                    val formerPromiseId = createPromise(formerGroupMemberId, "책 읽기")
 
                     leaveGroup(friend, group.id()).status shouldBe 200
 
@@ -1993,9 +1993,9 @@ class GroupControllerTest(
                         val friend = createUser()
                         val group = data(create(owner))
                         join(friend, group.code(), group.id()).status shouldBe 200
-                        val ownerPromiseId = createMemberPromiseRecord(groupMemberId(group.id(), owner))
-                        val ownerVerificationId = createMemberVerificationRecord(ownerPromiseId)
-                        sendCheer(friend, "/api/v1/promises/$ownerPromiseId/cheers").status shouldBe 201
+                        val ownerPromiseId = createPromise(groupMemberId(group.id(), owner), "책 읽기")
+                        val ownerVerificationId = createVerification(ownerPromiseId)
+                        sendPromiseCheer(friend, ownerPromiseId)
                         sendCheer(friend, "/api/v1/verifications/$ownerVerificationId/cheers").status shouldBe 201
 
                         val inviteCode = if (removal == "나가기") {
@@ -2009,7 +2009,7 @@ class GroupControllerTest(
                         // 나가며 숨겨진 응원은 버튼 상태에도 중복 판정에도 남지 않는다.
                         friendPromises(friend, group.id()).cheeredTodayByPromiseId() shouldBe mapOf(ownerPromiseId to false)
                         data(requestReadEndpoint(friend, "/api/v1/verifications/$ownerVerificationId")).path("cheered").asBoolean() shouldBe false
-                        sendCheer(friend, "/api/v1/promises/$ownerPromiseId/cheers").status shouldBe 201
+                        sendPromiseCheer(friend, ownerPromiseId)
                         sendCheer(friend, "/api/v1/verifications/$ownerVerificationId/cheers").status shouldBe 201
 
                         // 다시 보낸 응원끼리는 이전과 같이 하루 한 번, 인증마다 한 번으로 막는다.
@@ -2023,7 +2023,7 @@ class GroupControllerTest(
                 test("종료된 모임에서는 내보내기와 나가기를 409로 거절하고 참여와 기록, 초대 코드를 그대로 둔다") {
                     val records = createGroupRecords()
                     val recordIdsBefore = activeRecordIds()
-                    markGroupEnded(records.groupId)
+                    endGroup(records.groupId, clock.instant())
 
                     assertError(expelGroupMember(records.ownerId, records.groupId, records.friendGroupMemberId), ErrorCode.GROUP_ENDED)
                     assertError(leaveGroup(records.friendId, records.groupId), ErrorCode.GROUP_ENDED)
@@ -2159,25 +2159,25 @@ class GroupControllerTest(
         val friendOtherGroupMemberId = groupMemberId(otherGroup.id(), friend)
 
         // friend가 이 모임에 남긴 공약과 인증이다. 삭제한 공약은 인증, 응원과 함께 이미 숨겨져 세지 않는다.
-        val verifiedPromiseId = createMemberPromiseRecord(friendGroupMemberId)
-        val emptyPromiseId = createMemberPromiseRecord(friendGroupMemberId)
-        val deletedPromiseId = createMemberPromiseRecord(friendGroupMemberId)
-        val firstVerificationId = createMemberVerificationRecord(verifiedPromiseId)
-        val secondVerificationId = createMemberVerificationRecord(verifiedPromiseId)
-        createCheer(owner, deletedPromiseId, createMemberVerificationRecord(deletedPromiseId))
+        val verifiedPromiseId = createPromise(friendGroupMemberId, "책 읽기")
+        val emptyPromiseId = createPromise(friendGroupMemberId, "책 읽기")
+        val deletedPromiseId = createPromise(friendGroupMemberId, "책 읽기")
+        val firstVerificationId = createVerification(verifiedPromiseId)
+        val secondVerificationId = createVerification(verifiedPromiseId)
+        createCheer(owner, deletedPromiseId, createVerification(deletedPromiseId))
         call(HttpMethod.DELETE, "/api/v1/promises/$deletedPromiseId", friend).status shouldBe 200
 
         // 같은 모임의 다른 참여자가 남긴 기록이다. friend가 보낸 응원만 friend와 함께 사라진다.
-        val ownerPromiseId = createMemberPromiseRecord(groupMemberId(group.id(), owner))
-        val ownerVerificationId = createMemberVerificationRecord(ownerPromiseId)
-        val peerPromiseId = createMemberPromiseRecord(groupMemberId(group.id(), peer))
+        val ownerPromiseId = createPromise(groupMemberId(group.id(), owner), "책 읽기")
+        val ownerVerificationId = createVerification(ownerPromiseId)
+        val peerPromiseId = createPromise(groupMemberId(group.id(), peer), "책 읽기")
         createCheer(peer, ownerPromiseId)
         createCheer(owner, peerPromiseId)
 
         // friend가 다른 모임에서 주고받은 기록은 이 모임을 나가도 남는다.
-        val otherGroupPromiseId = createMemberPromiseRecord(friendOtherGroupMemberId)
-        createCheer(owner, otherGroupPromiseId, createMemberVerificationRecord(otherGroupPromiseId))
-        createCheer(friend, createMemberPromiseRecord(groupMemberId(otherGroup.id(), owner)))
+        val otherGroupPromiseId = createPromise(friendOtherGroupMemberId, "책 읽기")
+        createCheer(owner, otherGroupPromiseId, createVerification(otherGroupPromiseId))
+        createCheer(friend, createPromise(groupMemberId(otherGroup.id(), owner), "책 읽기"))
 
         val receivedCheerIds = setOf(
             createCheer(owner, verifiedPromiseId),
@@ -2191,8 +2191,8 @@ class GroupControllerTest(
         )
 
         // 이미 삭제된 응원은 받은 응원과 보낸 응원 어느 쪽에도 세지 않는다.
-        deleteCheer(createCheer(owner, emptyPromiseId))
-        deleteCheer(createCheer(friend, peerPromiseId))
+        softDelete(Cheer::class.java, createCheer(owner, emptyPromiseId))
+        softDelete(Cheer::class.java, createCheer(friend, peerPromiseId))
 
         return GroupRecordsFixture(
             ownerId = owner,
@@ -2237,17 +2237,6 @@ class GroupControllerTest(
         return requireNotNull(memberRepository.findByGroupIdAndUserId(groupId, userId)).id
     }
 
-    private fun createMemberPromiseRecord(
-        groupMemberId: String,
-    ): String {
-        return transactions.execute {
-            val promise = Promise.create(groupMemberId, "책 읽기", 7, 1, today, today.plusDays(27), today)
-            entityManager.persist(promise)
-
-            promise.id
-        }
-    }
-
     // createPromise가 저장한 시작일과 기간을 그대로 보내고 제목만 바꾼다.
     private fun promiseUpdateRequest(): Map<String, Any> {
         return mapOf(
@@ -2258,19 +2247,6 @@ class GroupControllerTest(
             "endsOn" to today.plusDays(27).toString(),
             "verificationMethods" to listOf("TEXT"),
         )
-    }
-
-    private fun createMemberVerificationRecord(
-        promiseId: String,
-    ): String {
-        return transactions.execute {
-            val verifiedAt = clock.instant()
-            val verifiedOn = verifiedAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-            val verification = Verification.create(promiseId, "오늘도 책을 읽고 인증 기록을 남겼어요", verifiedAt, verifiedOn)
-            entityManager.persist(verification)
-
-            verification.id
-        }
     }
 
     // 공약 응원은 보낸 사람과 공약이 같으면 하루 한 번이라, 응원마다 다른 날짜를 써서 여러 건을 만든다.
@@ -2298,12 +2274,6 @@ class GroupControllerTest(
 
             cheer.id
         }
-    }
-
-    private fun deleteCheer(
-        cheerId: String,
-    ) {
-        transactions.executeWithoutResult { entityManager.remove(entityManager.find(Cheer::class.java, cheerId)) }
     }
 
     private fun isDeleted(
