@@ -71,7 +71,11 @@ class GroupFacade(
 
         // 먼저 현재 참여한 모임을 고른다. 참여 모임이 없으면 공약 조회도 보내지 않는다.
         val groupSummaries = groupService.getJoinedGroupSummaries(userId, status)
-        val promiseAchievements = groupService.getGroupPromiseAchievements(groupSummaries.map { it.groupId })
+        // 종료된 모임 탭은 달성률을 보여 주지 않으므로 공약과 인증 수를 읽지 않는다.
+        val promiseAchievements = when (status) {
+            GroupStatus.ONGOING -> groupService.getGroupPromiseAchievements(groupSummaries.map { it.groupId })
+            GroupStatus.ENDED -> emptyList()
+        }
 
         return GroupListResponse.from(groupSummaries, promiseAchievements)
     }
