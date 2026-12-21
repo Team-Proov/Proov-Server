@@ -52,10 +52,12 @@ class ArchitectureTest :
                 .check(productionClasses)
         }
 
+        // 등록된 빈은 JPAQueryFactory이고 JPAExpressions, JPAQuery도 직접 쓸 수 있어 querydsl-jpa 패키지 전체를 막는다.
+        // Q 타입과 @QueryProjection 생성 클래스는 com.querydsl.core만 참조해 이 검사에 걸리지 않는다.
         test("Querydsl 조회 구현은 RepositoryCustomImpl로 이름 짓는다") {
             noClasses().that().resideInAPackage("proov.domain..")
                 .and().haveSimpleNameNotEndingWith("RepositoryCustomImpl")
-                .should().dependOnClassesThat().haveFullyQualifiedName("com.querydsl.jpa.JPQLQueryFactory")
+                .should().dependOnClassesThat().resideInAPackage("com.querydsl.jpa..")
                 .check(productionClasses)
         }
 
