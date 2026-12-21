@@ -436,15 +436,16 @@ class HomeControllerTest(
         }
 
         context("GET /api/v1/home/promises") {
-            test("모임과 공약이 없는 신규 회원은 오늘 날짜와 빈 목록을 받는다") {
-                val response = promises(createUser())
+            test("모임과 공약이 없는 신규 회원은 조회한 기간과 빈 목록을 받는다") {
+                val response = promises(createUser(), "2026-12-16", "2026-12-16")
 
-                response.properties().map { it.key }.toSet() shouldBe setOf("today", "promises")
-                response.path("today").asString() shouldBe "2026-12-16"
+                response.properties().map { it.key }.toSet() shouldBe setOf("startDate", "endDate", "promises")
+                response.path("startDate").asString() shouldBe "2026-12-16"
+                response.path("endDate").asString() shouldBe "2026-12-16"
                 response.path("promises").isEmpty shouldBe true
             }
 
-            test("오늘이 기간 안인 공약만 담고 종료일과 시작일 당일도 포함한다") {
+            test("조회 기간에 기간이 걸치는 공약을 모두 담고 시작일과 종료일 당일도 포함한다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
                 createPromise(groupMemberId, today.minusDays(3), today.minusDays(1))
@@ -452,25 +453,26 @@ class HomeControllerTest(
                 val endsToday = createPromise(groupMemberId, today.minusDays(2), today)
                 val startsToday = createPromise(groupMemberId, today, today.plusDays(2))
 
-                promises(userId).path("promises").values().map { it.path("promiseId").asString() } shouldBe listOf(startsToday, endsToday)
+                promises(userId, "2026-12-16", "2026-12-16").path("promises").values().map { it.path("promiseId").asString() } shouldBe listOf(startsToday, endsToday)
             }
 
-            test("최근에 참여한 모임의 공약부터, 같은 모임 안에서는 최근에 만든 공약부터 정렬한다") {
+            test("공약을 만든 순서의 내림차순으로 정렬하고 모임 참가 순서는 쓰지 않는다") {
                 val userId = createUser()
                 val earlierGroupMemberId = joinGroup(createGroup("먼저 참여한 모임"), userId)
                 val laterGroupMemberId = joinGroup(createGroup("나중에 참여한 모임"), userId)
 
-                // 공약을 만든 순서와 관계없이 나중에 참여한 모임의 공약이 먼저 온다.
-                val firstInLaterGroup = createPromise(laterGroupMemberId, monday, monday.plusDays(6))
-                val onlyInEarlierGroup = createPromise(earlierGroupMemberId, monday, monday.plusDays(6))
-                val secondInLaterGroup = createPromise(laterGroupMemberId, monday, monday.plusDays(6))
+                // 먼저 참여한 모임의 공약을 가운데에 만들어 모임 순서와 만든 순서가 다르게 한다.
+                val first = createPromise(laterGroupMemberId, monday, monday.plusDays(6))
+                val second = createPromise(earlierGroupMemberId, monday, monday.plusDays(6))
+                val third = createPromise(laterGroupMemberId, monday, monday.plusDays(6))
+                val fourth = createPromise(earlierGroupMemberId, monday, monday.plusDays(6))
 
-                val cards = promises(userId).path("promises").values()
-                cards.map { it.path("promiseId").asString() } shouldBe listOf(secondInLaterGroup, firstInLaterGroup, onlyInEarlierGroup)
-                cards.map { it.path("groupName").asString() } shouldBe listOf("나중에 참여한 모임", "나중에 참여한 모임", "먼저 참여한 모임")
+                val cards = promises(userId, "2026-12-16", "2026-12-16").path("promises").values()
+                cards.map { it.path("promiseId").asString() } shouldBe listOf(fourth, third, second, first)
+                cards.map { it.path("groupName").asString() } shouldBe listOf("먼저 참여한 모임", "나중에 참여한 모임", "먼저 참여한 모임", "나중에 참여한 모임")
             }
 
-            test("오늘 인증 수가 하루 목표에 못 미치면 인증 전이고 목표를 채우면 완료다") {
+            test("하루를 조회하면 그날 인증 수가 하루 목표에 못 미치면 인증 전이고 목표를 채우면 완료다") {
                 val userId = createUser()
                 val groupId = createGroup("아침 모임")
                 val promiseId = createPromise(joinGroup(groupId, userId), monday, monday.plusDays(6), dailyTargetCount = 2)
@@ -478,9 +480,9 @@ class HomeControllerTest(
                 createVerification(promiseId)
 
                 // 하루 두 번이 목표인 공약에 오늘 한 번만 인증하면 아직 인증 전이다. 어제 인증은 오늘 인증 수에 넣지 않는다.
-                val pendingCard = promises(userId).path("promises").single()
+                val pendingCard = promises(userId, "2026-12-16", "2026-12-16").path("promises").single()
                 pendingCard.properties().map { it.key }.toSet() shouldBe setOf(
-                    "promiseId", "promiseTitle", "groupId", "groupName", "weeklyTargetDays", "dailyTargetCount", "todayVerificationCount", "achievementRate", "isCompletedToday",
+                    "promiseId", "promiseTitle", "groupId", "groupName", "weeklyTargetDays", "dailyTargetCount", "verificationCount", "targetCount", "achievementRate", "isCompleted",
                 )
                 pendingCard.path("promiseId").asString() shouldBe promiseId
                 pendingCard.path("promiseTitle").asString() shouldBe "책 읽기"
@@ -488,19 +490,40 @@ class HomeControllerTest(
                 pendingCard.path("groupName").asString() shouldBe "아침 모임"
                 pendingCard.path("weeklyTargetDays").asInt() shouldBe 7
                 pendingCard.path("dailyTargetCount").asInt() shouldBe 2
-                pendingCard.path("todayVerificationCount").asInt() shouldBe 1
-                pendingCard.path("isCompletedToday").asBoolean() shouldBe false
+                pendingCard.path("verificationCount").asInt() shouldBe 1
+                pendingCard.path("targetCount").asInt() shouldBe 2
+                pendingCard.path("isCompleted").asBoolean() shouldBe false
 
                 // 두 번째 인증으로 하루 목표를 채우면 완료가 되고, 목표보다 많이 인증해도 완료를 유지한다.
                 createVerification(promiseId)
-                promises(userId).path("promises").single().path("isCompletedToday").asBoolean() shouldBe true
+                promises(userId, "2026-12-16", "2026-12-16").path("promises").single().path("isCompleted").asBoolean() shouldBe true
                 createVerification(promiseId)
-                val completedCard = promises(userId).path("promises").single()
-                completedCard.path("todayVerificationCount").asInt() shouldBe 3
-                completedCard.path("isCompletedToday").asBoolean() shouldBe true
+                val completedCard = promises(userId, "2026-12-16", "2026-12-16").path("promises").single()
+                completedCard.path("verificationCount").asInt() shouldBe 3
+                completedCard.path("isCompleted").asBoolean() shouldBe true
             }
 
-            test("달성률은 공약 전체 기간의 누적 인증으로 계산하고 목표를 넘겨도 100을 넘지 않는다") {
+            test("여러 날을 조회하면 공약 기간과 겹치는 날의 목표를 합쳐 완료를 판정한다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+
+                // 월요일부터 수요일까지 공약이고 하루 한 번이 목표다. 월~금을 조회해도 겹치는 3일이 목표다.
+                val promiseId = createPromise(groupMemberId, monday, monday.plusDays(2))
+                createVerification(promiseId, noon(monday))
+                createVerification(promiseId, noon(monday.plusDays(1)))
+
+                val pending = promises(userId, "2026-12-14", "2026-12-18").path("promises").single()
+                pending.path("verificationCount").asInt() shouldBe 2
+                pending.path("targetCount").asInt() shouldBe 3
+                pending.path("isCompleted").asBoolean() shouldBe false
+
+                createVerification(promiseId)
+                val completed = promises(userId, "2026-12-14", "2026-12-18").path("promises").single()
+                completed.path("verificationCount").asInt() shouldBe 3
+                completed.path("isCompleted").asBoolean() shouldBe true
+            }
+
+            test("달성률은 조회 기간과 상관없이 공약 전체 기간의 누적 인증으로 계산하고 목표를 넘겨도 100을 넘지 않는다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
 
@@ -511,22 +534,18 @@ class HomeControllerTest(
                 val overAchieved = createPromise(groupMemberId, monday, monday.plusDays(2))
                 repeat(4) { createVerification(overAchieved, noon(monday)) }
 
-                val achievementRates = promises(userId).path("promises").values().associate { it.path("promiseId").asString() to it.path("achievementRate").asInt() }
+                val achievementRates = promises(userId, "2026-12-16", "2026-12-16").path("promises").values().associate { it.path("promiseId").asString() to it.path("achievementRate").asInt() }
                 achievementRates shouldBe mapOf(twoWeeks to 42, overAchieved to 100)
             }
 
-            test("오늘은 회원 시간대의 자정으로 나눈다") {
-                val seoulUserId = createUser()
-                val losAngelesUserId = createUser(ZoneId.of("America/Los_Angeles"))
-                createPromise(joinGroup(createGroup(), seoulUserId), monday, monday.plusDays(6))
-                val promiseId = createPromise(joinGroup(createGroup(), losAngelesUserId), monday, monday.plusDays(6))
+            test("인증은 회원 시간대의 자정으로 나눈 저장된 날짜로 센다") {
+                val userId = createUser(ZoneId.of("America/Los_Angeles"))
+                val promiseId = createPromise(joinGroup(createGroup(), userId), monday, monday.plusDays(6))
                 createVerification(promiseId, Instant.parse("2026-12-15T07:59:59.999999Z"))
                 createVerification(promiseId, Instant.parse("2026-12-15T08:00:00Z"))
 
-                promises(seoulUserId).path("today").asString() shouldBe "2026-12-16"
-                val losAngeles = promises(losAngelesUserId)
-                losAngeles.path("today").asString() shouldBe "2026-12-15"
-                losAngeles.path("promises").single().path("todayVerificationCount").asInt() shouldBe 1
+                promises(userId, "2026-12-14", "2026-12-14").path("promises").single().path("verificationCount").asInt() shouldBe 1
+                promises(userId, "2026-12-15", "2026-12-15").path("promises").single().path("verificationCount").asInt() shouldBe 1
             }
 
             test("종료된 모임, 나간 모임, 삭제된 공약과 인증, 다른 회원의 공약은 뺀다") {
@@ -553,9 +572,9 @@ class HomeControllerTest(
                 softDelete(Group::class.java, deletedGroupId)
 
                 // 남은 공약은 목표 7회 중 삭제하지 않은 인증 1회만 세어 14%다.
-                val card = promises(userId).path("promises").single()
+                val card = promises(userId, "2026-12-16", "2026-12-16").path("promises").single()
                 card.path("promiseId").asString() shouldBe visiblePromise
-                card.path("todayVerificationCount").asInt() shouldBe 1
+                card.path("verificationCount").asInt() shouldBe 1
                 card.path("achievementRate").asInt() shouldBe 14
             }
 
@@ -564,19 +583,38 @@ class HomeControllerTest(
                 val groupMemberId = joinGroup(createGroup(), userId)
                 repeat(10) { createVerification(createPromise(groupMemberId, LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 20))) }
 
-                statementCount { promises(userId).path("promises").size() shouldBe 10 } shouldBe 3L
+                statementCount { promises(userId, "2026-12-14", "2026-12-20").path("promises").size() shouldBe 10 } shouldBe 3L
+            }
+
+            test("기간이 31일을 넘거나 종료일이 시작일보다 빠르거나 날짜가 없거나 형식이 틀리면 400으로 응답한다") {
+                val userId = createUser()
+                val invalidQueries = listOf(
+                    "startDate=2026-12-01&endDate=2027-01-01",
+                    "startDate=2026-12-16&endDate=2026-12-15",
+                    "startDate=2026-12-01",
+                    "",
+                    "startDate=2026-12-01&endDate=tomorrow",
+                )
+
+                for (query in invalidQueries) {
+                    val response = request("/api/v1/home/promises?$query", userId)
+                    response.status shouldBe 400
+                    jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "INVALID_INPUT"
+                }
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
-                assertUnauthorized("/api/v1/home/promises")
+                assertUnauthorized("/api/v1/home/promises?startDate=2026-12-16&endDate=2026-12-16")
             }
         }
     }
 
     private fun promises(
         userId: String,
+        startDate: String,
+        endDate: String,
     ): JsonNode {
-        return data("/api/v1/home/promises", userId)
+        return data("/api/v1/home/promises?startDate=$startDate&endDate=$endDate", userId)
     }
 
     private fun assertUnauthorized(

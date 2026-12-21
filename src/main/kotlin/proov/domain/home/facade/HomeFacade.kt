@@ -62,15 +62,18 @@ class HomeFacade(
         return HomeCalendarResponse.from(command.period, promises, verifications)
     }
 
+    // 조회 기간은 앱이 정해 보낸다. 공약 카드마다 그 기간의 인증 수와 완료 여부를 함께 계산해 내려준다.
     @Transactional(readOnly = true)
-    fun getTodayPromises(
+    fun getPromises(
         userId: String,
+        command: GetHomePeriodCommand,
     ): HomePromiseListResponse {
-        val today = getToday(userId)
-        val promises = homeService.getPromises(userId, today..today)
-        val verifications = homeService.getVerifications(promises.map { it.promise.id }, today..today)
+        userService.getById(userId)
 
-        return HomePromiseListResponse.from(today, promises, verifications)
+        val promises = homeService.getPromises(userId, command.period)
+        val verifications = homeService.getVerifications(promises.map { it.promise.id }, command.period)
+
+        return HomePromiseListResponse.from(command.period, promises, verifications)
     }
 
     // 여러 조회를 거치는 사이 자정이 지나도 한 요청의 오늘은 진입한 시각으로 한 번만 정한다.
