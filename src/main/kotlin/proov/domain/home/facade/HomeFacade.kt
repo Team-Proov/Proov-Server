@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.home.dto.response.HomePromiseListResponse
 import proov.domain.home.dto.command.GetHomePeriodCommand
-import proov.domain.home.dto.response.HomeCalendarResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.HomeWeeklyAchievementResponse
 import proov.domain.home.service.HomeService
@@ -21,7 +20,7 @@ class HomeFacade(
     private val homeService: HomeService,
     private val clock: Clock,
 ) {
-    // 오늘 인증 현황이다. 공약을 읽지 않고 회원의 오늘 인증만 한 번에 읽는다.
+    // 오늘 날짜와 오늘 인증한 공약 수다. 공약을 읽지 않고 회원의 오늘 인증만 한 번에 읽는다.
     @Transactional(readOnly = true)
     fun getTodayVerification(
         userId: String,
@@ -32,34 +31,15 @@ class HomeFacade(
         return HomeTodayVerificationResponse.from(today, todayVerifications)
     }
 
-    // 날짜를 생략하면 오늘이 속한 주다. 주는 월요일부터 일요일까지로 고정한다.
+    // 이번 주는 회원 시간대의 오늘이 속한 월요일부터 일요일까지로 고정한다.
     @Transactional(readOnly = true)
     fun getWeeklyAchievement(
         userId: String,
-        date: LocalDate?,
     ): HomeWeeklyAchievementResponse {
-        // 날짜를 보내면 오늘을 구하지 않으므로 회원 확인을 따로 한다.
-        if (date != null) {
-            userService.getById(userId)
-        }
-        val baseDate = date ?: getToday(userId)
-        val week = baseDate.with(DayOfWeek.MONDAY)..baseDate.with(DayOfWeek.SUNDAY)
+        val today = getToday(userId)
+        val thisWeek = today.with(DayOfWeek.MONDAY)..today.with(DayOfWeek.SUNDAY)
 
-        return HomeWeeklyAchievementResponse.from(week, homeService.getPromises(userId, week))
-    }
-
-    // 기간의 날짜는 앱이 정해 보내며 인증의 저장된 현지 날짜와 비교하므로 시간대 변환이 없다.
-    @Transactional(readOnly = true)
-    fun getCalendar(
-        userId: String,
-        command: GetHomePeriodCommand,
-    ): HomeCalendarResponse {
-        userService.getById(userId)
-
-        val promises = homeService.getPromises(userId, command.period)
-        val verifications = homeService.getVerifications(promises.map { it.promise.id }, command.period)
-
-        return HomeCalendarResponse.from(command.period, promises, verifications)
+        return HomeWeeklyAchievementResponse.from(thisWeek, homeService.getPromises(userId, thisWeek))
     }
 
     // 조회 기간은 앱이 정해 보낸다. 공약 카드마다 그 기간의 인증 수와 완료 여부를 함께 계산해 내려준다.
