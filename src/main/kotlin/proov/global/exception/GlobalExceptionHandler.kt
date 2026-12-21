@@ -2,7 +2,7 @@ package proov.global.exception
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.github.oshai.kotlinlogging.Level
-import io.micrometer.core.instrument.Metrics
+import io.micrometer.core.instrument.MeterRegistry
 import org.hibernate.exception.ConstraintViolationException
 import org.hibernate.exception.JDBCConnectionException
 import org.springframework.dao.DataAccessResourceFailureException
@@ -31,8 +31,11 @@ import org.springframework.web.ErrorResponse as SpringErrorResponse
 private val log = KotlinLogging.logger {}
 
 // MVC와 Security에서 전달한 예외를 같은 오류 응답으로 변환한다.
+// 실패 횟수는 Spring Boot가 구성한 MeterRegistry에 기록해 /actuator/prometheus로 내보낸다.
 @RestControllerAdvice
-class GlobalExceptionHandler {
+class GlobalExceptionHandler(
+    private val meterRegistry: MeterRegistry,
+) {
     // 도메인에서 던진 커스텀 예외
     @ExceptionHandler(CustomException::class)
     fun handleCustomException(
@@ -240,7 +243,7 @@ class GlobalExceptionHandler {
         // 요청 내용에 따라 시계열 종류가 늘어나지 않게 한다.
         val codeTag = (errorCode as? ErrorCode)?.name ?: UNLISTED_ERROR_CODE
         val statusTag = statusCode.toString()
-        Metrics.counter(API_ERRORS_METRIC, "code", codeTag, "status", statusTag).increment()
+        meterRegistry.counter(API_ERRORS_METRIC, "code", codeTag, "status", statusTag).increment()
     }
 
     // 예외와 원인 예외의 타입 이름과 호출 스택만 이어 붙인다. 원인 체인과 호출 스택이 길어도 로그 한 건이 끝없이 커지지 않게 개수를 제한한다.
