@@ -1,5 +1,6 @@
 package proov.global.config
 
+import io.hypersistence.tsid.TSID
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
@@ -13,6 +14,13 @@ import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import proov.common.IntegrationSpec
+import proov.domain.auth.component.RandomTokenGenerator
+import proov.domain.auth.entity.RefreshToken
+import proov.domain.auth.repository.RefreshTokenRepository
+import proov.domain.user.repository.UserRepository
+import proov.fixtures.userFixture
+import proov.global.auth.jwt.components.AccessTokenGenerator
+import java.time.Instant
 
 @ApplyExtension(SpringExtension::class)
 @TestPropertySource(
@@ -23,6 +31,9 @@ import proov.common.IntegrationSpec
 )
 class MetricsEndpointTest(
     @Autowired private val mockMvc: MockMvc,
+    @Autowired private val accessTokenGenerator: AccessTokenGenerator,
+    @Autowired private val userRepository: UserRepository,
+    @Autowired private val refreshTokenRepository: RefreshTokenRepository,
 ) : IntegrationSpec() {
     init {
         context("GET /actuator/prometheus 접근 제한") {
@@ -41,12 +52,16 @@ class MetricsEndpointTest(
                 scrape("another-collector", PASSWORD).status shouldBe 401
             }
 
-            test("앱 사용자의 Bearer 토큰으로는 열 수 없다") {
-                val response = mockMvc.get(METRICS_PATH) {
-                    header(HttpHeaders.AUTHORIZATION, "Bearer any-access-token")
-                }.andReturn().response
+            test("앱 사용자에게 발급한 Access Token으로는 열 수 없고 Basic 인증을 요구한다") {
+                val accessToken = issueAccessToken()
+
+                // 같은 토큰이 앱 API에서는 통과하는 유효한 토큰인지 먼저 확인한다.
+                getWithToken(PROTECTED_API_PATH, accessToken).status shouldBe 200
+
+                val response = getWithToken(METRICS_PATH, accessToken)
 
                 response.status shouldBe 401
+                response.getHeader(HttpHeaders.WWW_AUTHENTICATE).orEmpty().shouldStartWith("Basic")
             }
 
             test("상태 확인 경로는 인증 없이 열려 있다") {
@@ -90,6 +105,30 @@ class MetricsEndpointTest(
         return mockMvc.get(METRICS_PATH) {
             with(httpBasic(username, password))
         }.andReturn().response
+    }
+
+    private fun getWithToken(
+        path: String,
+        token: String,
+    ): MockHttpServletResponse {
+        return mockMvc.get(path) {
+            header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+        }.andReturn().response
+    }
+
+    // 회원과 로그인 세션을 저장하고 로그인 API와 같은 발급기로 Access Token을 만든다.
+    private fun issueAccessToken(): String {
+        val user = userRepository.saveAndFlush(userFixture())
+        val session = refreshTokenRepository.saveAndFlush(
+            RefreshToken.create(
+                userId = user.id,
+                sessionId = TSID.Factory.getTsid().toString(),
+                tokenHash = RandomTokenGenerator.hash(RandomTokenGenerator.generate()),
+                expiresAt = Instant.now().plusSeconds(3600),
+            ),
+        )
+
+        return accessTokenGenerator.generate(session.userId, session.sessionId, session.expiresAt).value
     }
 
     // 지표 응답에서 UNAUTHORIZED 오류 횟수 한 줄을 찾아 값을 읽는다.
