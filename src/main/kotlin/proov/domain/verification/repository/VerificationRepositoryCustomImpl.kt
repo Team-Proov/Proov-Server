@@ -4,7 +4,6 @@ import com.querydsl.core.group.GroupBy
 import com.querydsl.core.types.Predicate
 import com.querydsl.jpa.JPAExpressions
 import com.querydsl.jpa.JPQLQueryFactory
-import java.time.LocalDate
 import proov.domain.cheer.entity.QCheer
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
@@ -21,6 +20,7 @@ import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
+import java.time.LocalDate
 
 class VerificationRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
