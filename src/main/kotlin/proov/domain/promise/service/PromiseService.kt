@@ -18,6 +18,7 @@ import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 
@@ -157,13 +158,33 @@ class PromiseService(
     ): PromiseDetailWithStatistics {
         // 조회하는 사이 자정이 지나도 요청에 진입한 시각으로 연속 인증의 오늘을 한 번만 정한다.
         val requestedAt = clock.instant()
-        val detail = getPromiseDetail(viewerUserId, promiseId)
 
+        return withStatistics(getPromiseDetail(viewerUserId, promiseId), requestedAt)
+    }
+
+    // 작성자 본인만 읽을 수 있는 상세다. 같은 모임의 다른 참여자는 권한 오류로, 모임 밖 회원과 없는 공약은 조회 오류로 응답한다.
+    fun getAuthorPromiseDetailWithStatistics(
+        userId: String,
+        promiseId: String,
+    ): PromiseDetailWithStatistics {
+        val requestedAt = clock.instant()
+        val detail = getPromiseDetail(userId, promiseId)
+        if (detail.authorUserId != userId) {
+            throw CustomException(ErrorCode.FORBIDDEN)
+        }
+
+        return withStatistics(detail, requestedAt)
+    }
+
+    private fun withStatistics(
+        detail: PromiseDetailProjection,
+        requestedAt: Instant,
+    ): PromiseDetailWithStatistics {
         // 인증은 공약 작성자만 남기므로 "오늘"도 작성자의 시간대로 정한다. 같은 모임의 친구가 봐도 작성자가 보는 값과 같다.
         // 지난 인증의 날짜는 인증할 때 작성자 시간대로 저장해 둔 값을 읽어서, 같은 기준으로 날짜를 비교한다.
         val today = requestedAt.atZone(detail.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
-        return PromiseDetailWithStatistics(detail, getVerificationStatistics(promiseId, detail.promise.dailyTargetCount, today))
+        return PromiseDetailWithStatistics(detail, getVerificationStatistics(detail.promise.id, detail.promise.dailyTargetCount, today))
     }
 
     private fun getPromiseDetail(

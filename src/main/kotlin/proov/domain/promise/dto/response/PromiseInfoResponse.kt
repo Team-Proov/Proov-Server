@@ -3,11 +3,10 @@ package proov.domain.promise.dto.response
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.dto.projection.PromiseDetailProjection
-import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import java.time.LocalDate
 
-// 공약 상세 화면의 상세 정보 탭이다. 현재 상태와 인증 주기, 공약 기간, 인증 방식, 남은 수정 횟수를 담는다.
+// 공약 상세 화면의 상세 정보 탭이다. 작성자 본인만 조회하며 현재 상태와 인증 주기, 공약 기간, 인증 방식을 담는다.
 class PromiseInfoResponse private constructor(
     val promiseId: String,
     val ownerNickname: String,
@@ -16,8 +15,6 @@ class PromiseInfoResponse private constructor(
     val endsOn: LocalDate,
     val weeklyTargetDays: Int,
     val dailyTargetCount: Int,
-    val revisionCount: Int,
-    val remainingRevisionCount: Int,
 
     @field:Schema(description = "공약 작성자의 시간대 날짜 기준 오늘 남긴 인증 수. dailyTargetCount와 함께 인증 완료 화면에 쓴다")
     val todayVerificationCount: Long,
@@ -40,8 +37,6 @@ class PromiseInfoResponse private constructor(
                 endsOn = promise.endsOn,
                 weeklyTargetDays = promise.weeklyTargetDays,
                 dailyTargetCount = promise.dailyTargetCount,
-                revisionCount = promise.revisionCount,
-                remainingRevisionCount = Promise.MAX_REVISIONS - promise.revisionCount,
                 todayVerificationCount = verificationStatistics.todayVerificationCount,
                 thisWeekAchievedDays = verificationStatistics.thisWeekAchievedDays,
             )

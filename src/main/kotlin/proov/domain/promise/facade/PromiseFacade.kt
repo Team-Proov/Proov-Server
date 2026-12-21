@@ -146,7 +146,7 @@ class PromiseFacade(
         promiseId: String,
     ): PromiseInfoResponse {
         userService.getById(userId)
-        val (promiseDetail, verificationStatistics) = promiseService.getPromiseDetailWithStatistics(userId, promiseId)
+        val (promiseDetail, verificationStatistics) = promiseService.getAuthorPromiseDetailWithStatistics(userId, promiseId)
 
         return PromiseInfoResponse.from(promiseDetail, verificationStatistics)
     }

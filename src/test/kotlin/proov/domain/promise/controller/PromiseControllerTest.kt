@@ -646,7 +646,7 @@ class PromiseControllerTest(
                 val info = getPromiseInfo(owner.id, promiseId)
                 info.properties().map { it.key }.toSet() shouldBe setOf(
                     "promiseId", "ownerNickname", "verificationMethods", "startsOn", "endsOn", "weeklyTargetDays", "dailyTargetCount",
-                    "revisionCount", "remainingRevisionCount", "todayVerificationCount", "thisWeekAchievedDays",
+                    "todayVerificationCount", "thisWeekAchievedDays",
                 )
                 info.path("promiseId").asString() shouldBe promiseId
                 info.path("ownerNickname").asString() shouldBe "owner"
@@ -655,21 +655,24 @@ class PromiseControllerTest(
                 info.path("endsOn").asString() shouldBe "2027-01-08"
                 info.path("weeklyTargetDays").asInt() shouldBe 7
                 info.path("dailyTargetCount").asInt() shouldBe 1
-                info.path("revisionCount").asInt() shouldBe 0
-                info.path("remainingRevisionCount").asInt() shouldBe 3
                 info.path("todayVerificationCount").asLong() shouldBe 0L
                 info.path("thisWeekAchievedDays").asInt() shouldBe 0
             }
 
-            test("같은 모임 친구는 조회할 수 있지만 isMine은 false이고 종료된 모임의 공약도 계속 조회할 수 있다") {
+            test("같은 모임 친구는 요약만 조회할 수 있고(isMine은 false) 상세 정보는 403이며 종료된 모임의 공약도 계속 조회할 수 있다") {
                 val owner = account("owner")
                 val friend = account("friend")
                 val groupId = createDetailGroup(owner, friend)
                 val promiseId = createDetailPromise(groupId, owner.id)
 
                 getPromiseSummary(friend.id, promiseId).path("isMine").asBoolean() shouldBe false
+                val forbidden = call(HttpMethod.GET, promiseDetailPath(promiseId, "info"), friend.id)
+                forbidden.status shouldBe 403
+                jsonMapper.readTree(forbidden.contentAsByteArray).path("code").asString() shouldBe "FORBIDDEN"
+
                 transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
-                getPromiseInfo(friend.id, promiseId).path("ownerNickname").asString() shouldBe "owner"
+                getPromiseSummary(friend.id, promiseId).path("promiseId").asString() shouldBe promiseId
+                getPromiseInfo(owner.id, promiseId).path("promiseId").asString() shouldBe promiseId
             }
 
             test("모임 외부 회원과 없는 공약은 같은 404로 응답한다") {
@@ -731,9 +734,9 @@ class PromiseControllerTest(
 
                 // 조회한 친구의 서울 날짜를 오늘로 삼으면 어제인 11일에 인증이 없어 0일이 된다.
                 for (viewerId in listOf(owner.id, seoulFriend.id)) {
-                    val detail = getPromiseDetail(viewerId, promiseId)
-                    detail.path("verificationCount").asLong() shouldBe 3L
-                    detail.path("currentStreakDays").asInt() shouldBe 2
+                    val summary = getPromiseSummary(viewerId, promiseId)
+                    summary.path("verificationCount").asLong() shouldBe 3L
+                    summary.path("currentStreakDays").asInt() shouldBe 2
                 }
             }
 

@@ -78,7 +78,7 @@ class PromiseController(
 
     @Operation(
         summary = "공약 상세 정보 조회 API",
-        description = "공약 상세 화면의 상세 정보 탭에 쓰는 이번 주 달성 일수, 인증 주기, 공약 기간, 인증 방식, 남은 수정 횟수를 반환합니다. 같은 모임의 현재 참여자만 조회할 수 있습니다.",
+        description = "공약 상세 화면의 상세 정보 탭에 쓰는 이번 주 달성 일수, 인증 주기, 공약 기간, 인증 방식을 반환합니다. 작성자 본인만 조회할 수 있고 같은 모임의 다른 참여자는 403입니다.",
     )
     @GetMapping("/promises/{promiseId}/info")
     fun getPromiseInfo(
