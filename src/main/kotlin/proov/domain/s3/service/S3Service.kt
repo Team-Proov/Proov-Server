@@ -32,6 +32,7 @@ class S3Service(
     private val clock: Clock,
 ) {
     // S3로 보내기 전에 대기 상태의 기록을 먼저 커밋한다. 전송이나 응답이 중간에 끊겨도 정리 작업이 객체를 찾아 지울 수 있다.
+    // 버킷을 설정하지 않은 환경에서는 요청마다 쓰지 못할 기록이 쌓이지 않도록 저장하기 전에 거절한다.
     @Transactional
     fun reserveImage(
         userId: String,
@@ -39,6 +40,8 @@ class S3Service(
         sizeBytes: Long,
         requestedAt: Instant,
     ): Image {
+        imageStorage.checkAvailable()
+
         return imageRepository.save(
             Image.create(userId, contentType, sizeBytes, requestedAt),
         )

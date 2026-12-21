@@ -174,6 +174,11 @@ class ImageStorage(
         return deleteObjectsResponse.deleted().map { it.key() }.toSet()
     }
 
+    // 버킷을 설정하지 않은 환경이면 503 오류를 던진다. 서비스가 사진 기록을 저장하기 전에 확인해 쓰지 못할 기록을 남기지 않는다.
+    fun checkAvailable() {
+        requireBucket()
+    }
+
     // 버킷을 설정하지 않은 환경에서는 S3를 호출하거나 쓸 수 없는 주소를 만들지 않는다.
     private fun requireBucket(): String {
         if (properties.bucket.isBlank()) {
