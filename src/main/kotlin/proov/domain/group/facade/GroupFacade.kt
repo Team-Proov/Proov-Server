@@ -2,7 +2,7 @@ package proov.domain.group.facade
 
 import proov.domain.promise.service.PromiseService
 import proov.domain.group.dto.response.GroupLeavePreviewResponse
-import proov.domain.s3.service.PhotoAttachmentService
+import proov.domain.s3.service.S3Service
 import proov.domain.s3.enums.PhotoTargetType
 import proov.domain.s3.dto.response.PhotoResponse
 import java.time.Clock
@@ -35,7 +35,7 @@ class GroupFacade(
     private val groupService: GroupService,
     private val promiseService: PromiseService,
     private val clock: Clock,
-    private val photoAttachmentService: PhotoAttachmentService,
+    private val s3Service: S3Service,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
     @Transactional
@@ -49,7 +49,7 @@ class GroupFacade(
 
         // 대표 이미지를 고른 경우 모임 저장과 같은 트랜잭션에서 연결한다. 쓸 수 없는 사진이면 모임과 참여, 코드 이력도 함께 롤백된다.
         if (command.coverPhotoId != null) {
-            photoAttachmentService.attach(userId, command.coverPhotoId, PhotoTargetType.GROUP_COVER, createdGroup.groupId)
+            s3Service.attach(userId, command.coverPhotoId, PhotoTargetType.GROUP_COVER, createdGroup.groupId)
         }
 
         return createdGroup
@@ -209,6 +209,6 @@ class GroupFacade(
         targetType: PhotoTargetType,
         targetIds: List<String>,
     ): Map<String, PhotoResponse> {
-        return photoAttachmentService.readByTargets(targetType, targetIds).mapValues { it.value.first() }
+        return s3Service.readByTargets(targetType, targetIds).mapValues { it.value.first() }
     }
 }
