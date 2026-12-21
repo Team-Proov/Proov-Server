@@ -5,7 +5,7 @@ import proov.domain.s3.dto.PresignedImageUpload
 import java.time.Instant
 
 class ImageUploadUrlResponse private constructor(
-    @field:Schema(description = "올릴 사진의 ID. 업로드를 마친 뒤 프로필, 모임, 인증 API에 전달하는 값")
+    @field:Schema(description = "올릴 사진의 ID. PUT을 마치고 POST /api/v1/s3/images/{imageId}/complete로 완료를 확인받은 뒤 프로필, 모임, 인증 API에 전달하는 값")
     val imageId: String,
 
     @field:Schema(description = "파일 바이트를 그대로 PUT으로 보내는 주소. expiresAt 전에 업로드를 시작해야 함")
