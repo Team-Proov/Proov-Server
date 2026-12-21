@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import proov.domain.home.dto.command.GetHomeCalendarCommand
+import proov.domain.home.dto.command.GetHomePeriodCommand
 import proov.domain.home.dto.response.HomeCalendarResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.HomeWeeklyAchievementResponse
@@ -59,8 +59,8 @@ class HomeController(
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) startDate: LocalDate,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) endDate: LocalDate,
     ): ResponseEntity<ApiResponse<HomeCalendarResponse>> {
-        val getHomeCalendarCommand = GetHomeCalendarCommand.of(startDate, endDate)
+        val getHomePeriodCommand = GetHomePeriodCommand.of(startDate, endDate)
 
-        return ApiResponse.ok(homeFacade.getCalendar(userId, getHomeCalendarCommand))
+        return ApiResponse.ok(homeFacade.getCalendar(userId, getHomePeriodCommand))
     }
 }
