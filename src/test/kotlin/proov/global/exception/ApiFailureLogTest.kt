@@ -52,8 +52,8 @@ class ApiFailureLogTest(
                 log.formattedMessage shouldBe "API 요청 실패: 409 CONFLICT GET /test/failures/{failureId}/conflict"
                 log.keyValuePairs.associate { it.key to it.value } shouldBe mapOf(
                     "event.action" to "api.request.failed",
-                    "error.code" to "CONFLICT",
-                    "error.type" to CustomException::class.java.name,
+                    "proov.error.code" to "CONFLICT",
+                    "proov.error.type" to CustomException::class.java.name,
                     "http.response.status_code" to 409,
                     "http.request.method" to "GET",
                     "http.route" to "/test/failures/{failureId}/conflict",
@@ -70,8 +70,8 @@ class ApiFailureLogTest(
                 ecsLog.path("log").path("level").asString() shouldBe "WARN"
                 ecsLog.path("log").path("logger").asString() shouldBe GlobalExceptionHandler::class.java.name
                 ecsLog.path("event").path("action").asString() shouldBe "api.request.failed"
-                ecsLog.path("error").path("code").asString() shouldBe "CONFLICT"
-                ecsLog.path("error").path("type").asString() shouldBe CustomException::class.java.name
+                ecsLog.path("proov").path("error").path("code").asString() shouldBe "CONFLICT"
+                ecsLog.path("proov").path("error").path("type").asString() shouldBe CustomException::class.java.name
                 ecsLog.path("http").path("response").path("status_code").asInt() shouldBe 409
                 ecsLog.path("http").path("request").path("method").asString() shouldBe "GET"
                 ecsLog.path("http").path("route").asString() shouldBe "/test/failures/{failureId}/conflict"
@@ -90,8 +90,8 @@ class ApiFailureLogTest(
                 log.level shouldBe Level.INFO
                 log.keyValuePairs.associate { it.key to it.value } shouldBe mapOf(
                     "event.action" to "api.request.failed",
-                    "error.code" to "EXPIRED_TOKEN",
-                    "error.type" to CustomException::class.java.name,
+                    "proov.error.code" to "EXPIRED_TOKEN",
+                    "proov.error.type" to CustomException::class.java.name,
                     "http.response.status_code" to 401,
                     "http.request.method" to "GET",
                     "http.route" to "unmapped",
@@ -106,7 +106,7 @@ class ApiFailureLogTest(
 
                 val log = logs.single()
                 log.level shouldBe Level.WARN
-                log.keyValuePairs.associate { it.key to it.value }["error.code"] shouldBe "INVALID_TOKEN"
+                log.keyValuePairs.associate { it.key to it.value }["proov.error.code"] shouldBe "INVALID_TOKEN"
                 log.throwableProxy shouldBe null
                 encodeAsEcs(log).shouldNotContain(SECRET_TOKEN)
             }
@@ -120,8 +120,8 @@ class ApiFailureLogTest(
                 log.level shouldBe Level.ERROR
                 log.keyValuePairs.associate { it.key to it.value } shouldBe mapOf(
                     "event.action" to "api.request.failed",
-                    "error.code" to "INTERNAL_SERVER_ERROR",
-                    "error.type" to IllegalStateException::class.java.name,
+                    "proov.error.code" to "INTERNAL_SERVER_ERROR",
+                    "proov.error.type" to IllegalStateException::class.java.name,
                     "http.response.status_code" to 500,
                     "http.request.method" to "GET",
                     "http.route" to "/test/failures/{failureId}/server-error",
@@ -137,17 +137,18 @@ class ApiFailureLogTest(
                 log.formattedMessage.shouldNotContain(FAILURE_ID)
             }
 
-            test("서버 오류 로그도 ECS 형식으로 출력되고 오류 코드와 예외 타입이 error 필드 하나에 담긴다") {
+            test("서버 오류 로그도 ECS 형식으로 출력되고 오류 코드와 예외 타입은 proov.error 필드에 담긴다") {
                 val logs = captureLogs(GlobalExceptionHandler::class.java) {
                     getAsUser("/test/failures/$FAILURE_ID/server-error").status shouldBe 500
                 }
 
-                // 예외 객체를 로그에 넘기면 Spring Boot가 만드는 error 필드와 겹쳐 이 변환이 실패한다.
+                // 예외 객체를 넘기지 않으므로 예외 메시지를 담는 ECS의 error 필드도 생기지 않는다.
                 val ecsLine = encodeAsEcs(logs.single())
                 val ecsLog = jsonMapper.readTree(ecsLine)
+                ecsLog.path("error").isMissingNode shouldBe true
                 ecsLog.path("log").path("level").asString() shouldBe "ERROR"
-                ecsLog.path("error").path("code").asString() shouldBe "INTERNAL_SERVER_ERROR"
-                ecsLog.path("error").path("type").asString() shouldBe IllegalStateException::class.java.name
+                ecsLog.path("proov").path("error").path("code").asString() shouldBe "INTERNAL_SERVER_ERROR"
+                ecsLog.path("proov").path("error").path("type").asString() shouldBe IllegalStateException::class.java.name
                 ecsLog.path("message").asString().shouldContain("Caused by: ${SQLException::class.java.name}")
                 ecsLine.shouldNotContain(SECRET_DETAIL)
                 ecsLine.shouldNotContain(SECRET_DATABASE_DETAIL)
@@ -203,6 +204,22 @@ class ApiFailureLogTest(
                 logs.map { it.throwableProxy.message } shouldBe listOf("바깥 예외", "바깥 예외")
                 logs.map { it.throwableProxy.cause.className } shouldBe listOf(SQLException::class.java.name, SQLException::class.java.name)
                 logs.last().keyValuePairs.associate { it.key to it.value } shouldBe mapOf("event.action" to "probe")
+            }
+
+            test("proov.error 필드는 예외 객체를 함께 넘겨도 ECS의 error 필드와 겹치지 않고 출력된다") {
+                val probeLog = KotlinLogging.logger(LAZY_PROBE_LOGGER)
+
+                val logs = captureLogs(LAZY_PROBE_LOGGER) {
+                    probeLog.atError {
+                        message = "예외와 오류 필드를 함께 남기는 메시지"
+                        cause = IllegalStateException("바깥 예외")
+                        payload = mapOf("proov.error.code" to "INTERNAL_SERVER_ERROR")
+                    }
+                }
+
+                val ecsLog = jsonMapper.readTree(encodeAsEcs(logs.single()))
+                ecsLog.path("error").path("type").asString() shouldBe IllegalStateException::class.java.name
+                ecsLog.path("proov").path("error").path("code").asString() shouldBe "INTERNAL_SERVER_ERROR"
             }
         }
     }

@@ -209,18 +209,19 @@ class GlobalExceptionHandler {
             // 구조화 필드를 출력하지 않는 local과 테스트 콘솔에서도 어떤 실패인지 보이도록 메시지에 요약을 넣는다.
             val summary = "API 요청 실패: $statusCode ${errorCode.code} $method $route"
 
-            // 서버 오류만 발생 위치를 찾을 수 있게 호출 스택을 붙인다. 예외 객체를 로그에 그대로 넘기지 않는 이유는 두 가지다.
-            // 예외 메시지가 함께 출력되고, ECS 형식에서는 Spring Boot가 예외로 만드는 error 필드가 아래의 error.code,
-            // error.type과 겹쳐 그 로그 한 건이 통째로 출력되지 않는다.
+            // 서버 오류만 발생 위치를 찾을 수 있게 호출 스택을 붙인다. 예외 객체를 로그에 넘기면 예외 메시지가 함께 출력되므로 넘기지 않는다.
             message = if (level == Level.ERROR) {
                 summary + "\n" + stackTraceWithoutMessages(exception)
             } else {
                 summary
             }
+
+            // ECS가 예약한 error.* 이름을 쓰면 예외 객체를 함께 넘길 때 Spring Boot가 만드는 error 필드와 겹쳐
+            // 그 로그 한 건이 출력되지 않는다. 직접 남기는 오류 필드는 proov.error 아래에 둔다.
             payload = mapOf(
                 "event.action" to "api.request.failed",
-                "error.code" to errorCode.code,
-                "error.type" to exception.javaClass.name,
+                "proov.error.code" to errorCode.code,
+                "proov.error.type" to exception.javaClass.name,
                 "http.response.status_code" to statusCode,
                 "http.request.method" to method,
                 "http.route" to route,
