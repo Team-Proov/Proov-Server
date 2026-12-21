@@ -57,8 +57,10 @@ import proov.config.TestOAuthCredentials
 import proov.domain.auth.client.AppleOAuthClient
 import proov.domain.auth.client.KakaoOAuthClient
 import proov.domain.auth.component.RandomTokenGenerator
+import proov.domain.auth.component.SocialTokenCipher
 import proov.domain.auth.component.SocialUnlinkProcessor
 import proov.domain.auth.dto.TokenRefreshResult
+import proov.domain.auth.dto.VerifiedSocialAccount
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.entity.LoginAttempt
@@ -66,6 +68,7 @@ import proov.domain.auth.entity.RefreshToken
 import proov.domain.auth.entity.SocialUnlinkTask
 import proov.domain.auth.enums.RevocationStatus
 import proov.domain.auth.enums.UnlinkTaskStatus
+import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.auth.repository.LoginAttemptRepository
 import proov.domain.auth.repository.RefreshTokenRepository
 import proov.domain.auth.repository.SocialCredentialRepository
@@ -113,6 +116,8 @@ class AuthControllerTest(
     @Autowired private val socialUnlinkService: SocialUnlinkService,
     @Autowired private val socialUnlinkTaskRepository: SocialUnlinkTaskRepository,
     @Autowired private val socialCredentialRepository: SocialCredentialRepository,
+    @Autowired private val socialTokenVerifier: SocialTokenVerifier,
+    @Autowired private val socialTokenCipher: SocialTokenCipher,
     @Autowired private val validator: Validator,
     @Autowired private val refreshTokenService: RefreshTokenService,
     @Autowired private val clock: AdjustableClock,
@@ -1097,6 +1102,41 @@ class AuthControllerTest(
                 validator.validate(enabledWithoutKeys).size shouldBe 3
                 validator.validate(enabledWithInvalidEncryptionKey).size shouldBe 1
                 validator.validate(OAuthProperties()).size shouldBe 0
+            }
+
+            test("Apple 키를 파일 경로 대신 PEM 내용으로 설정해도 같은 키로 client secret을 서명하고 키는 출력하지 않는다") {
+                // Lambda처럼 .p8 파일을 배포할 수 없는 환경의 설정이다.
+                val apple = OAuthProperties.Apple(
+                    clientIds = listOf("integration-client"),
+                    teamId = TestOAuthCredentials.APPLE_TEAM_ID,
+                    keyId = TestOAuthCredentials.APPLE_KEY_ID,
+                    privateKey = TestOAuthCredentials.applePrivateKeyPem,
+                )
+                val contentKeyClient = AppleOAuthClient(
+                    OAuthProperties(apple = apple),
+                    restOperations,
+                    socialTokenVerifier,
+                    socialTokenCipher,
+                    clock,
+                    jsonMapper,
+                )
+                val exchangeRequest = slot<HttpEntity<MultiValueMap<String, String>>>()
+                every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, capture(exchangeRequest), JsonNode::class.java) } returns
+                    appleTokenResponse("apple-pem-key")
+                val identity = VerifiedSocialAccount.of(SocialProvider.APPLE, "apple-pem-key", "integration-client")
+
+                contentKeyClient.exchange("pem-authorization-code", identity)
+
+                val clientSecret = SignedJWT.parse(exchangeRequest.captured.body?.getFirst("client_secret"))
+                assertSoftly {
+                    clientSecret.verify(ECDSAVerifier(TestOAuthCredentials.applePublicKey)) shouldBe true
+                    clientSecret.header.keyID shouldBe TestOAuthCredentials.APPLE_KEY_ID
+                    validator.validate(apple).size shouldBe 0
+                    apple.toString() shouldBe "Apple(credentials=[REDACTED])"
+
+                    // 키 내용과 파일 경로를 함께 넣으면 어느 키로 서명할지 모호해 거절한다.
+                    validator.validate(apple.copy(privateKeyPath = "AuthKey.p8")).size shouldBe 1
+                }
             }
         }
 

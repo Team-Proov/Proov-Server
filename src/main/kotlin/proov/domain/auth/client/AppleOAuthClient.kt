@@ -45,8 +45,8 @@ class AppleOAuthClient(
     private val clock: Clock,
     private val jsonMapper: JsonMapper,
 ) {
-    // Apple 로그인을 켠 환경에서는 키 파일의 오류를 첫 로그인 요청이 아니라 서버를 시작할 때 발견한다.
-    private val privateKey: ECPrivateKey? = properties.apple.privateKeyPath.takeIf { it.isNotBlank() }?.let { loadPrivateKey(it) }
+    // Apple 로그인을 켠 환경에서는 키의 오류를 첫 로그인 요청이 아니라 서버를 시작할 때 발견한다.
+    private val privateKey: ECPrivateKey? = loadPrivateKey()
 
     // Apple 로그인과 가입에서만 인가 코드를 교환한다. 다른 제공자는 서버가 보관할 재발급 토큰이 없다.
     fun exchangeIfApple(
@@ -203,10 +203,16 @@ class AppleOAuthClient(
         return exception.statusCode.value() == 400 && providerError == "invalid_grant"
     }
 
-    private fun loadPrivateKey(
-        privateKeyPath: String,
-    ): ECPrivateKey {
-        val encodedKey = Files.readString(Path.of(privateKeyPath))
+    // 설정 검증이 키 내용과 파일 경로 중 하나만 허용한다. 둘 다 없으면 Apple 로그인을 켜지 않은 환경이다.
+    private fun loadPrivateKey(): ECPrivateKey? {
+        val apple = properties.apple
+        val pem = when {
+            // 키 파일을 함께 배포할 수 없는 Lambda는 .p8 파일의 PEM 내용을 설정값으로 받는다.
+            apple.privateKey.isNotBlank() -> apple.privateKey
+            apple.privateKeyPath.isNotBlank() -> Files.readString(Path.of(apple.privateKeyPath))
+            else -> return null
+        }
+        val encodedKey = pem
             .replace("-----BEGIN PRIVATE KEY-----", "")
             .replace("-----END PRIVATE KEY-----", "")
             .replace(WHITESPACE, "")

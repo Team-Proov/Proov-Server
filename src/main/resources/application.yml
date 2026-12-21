@@ -47,6 +47,7 @@ proov:
       team-id: ${APPLE_TEAM_ID:}
       key-id: ${APPLE_KEY_ID:}
       private-key-path: ${APPLE_PRIVATE_KEY_PATH:}
+      private-key: ${APPLE_PRIVATE_KEY:}
     kakao:
       client-ids: ${KAKAO_CLIENT_IDS:}
       admin-key: ${KAKAO_ADMIN_KEY:}

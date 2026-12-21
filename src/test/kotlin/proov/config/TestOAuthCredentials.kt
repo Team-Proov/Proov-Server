@@ -16,6 +16,10 @@ object TestOAuthCredentials {
     private val tokenEncryptionKey = randomSecret()
     private val kakaoAdminKey = randomSecret()
     private val appleKeyPair = generateAppleKeyPair()
+
+    // 운영의 .p8 파일과 같은 PKCS#8 PEM 형식이다. 키를 파일 대신 내용으로 설정하는 경우를 테스트할 때도 쓴다.
+    val applePrivateKeyPem = createApplePrivateKeyPem()
+
     private val applePrivateKeyPath = writeApplePrivateKey()
 
     // Apple에 보내는 client secret의 서명을 테스트에서 검증할 때 쓴다.
@@ -48,11 +52,16 @@ object TestOAuthCredentials {
         return keyPairGenerator.generateKeyPair()
     }
 
+    private fun createApplePrivateKeyPem(): String {
+        val encodedKey = Base64.getMimeEncoder().encodeToString(appleKeyPair.private.encoded)
+
+        return "-----BEGIN PRIVATE KEY-----\n$encodedKey\n-----END PRIVATE KEY-----"
+    }
+
     // 운영과 같은 .p8(PKCS#8 PEM) 형식의 임시 파일로 써서 키 파일을 읽는 경로까지 검증한다.
     private fun writeApplePrivateKey(): Path {
-        val encodedKey = Base64.getMimeEncoder().encodeToString(appleKeyPair.private.encoded)
         val privateKeyPath = Files.createTempFile("proov-test-apple-", ".p8")
-        Files.writeString(privateKeyPath, "-----BEGIN PRIVATE KEY-----\n$encodedKey\n-----END PRIVATE KEY-----")
+        Files.writeString(privateKeyPath, applePrivateKeyPem)
         privateKeyPath.toFile().deleteOnExit()
 
         return privateKeyPath

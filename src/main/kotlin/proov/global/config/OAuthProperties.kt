@@ -51,19 +51,34 @@ data class OAuthProperties(
     }
 
     // 인가 코드 교환과 토큰 폐기 요청에 보내는 client secret을 Team ID, Key ID와 .p8 키로 서명한다.
+    // .p8 키는 파일 경로나 PEM 내용 중 하나로 받는다. 배포물에 키 파일을 넣을 수 없는 Lambda는 내용을 설정값으로 넣는다.
     data class Apple(
         val clientIds: List<String> = emptyList(),
         val teamId: String = "",
         val keyId: String = "",
         val privateKeyPath: String = "",
+        val privateKey: String = "",
     ) {
         @get:AssertTrue(message = "Client ID 목록에는 공백 값을 넣을 수 없습니다.")
         val hasOnlyNonBlankClientIds: Boolean
             get() = clientIds.all { it.isNotBlank() }
 
-        @get:AssertTrue(message = "Apple Client ID를 설정하면 Team ID, Key ID와 .p8 키 파일 경로가 필요합니다.")
+        @get:AssertTrue(message = "Apple Client ID를 설정하면 Team ID, Key ID와 .p8 키의 내용 또는 파일 경로가 필요합니다.")
         val hasSigningKey: Boolean
-            get() = clientIds.isEmpty() || listOf(teamId, keyId, privateKeyPath).all { it.isNotBlank() }
+            get() {
+                if (clientIds.isEmpty()) {
+                    return true
+                }
+
+                val hasPrivateKeySource = privateKey.isNotBlank() || privateKeyPath.isNotBlank()
+
+                return teamId.isNotBlank() && keyId.isNotBlank() && hasPrivateKeySource
+            }
+
+        // 두 값을 모두 넣으면 어느 키로 서명하는지 설정만 보고 알 수 없으므로 하나만 받는다.
+        @get:AssertTrue(message = "Apple .p8 키는 내용과 파일 경로 중 하나만 설정할 수 있습니다.")
+        val hasSinglePrivateKeySource: Boolean
+            get() = privateKey.isBlank() || privateKeyPath.isBlank()
 
         override fun toString(): String {
             return "Apple(credentials=[REDACTED])"
