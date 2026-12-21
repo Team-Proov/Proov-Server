@@ -1752,6 +1752,32 @@ class GroupControllerTest(
                     data(response).isNull shouldBe true
                     groupRepository.findById(group.id()).orElseThrow().endedAt shouldBe firstEndedAt
                 }
+
+                test("종료가 모임 행을 잠근 동안 기다린 입장은 종료가 커밋된 뒤 GROUP_ENDED로 거절된다") {
+                    val owner = createUser()
+                    val viewer = createUser()
+                    val group = data(create(owner))
+
+                    val response = requestWhileGroupEnding(owner, group.id()) { join(viewer, group.code(), group.id()) }
+
+                    assertJoinError(response, ErrorCode.GROUP_ENDED)
+                    memberRepository.findByGroupIdAndUserId(group.id(), viewer) shouldBe null
+                    groupRepository.findById(group.id()).orElseThrow().endedAt shouldBe clock.instant()
+                }
+
+                test("종료가 모임 행을 잠근 동안 기다린 공약 응원은 종료가 커밋된 뒤 GROUP_ENDED로 거절된다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val memberUserId = createUserInGroup(group.groupId, "참여 회원")
+                    val promiseId = createPromise(group.ownerGroupMemberId, "책 읽기")
+
+                    val response = requestWhileGroupEnding(ownerUserId, group.groupId) {
+                        call(HttpMethod.POST, "/api/v1/promises/$promiseId/cheers", memberUserId, sendCheerRequestFixture())
+                    }
+
+                    assertError(response, ErrorCode.GROUP_ENDED)
+                    database.queryForObject("select count(*) from cheers", Long::class.java) shouldBe 0L
+                }
             }
 
             context("권한과 대상 확인") {
@@ -1994,6 +2020,38 @@ class GroupControllerTest(
         }
 
         error("입장 요청이 모임 행 잠금을 기다리지 않았습니다.")
+    }
+
+    // 종료 API가 모임 행을 잠근 채 커밋하기 전에 다른 요청을 보내고, 그 요청이 잠금을 기다리는 것을 확인한 뒤 종료를 커밋한다.
+    // MockMvc는 호출한 스레드에서 요청을 처리하므로 종료 API의 트랜잭션이 바깥 트랜잭션에 참여해 커밋 전까지 잠금을 쥔다.
+    private fun requestWhileGroupEnding(
+        ownerUserId: String,
+        groupId: String,
+        request: () -> MockHttpServletResponse,
+    ): MockHttpServletResponse {
+        val ended = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val ending = executor.submit(Callable {
+                transactions.executeWithoutResult {
+                    requestGroupEnd(ownerUserId, groupId).status shouldBe 200
+                    ended.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                }
+            })
+            ended.await(5, TimeUnit.SECONDS) shouldBe true
+            val waiting = executor.submit(Callable { request() })
+
+            awaitGroupLockWait()
+            release.countDown()
+            ending.get(10, TimeUnit.SECONDS)
+
+            return waiting.get(10, TimeUnit.SECONDS)
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
     }
 
     private fun parallel(
