@@ -26,6 +26,9 @@ class PromiseSummaryResponse private constructor(
 
     @field:Schema(description = "공약 작성자의 시간대 날짜 기준 오늘 또는 어제까지 이어진 연속 인증 일수")
     val currentStreakDays: Int,
+
+    @field:Schema(description = "공약 설정 바텀시트의 [공약 수정] 버튼에 보이는 남은 수정 횟수(최대 3회). 작성자 본인에게만 내려가고 다른 참여자에게는 null")
+    val remainingRevisionCount: Int?,
 ) {
     companion object {
         fun from(
@@ -35,17 +38,19 @@ class PromiseSummaryResponse private constructor(
         ): PromiseSummaryResponse {
             val promise = promiseDetail.promise
             val targetVerificationCount = promise.currentTargetVerificationCount()
+            val isMine = promiseDetail.authorUserId == viewerUserId
 
             return PromiseSummaryResponse(
                 promiseId = promise.id,
                 promiseTitle = promise.title,
                 groupId = promiseDetail.groupId,
                 groupName = promiseDetail.groupName,
-                isMine = promiseDetail.authorUserId == viewerUserId,
+                isMine = isMine,
                 verificationCount = verificationStatistics.verificationCount,
                 targetVerificationCount = targetVerificationCount,
                 achievementRate = Promise.achievementRate(verificationStatistics.verificationCount, targetVerificationCount),
                 currentStreakDays = verificationStatistics.currentStreakDays,
+                remainingRevisionCount = if (isMine) Promise.MAX_REVISIONS - promise.revisionCount else null,
             )
         }
     }

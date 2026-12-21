@@ -631,7 +631,7 @@ class PromiseControllerTest(
 
                 val summary = getPromiseSummary(owner.id, promiseId)
                 summary.properties().map { it.key }.toSet() shouldBe setOf(
-                    "promiseId", "promiseTitle", "groupId", "groupName", "isMine", "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays",
+                    "promiseId", "promiseTitle", "groupId", "groupName", "isMine", "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays", "remainingRevisionCount",
                 )
                 summary.path("promiseId").asString() shouldBe promiseId
                 summary.path("promiseTitle").asString() shouldBe "책 읽기"
@@ -642,6 +642,7 @@ class PromiseControllerTest(
                 summary.path("targetVerificationCount").asLong() shouldBe 28L
                 summary.path("achievementRate").asInt() shouldBe 0
                 summary.path("currentStreakDays").asInt() shouldBe 0
+                summary.path("remainingRevisionCount").asInt() shouldBe 3
 
                 val info = getPromiseInfo(owner.id, promiseId)
                 info.properties().map { it.key }.toSet() shouldBe setOf(
@@ -666,6 +667,8 @@ class PromiseControllerTest(
                 val promiseId = createDetailPromise(groupId, owner.id)
 
                 getPromiseSummary(friend.id, promiseId).path("isMine").asBoolean() shouldBe false
+                getPromiseSummary(friend.id, promiseId).path("remainingRevisionCount").isNull shouldBe true
+                getPromiseSummary(owner.id, promiseId).path("remainingRevisionCount").asInt() shouldBe 3
                 val forbidden = call(HttpMethod.GET, promiseDetailPath(promiseId, "info"), friend.id)
                 forbidden.status shouldBe 403
                 jsonMapper.readTree(forbidden.contentAsByteArray).path("code").asString() shouldBe "FORBIDDEN"
