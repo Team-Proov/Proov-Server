@@ -16,7 +16,7 @@ JDK 21과 Docker가 있는 환경에서 저장소 루트의 Gradle Wrapper를 �
 | 하네스 검사 | `./gradlew test --tests 'proov.harness.*'` | `.\gradlew.bat test --tests 'proov.harness.*'` |
 
 - `ArchitectureTest`는 패키지 의존 방향, 컨트롤러와 파사드의 저장소 직접 참조, JPA 엔티티 간 참조를 검사한다. 조회 전용 `XxxQueryController`·`XxxQueryFacade`·`XxxQueryService`가 생겼는지, `com.querydsl.jpa` 패키지를 `XxxRepositoryCustomImpl`에서만 쓰는지, 컨트롤러 태그 설명이 겹치는지도 확인한다.
-- `SourceConventionTest`는 Kotlin 구문 트리로 운영 코드와 테스트 코드의 매개변수 선언, 짧은 호출, 생성자 프로퍼티 배치를 검사한다. 테스트의 단순한 `map` 변환도 전체 줄이 120자 이내인지 확인한다. import 대신 패키지 경로를 본문에 적은 곳은 운영 코드, 테스트 코드와 빌드 스크립트에서 모두 찾는다. Kotlin 플러그인을 올릴 때 테스트 파서도 함께 갱신한다.
+- `SourceConventionTest`는 Kotlin 구문 트리로 운영 코드와 테스트 코드의 매개변수 선언, 짧은 호출, 생성자 프로퍼티 배치를 검사한다. 테스트의 단순한 `map` 변환도 전체 줄이 120자 이내인지 확인한다. import 대신 패키지 경로를 본문에 적은 곳은 운영 코드, 테스트 코드와 빌드 스크립트에서 모두 찾는다. 빌드 스크립트는 Kotlin 스크립트로 읽어 구문 오류도 실패로 본다. Kotlin 플러그인을 올릴 때 테스트 파서도 함께 갱신한다.
 - `HarnessConsistencyTest`는 `CLAUDE.md`가 공통 지침인 `AGENTS.md`를 가리키는지와 지침의 크기를 확인한다.
 
 실패한 테스트와 기대값은 `build/reports/tests/test/index.html`에서 확인한다.

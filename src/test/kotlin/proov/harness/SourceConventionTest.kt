@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.psi.KtCollectionLiteralExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtImportDirective
 import org.jetbrains.kotlin.psi.KtLambdaArgument
@@ -93,12 +94,25 @@ class SourceConventionTest :
 
         test("빌드 스크립트도 패키지 경로를 본문에 적지 않고 import한다") {
             val violations = listOf("build.gradle.kts", "settings.gradle.kts").flatMap { name ->
-                fullyQualifiedNameViolations(factory, Path.of(name).readText()).map { "$name: $it" }
+                buildScriptViolations(factory, name, Path.of(name).readText()).map { "$name: $it" }
             }
 
             withClue(violations.joinToString("\n")) {
                 violations shouldBe emptyList()
             }
+        }
+
+        test("빌드 스크립트의 최상위 문장에 적은 패키지 경로와 구문 오류를 거절한다") {
+            val qualified = "tasks.withType<org.gradle.api.tasks.testing.Test> { }"
+            val imported = """
+                import org.gradle.api.tasks.testing.Test
+
+                tasks.withType<Test> { }
+            """.trimIndent()
+
+            buildScriptViolations(factory, "build.gradle.kts", qualified) shouldBe listOf("1: 패키지 경로 대신 import 사용")
+            buildScriptViolations(factory, "build.gradle.kts", imported) shouldBe emptyList()
+            buildScriptViolations(factory, "build.gradle.kts", "plugins {").map { it.substringAfter(": ") } shouldContain "Kotlin 구문 오류"
         }
 
         test("본문에 패키지 경로까지 적은 이름을 거절하고 import한 이름은 허용한다") {
@@ -434,7 +448,7 @@ private fun sourceViolations(
         report(it.textOffset, "Kotlin 구문 오류")
     }
 
-    violations.addAll(fullyQualifiedNameViolations(factory, source))
+    violations.addAll(fullyQualifiedNameViolations(file, source))
 
     val productionFunctions = if (testSource) emptyList() else PsiTreeUtil.collectElementsOfType(file, KtNamedFunction::class.java)
     productionFunctions.forEach { function ->
@@ -571,14 +585,29 @@ private fun sourceViolations(
     return violations
 }
 
+// 빌드 스크립트의 구문 오류와 패키지 경로를 찾는다. 빌드 스크립트 검사에서 쓴다.
+// 파일 이름이 .kts로 끝나야 파서가 스크립트로 읽어 최상위 문장까지 구문 트리에 담는다.
+private fun buildScriptViolations(
+    factory: KtPsiFactory,
+    fileName: String,
+    sourceText: String,
+): List<String> {
+    require(fileName.endsWith(".kts")) { "빌드 스크립트 이름은 .kts로 끝나야 한다: $fileName" }
+    val source = sourceText.replace("\r\n", "\n")
+    val file = factory.createFile(fileName, source)
+    val syntaxErrors = PsiTreeUtil.collectElementsOfType(file, PsiErrorElement::class.java).map { error ->
+        "${source.take(error.textOffset).count { it == '\n' } + 1}: Kotlin 구문 오류"
+    }
+
+    return syntaxErrors + fullyQualifiedNameViolations(file, source)
+}
+
 // import와 package 선언 밖에서 java.time.LocalDate처럼 패키지 경로까지 적은 타입과 식을 찾는다.
 // 운영 코드, 테스트 코드와 빌드 스크립트에 같은 기준을 쓴다.
 private fun fullyQualifiedNameViolations(
-    factory: KtPsiFactory,
-    sourceText: String,
+    file: KtFile,
+    source: String,
 ): List<String> {
-    val source = sourceText.replace("\r\n", "\n")
-    val file = factory.createFile(source)
     val qualifiedName = Regex("^(java|javax|jakarta|kotlin|org|com|io|proov)(\\.[a-z][A-Za-z0-9_]*)+\\.[A-Z]")
 
     // 점으로 이어진 식과 타입은 안쪽 조각마다 요소가 생긴다. 가장 바깥 요소만 확인해 한 번만 보고한다.
