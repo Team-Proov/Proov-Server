@@ -15,7 +15,7 @@ class CheerRepositoryCustomImpl(
 ) : CheerRepositoryCustom {
     // 조회자의 참여 확인과 유형별 집계, 정렬을 SELECT 한 번으로 끝낸다.
     // 응원은 LEFT JOIN이라 받은 응원이 없는 공약도 한 행이 남아, 조회할 수 없는 공약(0행)과 구분된다.
-    // 삭제한 응원은 빠진다. 인증을 지우는 곳은 그 인증의 응원도 함께 지우므로 인증 테이블은 읽지 않는다.
+    // 공약 응원만 센다. 인증 하나에 보낸 응원은 인증 내역 카드에서 따로 보이므로 받은 응원 탭에는 합산하지 않는다. 삭제한 응원은 빠진다. 인증을 지우는 곳은 그 인증의 응원도 함께 지우므로 인증 테이블은 읽지 않는다.
     override fun findPromiseReceivedCheers(
         viewerUserId: String,
         promiseId: String,
@@ -37,7 +37,7 @@ class CheerRepositoryCustomImpl(
             .join(promiseOwner).on(promiseOwner.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(promiseOwner.groupId))
             .join(viewerMember).on(viewerMember.groupId.eq(group.id), viewerMember.userId.eq(viewerUserId))
-            .leftJoin(cheer).on(cheer.promiseId.eq(promise.id))
+            .leftJoin(cheer).on(cheer.promiseId.eq(promise.id), cheer.verificationId.isNull)
             .where(promise.id.eq(promiseId))
             .groupBy(cheer.type)
             .orderBy(cheer.sentAt.max().desc(), cardOrder.asc())

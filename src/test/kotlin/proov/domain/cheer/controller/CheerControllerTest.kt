@@ -312,7 +312,7 @@ class CheerControllerTest(
                 }
             }
 
-            test("공약과 인증 응원을 유형별 합산하고 마지막 수신 시각 순으로 정렬한다") {
+            test("공약 응원만 유형별 합산하고 마지막 수신 시각 순으로 정렬하며 인증에 보낸 응원은 세지 않는다") {
                 val target = createTarget()
                 createCheer(target, CheerType.CHEER_UP, sentAt = clock.instant().minusSeconds(30))
                 createCheer(target, CheerType.GREAT_JOB, sentAt = clock.instant().minusSeconds(20))
@@ -320,10 +320,18 @@ class CheerControllerTest(
                 val response = call(HttpMethod.GET, cheerPath(target.promiseId), target.senderUserId)
                 response.status shouldBe 200
                 val receivedCheers = data(response).values().toList()
-                receivedCheers.map { it.path("cheerType").asString() } shouldBe listOf("CHEER_UP", "GREAT_JOB")
-                receivedCheers.map { it.path("receivedCount").asLong() } shouldBe listOf(2L, 1L)
-                receivedCheers.first().path("lastReceivedAt").asString() shouldBe clock.instant().toString()
+                receivedCheers.map { it.path("cheerType").asString() } shouldBe listOf("GREAT_JOB", "CHEER_UP")
+                receivedCheers.map { it.path("receivedCount").asLong() } shouldBe listOf(1L, 1L)
+                receivedCheers.first().path("lastReceivedAt").asString() shouldBe clock.instant().minusSeconds(20).toString()
                 data(call(HttpMethod.GET, cheerPath(target.promiseId), target.ownerUserId)) shouldBe data(response)
+            }
+
+            test("인증에 보낸 응원만 있으면 받은 응원 목록은 비어 있다") {
+                val target = createTarget()
+                createCheer(target, CheerType.CONGRATULATIONS, target.verificationId)
+                val response = call(HttpMethod.GET, cheerPath(target.promiseId), target.ownerUserId)
+                response.status shouldBe 200
+                data(response).isEmpty shouldBe true
             }
 
             test("한 번 이상 받은 네 종류만 노출하고 수신 시각 동률은 카드 순서로 정렬한다") {
