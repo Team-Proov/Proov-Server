@@ -12,13 +12,13 @@ data class CreateVerificationRequest(
     val content: String? = null,
 
     @field:Schema(description = "업로드 완료 확인을 마친 사진 ID. 글만 선택한 공약에서는 보내지 않는다")
-    val photoId: String? = null,
+    val imageId: String? = null,
 ) {
     fun toCommand(
         promiseId: String,
     ): CreateVerificationCommand {
         // 글과 사진을 모두 보내지 않은 요청은 어떤 공약에서도 인증이 될 수 없다.
-        if (content == null && photoId == null) {
+        if (content == null && imageId == null) {
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
@@ -31,6 +31,6 @@ data class CreateVerificationRequest(
             }
         }
 
-        return CreateVerificationCommand.of(promiseId, trimmedContent, photoId)
+        return CreateVerificationCommand.of(promiseId, trimmedContent, imageId)
     }
 }

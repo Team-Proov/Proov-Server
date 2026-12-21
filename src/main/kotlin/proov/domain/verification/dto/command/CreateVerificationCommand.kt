@@ -5,15 +5,15 @@ package proov.domain.verification.dto.command
 class CreateVerificationCommand private constructor(
     val promiseId: String,
     val content: String?,
-    val photoId: String?,
+    val imageId: String?,
 ) {
     companion object {
         fun of(
             promiseId: String,
             content: String?,
-            photoId: String?,
+            imageId: String?,
         ): CreateVerificationCommand {
-            return CreateVerificationCommand(promiseId, content, photoId)
+            return CreateVerificationCommand(promiseId, content, imageId)
         }
     }
 }

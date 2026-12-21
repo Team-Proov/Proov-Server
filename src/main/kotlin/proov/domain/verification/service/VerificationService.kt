@@ -40,7 +40,7 @@ class VerificationService(
             if (command.content != null) {
                 add(VerificationMethod.TEXT)
             }
-            if (command.photoId != null) {
+            if (command.imageId != null) {
                 add(VerificationMethod.PHOTO)
             }
         }

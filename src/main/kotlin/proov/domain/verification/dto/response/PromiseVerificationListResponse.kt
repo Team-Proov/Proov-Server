@@ -1,6 +1,6 @@
 package proov.domain.verification.dto.response
 
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.dto.response.ImageResponse
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.global.common.pagination.CursorPage
 
@@ -14,13 +14,13 @@ class PromiseVerificationListResponse private constructor(
     companion object {
         fun from(
             page: CursorPage<VerificationProjection>,
-            photos: Map<String, List<PhotoResponse>>,
+            images: Map<String, List<ImageResponse>>,
         ): PromiseVerificationListResponse {
-            // 인증 한 건에는 사진을 한 장만 붙인다. 사진이 없는 인증은 photos에 없어 null이 된다.
+            // 인증 한 건에는 사진을 한 장만 붙인다. 사진이 없는 인증은 images에 없어 null이 된다.
             val records = page.items.map { verification ->
                 VerificationResponse.from(
                     verification,
-                    photos[verification.verificationId]?.firstOrNull(),
+                    images[verification.verificationId]?.firstOrNull(),
                 )
             }
 

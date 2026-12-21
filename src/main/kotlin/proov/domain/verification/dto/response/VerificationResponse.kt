@@ -1,6 +1,6 @@
 package proov.domain.verification.dto.response
 
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.dto.response.ImageResponse
 import proov.domain.verification.dto.projection.VerificationProjection
 import java.time.Instant
 import java.time.LocalDate
@@ -13,7 +13,7 @@ class VerificationResponse private constructor(
     val content: String?,
 
     // 인증에 붙인 사진 한 장이다. 사진이 없는 인증은 null이다.
-    val photo: PhotoResponse?,
+    val image: ImageResponse?,
 
     // 인증 등록 요청을 받은 UTC 시각이다.
     val recordedAtUtc: Instant,
@@ -24,12 +24,12 @@ class VerificationResponse private constructor(
     companion object {
         fun from(
             projection: VerificationProjection,
-            photo: PhotoResponse?,
+            image: ImageResponse?,
         ): VerificationResponse {
             return VerificationResponse(
                 verificationId = projection.verificationId,
                 content = projection.content,
-                photo = photo,
+                image = image,
                 recordedAtUtc = projection.recordedAtUtc,
                 authorLocalDate = projection.authorLocalDate,
                 cheers = VerificationCheerCountResponse.listFrom(projection.cheers),

@@ -1,7 +1,7 @@
 package proov.domain.verification.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.dto.response.ImageResponse
 import proov.domain.verification.dto.projection.VerificationDetailProjection
 import java.time.Instant
 import java.time.LocalDate
@@ -19,7 +19,7 @@ class VerificationDetailResponse private constructor(
     val isMine: Boolean,
 
     val content: String?,
-    val photo: PhotoResponse?,
+    val image: ImageResponse?,
     val recordedAtUtc: Instant,
 
     @field:Schema(description = "인증한 순간 작성자의 시간대로 정해 저장한 날짜")
@@ -35,7 +35,7 @@ class VerificationDetailResponse private constructor(
         fun from(
             detail: VerificationDetailProjection,
             viewerId: String,
-            photo: PhotoResponse?,
+            image: ImageResponse?,
         ): VerificationDetailResponse {
             return VerificationDetailResponse(
                 verificationId = detail.verificationId,
@@ -46,7 +46,7 @@ class VerificationDetailResponse private constructor(
                 ownerNickname = detail.ownerNickname,
                 isMine = detail.ownerId == viewerId,
                 content = detail.content,
-                photo = photo,
+                image = image,
                 recordedAtUtc = detail.recordedAtUtc,
                 authorLocalDate = detail.authorLocalDate,
                 cheers = VerificationCheerCountResponse.listFrom(detail.cheers),

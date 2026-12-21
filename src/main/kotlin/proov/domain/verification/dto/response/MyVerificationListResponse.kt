@@ -1,6 +1,6 @@
 package proov.domain.verification.dto.response
 
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.dto.response.ImageResponse
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.global.common.pagination.CursorPage
@@ -18,13 +18,13 @@ class MyVerificationListResponse private constructor(
         fun from(
             summaryPage: CursorPage<MyPromiseVerificationSummaryProjection>,
             verificationPages: Map<String, CursorPage<VerificationProjection>>,
-            photos: Map<String, List<PhotoResponse>>,
+            images: Map<String, List<ImageResponse>>,
         ): MyVerificationListResponse {
             val promises = summaryPage.items.map { summary ->
                 PromiseVerifications.of(
                     summary,
                     verificationPages[summary.promiseId],
-                    photos,
+                    images,
                 )
             }
 
@@ -49,14 +49,14 @@ class MyVerificationListResponse private constructor(
             fun of(
                 summary: MyPromiseVerificationSummaryProjection,
                 verificationPage: CursorPage<VerificationProjection>?,
-                photos: Map<String, List<PhotoResponse>>,
+                images: Map<String, List<ImageResponse>>,
             ): PromiseVerifications {
                 // 요약을 읽은 직후 인증이 모두 삭제되면 페이지가 없을 수 있다. 그때는 빈 목록으로 응답한다.
-                // 인증 한 건에는 사진을 한 장만 붙인다. 사진이 없는 인증은 photos에 없어 null이 된다.
+                // 인증 한 건에는 사진을 한 장만 붙인다. 사진이 없는 인증은 images에 없어 null이 된다.
                 val records = verificationPage?.items.orEmpty().map { verification ->
                     VerificationResponse.from(
                         verification,
-                        photos[verification.verificationId]?.firstOrNull(),
+                        images[verification.verificationId]?.firstOrNull(),
                     )
                 }
 

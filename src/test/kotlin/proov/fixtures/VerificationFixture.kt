@@ -18,7 +18,7 @@ fun verificationFixture(
 
 fun createVerificationRequestFixture(
     content: String? = "오늘도 약속한 만큼 책을 읽고 기록을 남겼어요.",
-    photoId: String? = null,
+    imageId: String? = null,
 ): CreateVerificationRequest {
-    return CreateVerificationRequest(content, photoId)
+    return CreateVerificationRequest(content, imageId)
 }

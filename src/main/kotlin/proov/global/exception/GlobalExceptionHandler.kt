@@ -137,7 +137,7 @@ class GlobalExceptionHandler {
     fun handleMaxUploadSizeExceededException(
         exception: MaxUploadSizeExceededException,
     ): ResponseEntity<ErrorResponse> {
-        return respond(exception, ErrorCode.PHOTO_SIZE_EXCEEDED)
+        return respond(exception, ErrorCode.IMAGE_SIZE_EXCEEDED)
     }
 
     // Accept 헤더가 JSON을 거부한 경우에는 오류 본문도 JSON으로 쓸 수 없다.
