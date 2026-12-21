@@ -30,7 +30,6 @@ import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
-import proov.domain.verification.dto.request.CreateVerificationRequest
 import proov.domain.verification.entity.Verification
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
@@ -49,7 +48,6 @@ import proov.fixtures.promiseFixture
 import proov.fixtures.userFixture
 import proov.fixtures.verificationCheerFixture
 import proov.fixtures.verificationFixture
-import java.time.ZoneOffset
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class)
@@ -935,13 +933,15 @@ class VerificationControllerTest(
                 getStreakDays(user.id) shouldBe listOf(2, 4)
             }
 
-            test("회원 시간대의 자정을 기준으로 인증 날짜를 나눈다") {
+            test("시간대가 없는 회원은 UTC가 아닌 한국 날짜로 오늘을 정하고 인증할 때 저장한 날짜로 센다") {
                 val user = createStreakUser()
                 val promiseId = createStreakPromise(createStreakGroup(user), user.id)
-                // 한국 시간으로 12월 9일 23:59:59와 12월 10일 00:00:00이다. UTC로는 같은 12월 9일이다.
+                // 한국 시간 12월 9일 23:59:59와 12월 10일 00:00:00의 인증이라 저장된 날짜는 9일과 10일이다. UTC로는 둘 다 9일이다.
                 createStreakVerification(promiseId, Instant.parse("2026-12-09T14:59:59Z"))
                 createStreakVerification(promiseId, Instant.parse("2026-12-09T15:00:00Z"))
 
+                // 조회 시각은 한국 12월 10일 00:30이고 UTC로는 아직 9일이다. UTC 날짜를 오늘로 삼으면 10일 인증이 빠져 1일이 된다.
+                clock.reset(Instant.parse("2026-12-09T15:30:00Z"))
                 getStreakDays(user.id) shouldBe listOf(2, 2)
             }
 
@@ -957,21 +957,27 @@ class VerificationControllerTest(
                 getStreakDays(user.id) shouldBe listOf(0, 2)
             }
 
-            test("같은 인증 시각도 회원마다 저장된 시간대의 날짜로 세고 일광 절약 시간으로 23시간인 하루도 자정으로 나눈다") {
-                val newYorkUser = createStreakUser(ZoneId.of("America/New_York"))
+            test("같은 서버 시각에도 오늘은 회원마다 저장된 시간대로 정하고 일광 절약 시간으로 23시간인 날도 그 시간대의 자정에 바뀐다") {
+                val newYorkZone = ZoneId.of("America/New_York")
+                val newYorkUser = createStreakUser(newYorkZone)
                 val seoulUser = createStreakUser(streakTimeZone)
                 val groupId = createStreakGroup(newYorkUser, seoulUser)
-                // 뉴욕은 2026-03-08에 일광 절약 시간을 시작한다. 3월 8일 자정은 05:00Z, 3월 9일 자정은 04:00Z다.
-                val verifiedAts = listOf("2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z", "2026-03-09T03:59:59Z", "2026-03-09T04:00:00Z")
-                for (user in listOf(newYorkUser, seoulUser)) {
-                    val promiseId = createStreakPromise(groupId, user.id)
-                    verifiedAts.forEach { createStreakVerification(promiseId, Instant.parse(it), requireNotNull(user.timeZone)) }
-                }
-                clock.reset(Instant.parse("2026-03-09T12:00:00Z"))
+                val startsOn = LocalDate.of(2026, 3, 2)
+                val newYorkPromiseId = createStreakPromise(groupId, newYorkUser.id, startsOn)
+                val seoulPromiseId = createStreakPromise(groupId, seoulUser.id, startsOn)
+                // 두 회원 모두 자기 시간대의 3월 6일과 7일에 인증했고 8일에는 인증하지 않았다.
+                recordStreakDates(newYorkPromiseId, newYorkZone, "2026-03-06", "2026-03-07")
+                recordStreakDates(seoulPromiseId, streakTimeZone, "2026-03-06", "2026-03-07")
 
-                // 뉴욕 날짜로는 3월 7일, 8일, 9일이고 한국 날짜로는 3월 8일과 9일이다.
-                getStreakDays(newYorkUser.id) shouldBe listOf(3, 3)
-                getStreakDays(seoulUser.id) shouldBe listOf(2, 2)
+                // 뉴욕은 3월 8일에 일광 절약 시간을 시작해 그날이 23시간이고 9일 자정은 04:00Z다.
+                // 03:59:59Z에 뉴욕은 아직 8일이라 어제인 7일까지 이어지고, 한국과 UTC는 이미 9일이라 8일이 비어 끊긴다.
+                clock.reset(Instant.parse("2026-03-09T03:59:59Z"))
+                getStreakDays(newYorkUser.id) shouldBe listOf(2, 2)
+                getStreakDays(seoulUser.id) shouldBe listOf(0, 2)
+
+                // 하루를 24시간으로 보면 05:00Z까지 8일로 남지만, 뉴욕의 9일은 04:00Z에 시작해 8일이 비어 끊긴다.
+                clock.reset(Instant.parse("2026-03-09T04:00:00Z"))
+                getStreakDays(newYorkUser.id) shouldBe listOf(0, 2)
             }
 
             test("회원이 시간대를 바꿔도 저장된 인증 날짜와 최고 기록은 그대로이고 오늘만 새 시간대로 정한다") {
@@ -1100,13 +1106,16 @@ class VerificationControllerTest(
             .singleResult
     }
 
+    // 매일 한 번 인증하는 4주 공약이다. 기본 기간(2026-11-30 ~ 12-27)은 12월 시나리오의 인증 날짜를 모두 포함한다.
     private fun createStreakPromise(
         groupId: String,
         userId: String,
+        startsOn: LocalDate = LocalDate.of(2026, 11, 30),
     ): String {
         return transaction.execute {
-            val startsOn = LocalDate.of(2026, 1, 1)
-            val promise = Promise.create(getStreakMembership(groupId, userId).id, "책 읽기", 7, 1, startsOn, startsOn.plusDays(27), startsOn)
+            val groupMemberId = getStreakMembership(groupId, userId).id
+            val endsOn = startsOn.plusDays(27)
+            val promise = Promise.create(groupMemberId, "책 읽기", 7, 1, startsOn, endsOn, startsOn)
             entityManager.persist(promise)
             promise.id
         }
