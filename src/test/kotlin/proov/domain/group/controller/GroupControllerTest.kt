@@ -21,19 +21,16 @@ import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
-import proov.domain.s3.enums.ImageTargetType
-import proov.domain.s3.enums.ImageContentType
-import proov.domain.s3.entity.Image
-import proov.config.FakeS3Config
-import org.springframework.test.context.TestPropertySource
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
+import proov.config.FakeS3Config
 import proov.domain.group.component.InviteCodeGenerator
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
@@ -42,6 +39,9 @@ import proov.domain.group.policy.InviteCodePolicy
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
 import proov.domain.promise.entity.Promise
+import proov.domain.s3.entity.Image
+import proov.domain.s3.enums.ImageContentType
+import proov.domain.s3.enums.ImageTargetType
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
 import proov.domain.verification.entity.Verification
@@ -1729,23 +1729,58 @@ class GroupControllerTest(
 
                 groupRepository.count() shouldBe 1L
                 memberRepository.count() shouldBe 1L
+                // 실패한 생성에서 발급한 초대 코드 이력도 함께 롤백되어 처음 만든 모임의 이력만 남는다.
+                database.queryForObject("select count(*) from issued_invite_codes", Long::class.java) shouldBe 1L
             }
 
-            test("목록과 상세는 대표 이미지와 참여자의 프로필 사진을 함께 준다") {
-                val owner = createUser()
+            test("목록과 상세는 모임마다 대표 이미지를, 멤버마다 프로필 사진을 맞게 붙이고 고르지 않은 쪽은 null이다") {
+                val owner = createUser("모임장")
                 val coverImageId = createImage(owner)
-                val group = data(create(owner, createGroupRequestFixture(coverImageId = coverImageId)))
-                val profileImageId = createImage(owner)
-                transactions.executeWithoutResult {
-                    entityManager.find(Image::class.java, profileImageId).attachTo(ImageTargetType.PROFILE, owner)
+                val coverGroup = data(create(owner, createGroupRequestFixture(name = "대표 이미지 모임", coverImageId = coverImageId)))
+                val defaultCoverGroup = data(create(owner, createGroupRequestFixture(name = "기본 이미지 모임")))
+                val imageMember = createUserInGroup(coverGroup.id(), "사진 회원")
+                createUserInGroup(coverGroup.id(), "기본 회원")
+                val ownerProfileImageId = createAttachedImage(owner, ImageTargetType.PROFILE, owner)
+                val memberProfileImageId = createAttachedImage(imageMember, ImageTargetType.PROFILE, imageMember)
+
+                val coverImagesByGroupId = groupCards(owner).values().associate { it.path("groupId").asString() to it.path("coverImage") }
+                coverImagesByGroupId.keys shouldBe setOf(coverGroup.id(), defaultCoverGroup.id())
+                coverImagesByGroupId.getValue(coverGroup.id()).path("imageId").asString() shouldBe coverImageId
+                coverImagesByGroupId.getValue(defaultCoverGroup.id()).isNull shouldBe true
+
+                val detail = groupDetail(owner, coverGroup.id())
+                detail.path("coverImage").path("imageId").asString() shouldBe coverImageId
+                val profileImagesByNickname = detail.path("members").values().associate {
+                    it.path("memberNickname").asString() to it.path("profileImage")
+                }
+                profileImagesByNickname.keys shouldBe setOf("모임장", "사진 회원", "기본 회원")
+                profileImagesByNickname.getValue("모임장").path("imageId").asString() shouldBe ownerProfileImageId
+                profileImagesByNickname.getValue("사진 회원").path("imageId").asString() shouldBe memberProfileImageId
+                profileImagesByNickname.getValue("기본 회원").isNull shouldBe true
+                groupDetail(owner, defaultCoverGroup.id()).path("coverImage").isNull shouldBe true
+            }
+
+            test("모임의 오늘의 인증은 인증마다 붙인 사진을 주고 사진이 없는 인증은 null이다") {
+                val owner = createUser()
+                val group = createGroup(owner)
+                val promiseId = createPromise(group.ownerGroupMemberId, "아침 달리기")
+                val textVerificationId = createVerification(promiseId, clock.instant().minusSeconds(2))
+                val firstImageVerificationId = createVerification(promiseId, clock.instant().minusSeconds(1))
+                val secondImageVerificationId = createVerification(promiseId)
+                val firstImageId = createAttachedImage(owner, ImageTargetType.VERIFICATION, firstImageVerificationId)
+                val secondImageId = createAttachedImage(owner, ImageTargetType.VERIFICATION, secondImageVerificationId)
+
+                val imagesByVerificationId = todayVerifications(owner, group.groupId).values().associate {
+                    it.path("verificationId").asString() to it.path("image")
                 }
 
-                val card = data(requestReadEndpoint(owner, "/api/v1/groups")).path("groups").single()
-                card.path("coverImage").path("imageId").asString() shouldBe coverImageId
-
-                val detail = data(requestReadEndpoint(owner, "/api/v1/groups/${group.id()}"))
-                detail.path("coverImage").path("imageId").asString() shouldBe coverImageId
-                detail.path("members").single().path("profileImage").path("imageId").asString() shouldBe profileImageId
+                imagesByVerificationId.keys shouldBe setOf(textVerificationId, firstImageVerificationId, secondImageVerificationId)
+                val firstImage = imagesByVerificationId.getValue(firstImageVerificationId)
+                firstImage.properties().map { it.key }.toSet() shouldBe setOf("imageId", "url")
+                firstImage.path("imageId").asString() shouldBe firstImageId
+                firstImage.path("url").asString().isNotBlank() shouldBe true
+                imagesByVerificationId.getValue(secondImageVerificationId).path("imageId").asString() shouldBe secondImageId
+                imagesByVerificationId.getValue(textVerificationId).isNull shouldBe true
             }
         }
 
@@ -1879,6 +1914,20 @@ class GroupControllerTest(
 
             image.id
         }
+    }
+
+    // 연결 API를 거치지 않고 업로드를 마친 사진을 대상에 바로 연결한다. 조회 응답이 대상마다 맞는 사진을 붙이는지 확인할 때 쓴다.
+    private fun createAttachedImage(
+        uploaderUserId: String,
+        targetType: ImageTargetType,
+        targetId: String,
+    ): String {
+        val imageId = createImage(uploaderUserId)
+        transactions.executeWithoutResult {
+            entityManager.find(Image::class.java, imageId).attachTo(targetType, targetId)
+        }
+
+        return imageId
     }
 
     private fun imageTargetId(
