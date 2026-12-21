@@ -17,18 +17,6 @@ class HomeService(
         return homeRepository.findPromises(userId, period.start, period.endInclusive)
     }
 
-    fun getVerifications(
-        promiseIds: List<String>,
-        period: ClosedRange<LocalDate>,
-    ): List<HomeVerificationProjection> {
-        // 대상 공약이 없으면 인증 조회도 생략한다.
-        if (promiseIds.isEmpty()) {
-            return emptyList()
-        }
-
-        return homeRepository.findVerifications(promiseIds, period.start, period.endInclusive)
-    }
-
     fun getUserVerifications(
         userId: String,
         period: ClosedRange<LocalDate>,

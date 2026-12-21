@@ -52,27 +52,6 @@ class HomeRepository(
             .fetch()
     }
 
-    // 인증 당시 저장한 날짜로 조회 기간의 인증을 읽는다. 현재 시간대로 과거 날짜를 다시 계산하지 않는다.
-    fun findVerifications(
-        promiseIds: Collection<String>,
-        periodStartsOn: LocalDate,
-        periodEndsOn: LocalDate,
-    ): List<HomeVerificationProjection> {
-        return queryFactory
-            .select(
-                QHomeVerificationProjection(
-                    verification.promiseId,
-                    verification.authorLocalDate,
-                ),
-            )
-            .from(verification)
-            .where(
-                verification.promiseId.`in`(promiseIds),
-                verification.authorLocalDate.between(periodStartsOn, periodEndsOn),
-            )
-            .fetch()
-    }
-
     // 진행 중인 모임에 현재 참여 중인 회원이 조회 기간에 올린 인증을 한 번에 읽는다. 공약을 먼저 읽지 않아도 되어 오늘 인증 현황에 쓴다.
     fun findUserVerifications(
         userId: String,
