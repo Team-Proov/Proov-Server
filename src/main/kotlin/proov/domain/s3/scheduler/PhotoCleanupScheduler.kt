@@ -4,13 +4,13 @@ import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import proov.domain.s3.component.PhotoStorage
-import proov.domain.s3.service.PhotoCleanupService
+import proov.domain.s3.service.S3Service
 import proov.global.exception.CustomException
 import java.time.Clock
 
 @Component
 class PhotoCleanupScheduler(
-    private val photoCleanupService: PhotoCleanupService,
+    private val s3Service: S3Service,
     private val photoStorage: PhotoStorage,
     private val clock: Clock,
 ) {
@@ -25,7 +25,7 @@ class PhotoCleanupScheduler(
         initialDelayString = "\${proov.s3.cleanup-delay}",
     )
     fun deleteDiscardedPhotos() {
-        val discardedPhotos = photoCleanupService.discardExpiredPhotos(clock.instant())
+        val discardedPhotos = s3Service.discardExpiredPhotos(clock.instant())
         if (discardedPhotos.isEmpty()) {
             return
         }
@@ -42,6 +42,6 @@ class PhotoCleanupScheduler(
 
         // 일부 객체만 지워졌으면 지워진 사진의 행만 지운다.
         val deletedPhotoIds = discardedPhotos.filter { it.objectKey() in deletedPhotoKeys }.map { it.id }
-        photoCleanupService.deletePhotos(deletedPhotoIds)
+        s3Service.deletePhotos(deletedPhotoIds)
     }
 }

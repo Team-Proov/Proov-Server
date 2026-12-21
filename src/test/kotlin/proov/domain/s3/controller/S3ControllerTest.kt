@@ -27,7 +27,7 @@ import proov.config.FakeS3Config
 import proov.domain.s3.enums.PhotoTargetType
 import proov.domain.s3.policy.PhotoUploadPolicy
 import proov.domain.s3.scheduler.PhotoCleanupScheduler
-import proov.domain.s3.service.PhotoAttachmentService
+import proov.domain.s3.service.S3Service
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import tools.jackson.databind.JsonNode
@@ -53,7 +53,7 @@ class S3ControllerTest(
     @Autowired private val database: JdbcTemplate,
     @Autowired private val clock: AdjustableClock,
     @Autowired private val fakeS3: FakeS3Client,
-    @Autowired private val photoAttachmentService: PhotoAttachmentService,
+    @Autowired private val s3Service: S3Service,
     @Autowired private val photoCleanupScheduler: PhotoCleanupScheduler,
 ) : IntegrationSpec() {
     private val bucket = "proov-test-photos"
@@ -448,10 +448,10 @@ class S3ControllerTest(
                 val attachedId = uploadPng(userId)
                 val detachedId = uploadPng(userId)
                 transaction.executeWithoutResult {
-                    photoAttachmentService.attach(userId, attachedId, PhotoTargetType.PROFILE, userId)
-                    photoAttachmentService.attach(userId, detachedId, PhotoTargetType.VERIFICATION, "0000000000001")
+                    s3Service.attach(userId, attachedId, PhotoTargetType.PROFILE, userId)
+                    s3Service.attach(userId, detachedId, PhotoTargetType.VERIFICATION, "0000000000001")
                 }
-                transaction.executeWithoutResult { photoAttachmentService.detachAll(PhotoTargetType.VERIFICATION, "0000000000001") }
+                transaction.executeWithoutResult { s3Service.detachAll(PhotoTargetType.VERIFICATION, "0000000000001") }
 
                 photoCleanupScheduler.deleteDiscardedPhotos()
                 database.queryForList("select id from photos", String::class.java) shouldBe listOf(attachedId)

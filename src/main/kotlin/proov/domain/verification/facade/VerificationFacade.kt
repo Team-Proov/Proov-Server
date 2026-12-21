@@ -6,7 +6,7 @@ import proov.domain.group.service.GroupService
 import proov.domain.promise.service.PromiseService
 import proov.domain.s3.dto.response.PhotoResponse
 import proov.domain.s3.enums.PhotoTargetType
-import proov.domain.s3.service.PhotoAttachmentService
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
@@ -26,7 +26,7 @@ class VerificationFacade(
     private val promiseService: PromiseService,
     private val groupService: GroupService,
     private val verificationService: VerificationService,
-    private val photoAttachmentService: PhotoAttachmentService,
+    private val s3Service: S3Service,
     private val clock: Clock,
 ) {
     // 회원 확인부터 인증 저장과 온보딩 완료까지 한 트랜잭션으로 묶고, 모임과 공약 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -52,7 +52,7 @@ class VerificationFacade(
         // 사진 행은 모임과 공약 다음에 잠근다. 업로드를 마치지 않았거나 이미 다른 곳에 쓴 사진이면 예외로 끝나 인증 저장도 함께 롤백된다.
         val photoId = command.photoId
         if (photoId != null) {
-            photoAttachmentService.attach(userId, photoId, PhotoTargetType.VERIFICATION, verification.id)
+            s3Service.attach(userId, photoId, PhotoTargetType.VERIFICATION, verification.id)
         }
 
         // 첫 인증이면 모임, 공약, 인증까지 온보딩을 모두 마친 회원으로 남긴다. 이미 마친 회원은 회원 행을 다시 쓰지 않는다.
@@ -119,6 +119,6 @@ class VerificationFacade(
     private fun getVerificationPhotos(
         verificationIds: List<String>,
     ): Map<String, List<PhotoResponse>> {
-        return photoAttachmentService.readByTargets(PhotoTargetType.VERIFICATION, verificationIds)
+        return s3Service.readByTargets(PhotoTargetType.VERIFICATION, verificationIds)
     }
 }
