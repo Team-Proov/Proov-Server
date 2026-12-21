@@ -132,6 +132,7 @@ class GroupService(
         group.replaceInviteCode(inviteCodeService.issueUniqueCode())
     }
 
+    @Transactional
     fun endGroup(
         userId: String,
         groupId: String,

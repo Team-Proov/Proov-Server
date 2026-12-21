@@ -144,6 +144,8 @@ class GroupFacade(
         return InviteCodeResponse.from(group)
     }
 
+    // 모임 한 행을 잠근 채 모임장인지 확인하고 종료 시각을 남긴다. 같은 행을 기다린 입장과 응원은 이 커밋 뒤 종료된 모임으로 거절된다.
+    // 응답을 놓친 재요청도 같은 잠금 아래에서 성공으로 응답하고, 최초 종료 시각은 엔티티가 그대로 둔다.
     @Transactional
     fun endGroup(
         userId: String,
