@@ -6,7 +6,7 @@ import java.time.LocalDate
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.home.dto.response.HomePromiseListResponse
-import proov.domain.home.dto.command.GetHomeCalendarCommand
+import proov.domain.home.dto.command.GetHomePeriodCommand
 import proov.domain.home.dto.response.HomeCalendarResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.HomeWeeklyAchievementResponse
@@ -52,7 +52,7 @@ class HomeFacade(
     @Transactional(readOnly = true)
     fun getCalendar(
         userId: String,
-        command: GetHomeCalendarCommand,
+        command: GetHomePeriodCommand,
     ): HomeCalendarResponse {
         userService.getById(userId)
 
