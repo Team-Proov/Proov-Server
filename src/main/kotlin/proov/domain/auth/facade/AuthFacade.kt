@@ -64,11 +64,16 @@ class AuthFacade(
             return LoginResponse.signUpRequired()
         }
 
+        // Apple은 인가 코드를 재발급 토큰으로 교환한다. 외부 호출이므로 회원 행을 잠그는 트랜잭션을 열기 전에 끝낸다.
+        // 로그인 시도를 사용 처리하기 전에 교환해, Apple 장애로 503이 나도 앱이 같은 로그인 시도로 다시 요청할 수 있게 한다.
+        val appleCredential = appleOAuthClient.exchangeIfApple(
+            command.provider,
+            command.authorizationCode,
+            verifiedSocialAccount,
+        )
+
         // 기존 회원은 사용 처리를 먼저 커밋한 뒤 토큰을 발급한다. 발급이 실패해도 같은 로그인 요청을 다시 쓸 수 없다.
         loginAttemptService.consume(loginAttempt.id)
-
-        // Apple은 인가 코드를 재발급 토큰으로 교환한다. 외부 호출이므로 회원 행을 잠그는 트랜잭션을 열기 전에 끝낸다.
-        val appleCredential = appleOAuthClient.exchangeIfApple(command.provider, command.authorizationCode, verifiedSocialAccount)
         val tokenResponse = authService.login(verifiedSocialAccount, appleCredential)
 
         return LoginResponse.from(tokenResponse)

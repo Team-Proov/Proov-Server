@@ -1294,6 +1294,26 @@ class AuthControllerTest(
                 (socialCredential.encryptedRefreshToken != firstEncryptedToken) shouldBe true
             }
 
+            test("기존 Apple 회원의 인가 코드 교환이 Apple 장애로 실패하면 503이고 같은 로그인 요청으로 다시 로그인할 수 있다") {
+                every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } returns
+                    appleTokenResponse("apple-exchange-retry")
+                signUpAndGetTokens("apple-exchange-retry", provider = SocialProvider.APPLE)
+                val request = loginRequestWithAttempt(SocialProvider.APPLE, "apple-exchange-retry")
+                every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } throws
+                    ResourceAccessException("unavailable")
+
+                assertError(login(request), ErrorCode.SOCIAL_LOGIN_UNAVAILABLE)
+
+                // 교환이 실패한 로그인 시도는 사용 처리하지 않는다. 사용한 시도는 가입에 쓴 하나뿐이다.
+                loginAttemptRepository.findAll().count { it.usedAt != null } shouldBe 1
+                every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } returns
+                    appleTokenResponse("apple-exchange-retry")
+
+                login(request).status shouldBe 200
+                loginAttemptRepository.findAll().count { it.usedAt != null } shouldBe 2
+                refreshTokenRepository.count() shouldBe 2L
+            }
+
             test("재발급 토큰을 보관하지 않은 Apple 회원은 직접 해제하는 주소를 안내하고 로그인과 재가입을 막는다") {
                 val socialId = "apple-without-credential"
                 every { restOperations.postForObject(AppleOAuthClient.TOKEN_ENDPOINT, any(), JsonNode::class.java) } returns
