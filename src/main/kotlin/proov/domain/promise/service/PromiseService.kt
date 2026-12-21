@@ -5,6 +5,7 @@ import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.group.entity.GroupMember
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.dto.PromiseDetailWithStatistics
 import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
@@ -12,6 +13,7 @@ import proov.domain.promise.dto.projection.PromiseDetailProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseRepository
 import proov.domain.verification.policy.VerificationStreakPolicy
+import proov.global.common.time.TimeZones
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
@@ -148,8 +150,23 @@ class PromiseService(
         return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 같은 모임 참여자인지 확인하고 최신 설정과 모임, 작성자 정보를 반환한다. 모임 밖 회원과 없는 공약은 같은 오류로 응답한다.
-    fun getPromiseDetail(
+    // 같은 모임 참여자인지 확인하고 최신 설정과 모임, 작성자 정보에 인증 통계를 더해 반환한다. 모임 밖 회원과 없는 공약은 같은 오류로 응답한다.
+    fun getPromiseDetailWithStatistics(
+        viewerUserId: String,
+        promiseId: String,
+    ): PromiseDetailWithStatistics {
+        // 조회하는 사이 자정이 지나도 요청에 진입한 시각으로 연속 인증의 오늘을 한 번만 정한다.
+        val requestedAt = clock.instant()
+        val detail = getPromiseDetail(viewerUserId, promiseId)
+
+        // 인증은 공약 작성자만 남기므로 "오늘"도 작성자의 시간대로 정한다. 같은 모임의 친구가 봐도 작성자가 보는 값과 같다.
+        // 지난 인증의 날짜는 인증할 때 작성자 시간대로 저장해 둔 값을 읽어서, 같은 기준으로 날짜를 비교한다.
+        val today = requestedAt.atZone(detail.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
+
+        return PromiseDetailWithStatistics(detail, getVerificationStatistics(promiseId, detail.promise.dailyTargetCount, today))
+    }
+
+    private fun getPromiseDetail(
         viewerUserId: String,
         promiseId: String,
     ): PromiseDetailProjection {
@@ -157,8 +174,8 @@ class PromiseService(
             ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 누적 인증 수, 오늘 인증 수, 현재 연속 인증 일수, 이번 주 달성 일수를 계산한다. 날짜는 인증할 때 저장한 값을 읽고, 오늘은 파사드가 작성자 시간대로 정해 넘긴다.
-    fun getVerificationStatistics(
+    // 누적 인증 수, 오늘 인증 수, 현재 연속 인증 일수, 이번 주 달성 일수를 계산한다. 날짜는 인증할 때 저장한 값을 읽고, 오늘은 작성자 시간대로 정해 넘긴다.
+    private fun getVerificationStatistics(
         promiseId: String,
         dailyTargetCount: Int,
         today: LocalDate,

@@ -1,7 +1,5 @@
 package proov.domain.promise.facade
 
-import proov.domain.promise.dto.projection.PromiseDetailProjection
-import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.dto.response.PromiseDeletionPreviewResponse
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -136,7 +134,8 @@ class PromiseFacade(
         userId: String,
         promiseId: String,
     ): PromiseSummaryResponse {
-        val (promiseDetail, verificationStatistics) = getPromiseDetailWithStatistics(userId, promiseId)
+        userService.getById(userId)
+        val (promiseDetail, verificationStatistics) = promiseService.getPromiseDetailWithStatistics(userId, promiseId)
 
         return PromiseSummaryResponse.from(promiseDetail, verificationStatistics, userId)
     }
@@ -146,25 +145,9 @@ class PromiseFacade(
         userId: String,
         promiseId: String,
     ): PromiseInfoResponse {
-        val (promiseDetail, verificationStatistics) = getPromiseDetailWithStatistics(userId, promiseId)
+        userService.getById(userId)
+        val (promiseDetail, verificationStatistics) = promiseService.getPromiseDetailWithStatistics(userId, promiseId)
 
         return PromiseInfoResponse.from(promiseDetail, verificationStatistics)
-    }
-
-    private fun getPromiseDetailWithStatistics(
-        userId: String,
-        promiseId: String,
-    ): Pair<PromiseDetailProjection, PromiseVerificationStatistics> {
-        // 조회하는 사이 자정이 지나도 요청에 진입한 시각으로 연속 인증의 오늘을 정한다.
-        val requestedAt = clock.instant()
-        userService.getById(userId)
-        val promiseDetail = promiseService.getPromiseDetail(userId, promiseId)
-
-        // 인증은 공약 작성자만 남기므로 "오늘"도 작성자의 시간대로 정한다. 같은 모임의 친구가 봐도 작성자가 보는 값과 같다.
-        // 지난 인증의 날짜는 인증할 때 작성자 시간대로 저장해 둔 값을 읽어서, 같은 기준으로 날짜를 비교한다.
-        val today = requestedAt.atZone(promiseDetail.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
-        val verificationStatistics = promiseService.getVerificationStatistics(promiseId, promiseDetail.promise.dailyTargetCount, today)
-
-        return promiseDetail to verificationStatistics
     }
 }
