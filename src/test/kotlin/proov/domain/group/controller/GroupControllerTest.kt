@@ -2033,7 +2033,7 @@ class GroupControllerTest(
                     groupRepository.findById(records.groupId).orElseThrow().inviteCode shouldBe records.inviteCode
                 }
 
-                test("모임장이 아닌 참여자의 종료와 내보내기는 403이고 아무것도 바꾸지 않는다") {
+                test("모임장이 아닌 참여자의 내보내기는 403이고 아무것도 바꾸지 않는다") {
                     val owner = createUser()
                     val friend = createUser()
                     val peer = createUser()
@@ -2115,7 +2115,7 @@ class GroupControllerTest(
         return call(HttpMethod.DELETE, "/api/v1/groups/$groupId/members/me", userId)
     }
 
-    // 모임 종료와 내보내기, 나가기 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
+    // 모임 내보내기와 나가기 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
     private fun managementRequests(
         userId: String?,
         groupId: String,
