@@ -62,9 +62,9 @@ class VerificationFacade(
         userService.getById(userId)
 
         // 같은 모임의 현재 참여자만 볼 수 있다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
-        promiseService.validatePromiseViewer(userId, command.promiseId)
+        val author = promiseService.getPromiseAuthor(userId, command.promiseId)
 
-        return PromiseVerificationListResponse.from(verificationService.getPromiseVerifications(command))
+        return PromiseVerificationListResponse.from(author, userId, verificationService.getPromiseVerifications(command))
     }
 
     // 나의 인증 기록 조회다. 공약 묶음의 머리 정보와 공약별 최신 인증을 한 번씩 읽어 조립한다.

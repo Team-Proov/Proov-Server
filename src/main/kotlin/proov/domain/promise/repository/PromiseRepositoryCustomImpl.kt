@@ -14,6 +14,9 @@ import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
+import proov.domain.promise.dto.projection.PromiseAuthorProjection
+import proov.domain.promise.dto.projection.QPromiseAuthorProjection
+import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
 
@@ -34,6 +37,24 @@ class PromiseRepositoryCustomImpl(
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
             .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerUserId))
+            .where(promise.id.eq(promiseId))
+            .fetchOne()
+    }
+
+    // 조회자가 같은 모임의 현재 참여자일 때만 공약 작성자의 회원 ID와 닉네임을 한 번의 조회로 읽는다.
+    override fun findAuthorByPromiseIdAndViewerId(
+        promiseId: String,
+        viewerId: String,
+    ): PromiseAuthorProjection? {
+        val viewerMembership = QGroupMember("viewerMembership")
+
+        return queryFactory
+            .select(QPromiseAuthorProjection(user.id, user.nickname))
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(user).on(user.id.eq(groupMember.userId))
+            .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerId))
             .where(promise.id.eq(promiseId))
             .fetchOne()
     }

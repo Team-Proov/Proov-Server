@@ -368,9 +368,16 @@ class VerificationControllerTest(
                 val response = getPage(verificationPath(promiseId), friend.id)
                 response.status shouldBe 200
                 val page = data(response)
-                page.properties().map { it.key }.toSet() shouldBe setOf("records", "nextCursor")
+                page.properties().map { it.key }.toSet() shouldBe setOf("authorNickname", "isMine", "records", "nextCursor")
                 page.path("nextCursor").isNull shouldBe true
                 recordIds(page) shouldBe listOf(newerVerificationId, olderVerificationId)
+
+                // 작성자는 공약을 만든 회원이다. 조회한 친구에게는 내 인증이 아니고, 작성자 본인이 조회하면 내 인증이다.
+                page.path("authorNickname").asString() shouldBe "owner"
+                page.path("isMine").asBoolean() shouldBe false
+                val ownerPage = data(getPage(verificationPath(promiseId), owner.id))
+                ownerPage.path("authorNickname").asString() shouldBe "owner"
+                ownerPage.path("isMine").asBoolean() shouldBe true
 
                 val record = page.path("records")[0]
                 record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAtUtc", "authorLocalDate", "cheers")

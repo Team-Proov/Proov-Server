@@ -1,5 +1,6 @@
 package proov.domain.promise.repository
 
+import proov.domain.promise.dto.projection.PromiseAuthorProjection
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import java.time.Instant
@@ -9,6 +10,11 @@ interface PromiseRepositoryCustom {
         promiseId: String,
         viewerUserId: String,
     ): String?
+
+    fun findAuthorByPromiseIdAndViewerId(
+        promiseId: String,
+        viewerId: String,
+    ): PromiseAuthorProjection?
 
     fun existsByIdAndViewerId(
         promiseId: String,
