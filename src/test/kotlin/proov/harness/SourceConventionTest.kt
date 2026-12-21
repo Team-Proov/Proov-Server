@@ -24,11 +24,13 @@ import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtImportDirective
 import org.jetbrains.kotlin.psi.KtLambdaArgument
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
+import org.jetbrains.kotlin.psi.KtPackageDirective
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParameterList
 import org.jetbrains.kotlin.psi.KtPrimaryConstructor
@@ -37,6 +39,7 @@ import org.jetbrains.kotlin.psi.KtPsiFactory
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateEntryWithExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtUserType
 import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentList
 import java.nio.file.Files
@@ -86,6 +89,36 @@ class SourceConventionTest :
                     violations shouldBe emptyList()
                 }
             }
+        }
+
+        test("빌드 스크립트도 패키지 경로를 본문에 적지 않고 import한다") {
+            val violations = listOf("build.gradle.kts", "settings.gradle.kts").flatMap { name ->
+                fullyQualifiedNameViolations(factory, Path.of(name).readText()).map { "$name: $it" }
+            }
+
+            withClue(violations.joinToString("\n")) {
+                violations shouldBe emptyList()
+            }
+        }
+
+        test("본문에 패키지 경로까지 적은 이름을 거절하고 import한 이름은 허용한다") {
+            val qualified = """
+                fun today(): java.time.LocalDate {
+                    return java.time.LocalDate.now()
+                }
+            """.trimIndent()
+            val imported = """
+                package proov.sample
+
+                import java.time.LocalDate
+
+                fun today(): LocalDate {
+                    return LocalDate.now().plusDays(1)
+                }
+            """.trimIndent()
+
+            sourceViolations(factory, qualified) shouldBe listOf("1: 패키지 경로 대신 import 사용", "2: 패키지 경로 대신 import 사용")
+            sourceViolations(factory, imported) shouldBe emptyList()
         }
 
         test("LF와 CRLF 소스에서 같은 줄의 규칙 위반을 보고한다") {
@@ -401,6 +434,8 @@ private fun sourceViolations(
         report(it.textOffset, "Kotlin 구문 오류")
     }
 
+    violations.addAll(fullyQualifiedNameViolations(factory, source))
+
     val productionFunctions = if (testSource) emptyList() else PsiTreeUtil.collectElementsOfType(file, KtNamedFunction::class.java)
     productionFunctions.forEach { function ->
         if (function.bodyExpression != null && !function.hasBlockBody()) {
@@ -534,6 +569,30 @@ private fun sourceViolations(
     }
 
     return violations
+}
+
+// import와 package 선언 밖에서 java.time.LocalDate처럼 패키지 경로까지 적은 타입과 식을 찾는다.
+// 운영 코드, 테스트 코드와 빌드 스크립트에 같은 기준을 쓴다.
+private fun fullyQualifiedNameViolations(
+    factory: KtPsiFactory,
+    sourceText: String,
+): List<String> {
+    val source = sourceText.replace("\r\n", "\n")
+    val file = factory.createFile(source)
+    val qualifiedName = Regex("^(java|javax|jakarta|kotlin|org|com|io|proov)(\\.[a-z][A-Za-z0-9_]*)+\\.[A-Z]")
+
+    // 점으로 이어진 식과 타입은 안쪽 조각마다 요소가 생긴다. 가장 바깥 요소만 확인해 한 번만 보고한다.
+    val qualifiedExpressions = PsiTreeUtil.collectElementsOfType(file, KtDotQualifiedExpression::class.java).filter { expression ->
+        expression.parent !is KtDotQualifiedExpression &&
+            PsiTreeUtil.getParentOfType(expression, KtImportDirective::class.java) == null &&
+            PsiTreeUtil.getParentOfType(expression, KtPackageDirective::class.java) == null
+    }
+    val qualifiedTypes = PsiTreeUtil.collectElementsOfType(file, KtUserType::class.java).filter { it.parent !is KtUserType }
+
+    return (qualifiedTypes + qualifiedExpressions).filter { qualifiedName.containsMatchIn(it.text) }
+        .map { it.textOffset }
+        .sorted()
+        .map { offset -> "${source.take(offset).count { it == '\n' } + 1}: 패키지 경로 대신 import 사용" }
 }
 
 private fun KtParameter.isInlineAutowiredDependency(): Boolean {

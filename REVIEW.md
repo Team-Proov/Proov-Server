@@ -15,8 +15,8 @@ JDK 21과 Docker가 있는 환경에서 저장소 루트의 Gradle Wrapper를 �
 | 전체 검사 | `./gradlew check` | `.\gradlew.bat check` |
 | 하네스 검사 | `./gradlew test --tests 'proov.harness.*'` | `.\gradlew.bat test --tests 'proov.harness.*'` |
 
-- `ArchitectureTest`는 패키지 의존 방향, 컨트롤러와 파사드의 저장소 직접 참조, JPA 엔티티 간 참조를 검사한다.
-- `SourceConventionTest`는 Kotlin 구문 트리로 운영 코드와 테스트 코드의 매개변수 선언, 짧은 호출, 생성자 프로퍼티 배치를 검사한다. 테스트의 단순한 `map` 변환도 전체 줄이 120자 이내인지 확인한다. Kotlin 플러그인을 올릴 때 테스트 파서도 함께 갱신한다.
+- `ArchitectureTest`는 패키지 의존 방향, 컨트롤러와 파사드의 저장소 직접 참조, JPA 엔티티 간 참조를 검사한다. 조회 전용 `XxxQueryController`·`XxxQueryFacade`·`XxxQueryService`가 생겼는지, Querydsl 구현 이름이 `XxxRepositoryCustomImpl`인지, 컨트롤러 태그 설명이 겹치는지도 확인한다.
+- `SourceConventionTest`는 Kotlin 구문 트리로 운영 코드와 테스트 코드의 매개변수 선언, 짧은 호출, 생성자 프로퍼티 배치를 검사한다. 테스트의 단순한 `map` 변환도 전체 줄이 120자 이내인지 확인한다. import 대신 패키지 경로를 본문에 적은 곳은 운영 코드, 테스트 코드와 빌드 스크립트에서 모두 찾는다. Kotlin 플러그인을 올릴 때 테스트 파서도 함께 갱신한다.
 - `HarnessConsistencyTest`는 `CLAUDE.md`가 공통 지침인 `AGENTS.md`를 가리키는지와 지침의 크기를 확인한다.
 
 실패한 테스트와 기대값은 `build/reports/tests/test/index.html`에서 확인한다.
@@ -34,6 +34,8 @@ JDK 21과 Docker가 있는 환경에서 저장소 루트의 Gradle Wrapper를 �
 
 ## 쿼리와 인증 설명 확인
 
+- 목록 API는 커서가 마지막 항목의 ID 그대로인지, 정렬이 ID 내림차순인지, `CursorPage`로 다음 페이지를 판단하는지 본다. 새 쿼리는 실제 PostgreSQL에 넉넉한 데이터를 넣고 `EXPLAIN (ANALYZE, BUFFERS)`로 읽은 행 수와 탄 인덱스를 확인한다.
+- 조회 결과 DTO와 응답 DTO의 이름만 보고 무엇을 담는지 알 수 있는지, 한 곳에서만 쓰는 하위 DTO를 별도 파일로 흩어 놓지 않았는지 본다. 저장소 인터페이스의 메서드마다 읽는 대상과 순서, 쓰는 곳이 적혀 있는지 확인한다.
 - JPQL과 네이티브 SQL을 구분하고 DB 전용 기능, 일괄 갱신 대상, 조회 조건 바인딩을 확인한다. 동적 조건이 없다면 Querydsl 도입 자체를 개선으로 간주하지 않는다.
 - 일반 SELECT와 행 잠금을 구분하고 어떤 회원 및 토큰 행이 잠기는지, 다른 기기의 요청까지 대기하는지, 커밋 시점까지 따라간다.
 - `REQUIRED` 참여와 `REQUIRES_NEW` 신규 트랜잭션을 구분한다. 일괄 갱신 뒤 오래된 엔티티 상태를 다시 쓰는지 확인한다.

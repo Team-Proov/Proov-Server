@@ -5,7 +5,10 @@ import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.persistence.ManyToMany
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.OneToMany
@@ -40,6 +43,33 @@ class ArchitectureTest :
             for (relation in relations) {
                 noFields().should().beAnnotatedWith(relation.java).check(productionClasses)
                 noMethods().should().beAnnotatedWith(relation.java).check(productionClasses)
+            }
+        }
+
+        test("도메인의 컨트롤러, 파사드, 서비스는 조회 전용 클래스를 따로 두지 않는다") {
+            noClasses().that().resideInAPackage("proov.domain..")
+                .should().haveNameMatching(".*Query(Controller|Facade|Service)")
+                .check(productionClasses)
+        }
+
+        test("Querydsl 조회 구현은 RepositoryCustomImpl로 이름 짓는다") {
+            noClasses().that().resideInAPackage("proov.domain..")
+                .and().haveSimpleNameNotEndingWith("RepositoryCustomImpl")
+                .should().dependOnClassesThat().haveFullyQualifiedName("com.querydsl.jpa.JPQLQueryFactory")
+                .check(productionClasses)
+        }
+
+        test("컨트롤러 태그는 이름마다 설명이 하나이고 서로 다른 태그는 설명이 겹치지 않는다") {
+            val tags = productionClasses.filter { it.isAnnotatedWith(Tag::class.java) }
+                .map { it.getAnnotationOfType(Tag::class.java) }
+            val descriptionsByName = tags.groupBy({ it.name }, { it.description }).mapValues { it.value.toSet() }
+            val namesByDescription = tags.groupBy({ it.description }, { it.name }).mapValues { it.value.toSet() }
+
+            withClue("같은 태그 이름에 설명이 여러 개다") {
+                descriptionsByName.filterValues { it.size > 1 } shouldBe emptyMap()
+            }
+            withClue("서로 다른 태그가 같은 설명을 쓴다") {
+                namesByDescription.filterValues { it.size > 1 } shouldBe emptyMap()
             }
         }
     })
