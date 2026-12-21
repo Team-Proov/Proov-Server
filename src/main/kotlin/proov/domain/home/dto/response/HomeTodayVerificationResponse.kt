@@ -2,7 +2,6 @@ package proov.domain.home.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
 import java.time.LocalDate
-import proov.domain.home.dto.projection.HomeVerificationProjection
 
 // 홈 상단에 보이는 오늘 날짜와 오늘 인증한 공약 수다. 날짜는 회원 시간대 기준이다.
 class HomeTodayVerificationResponse private constructor(
@@ -13,13 +12,13 @@ class HomeTodayVerificationResponse private constructor(
     val verifiedPromiseCount: Int,
 ) {
     companion object {
-        fun from(
+        fun of(
             today: LocalDate,
-            todayVerifications: List<HomeVerificationProjection>,
+            verifiedPromiseCount: Long,
         ): HomeTodayVerificationResponse {
             return HomeTodayVerificationResponse(
                 today = today,
-                verifiedPromiseCount = todayVerifications.distinctBy { it.promiseId }.size,
+                verifiedPromiseCount = verifiedPromiseCount.toInt(),
             )
         }
     }
