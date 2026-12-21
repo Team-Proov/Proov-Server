@@ -1731,7 +1731,8 @@ class GroupControllerTest(
                     val response = expelGroupMember(owner, group.id(), groupMemberId(group.id(), friend))
 
                     response.status shouldBe 200
-                    data(response).properties().map { it.key }.toSet() shouldBe setOf("inviteCode")
+                    data(response).properties().map { it.key }.toSet() shouldBe setOf("groupId", "inviteCode")
+                    data(response).id() shouldBe group.id()
                     val newInviteCode = data(response).code()
                     newInviteCode shouldNotBe group.code()
                     newInviteCode.length shouldBe InviteCodePolicy.LENGTH

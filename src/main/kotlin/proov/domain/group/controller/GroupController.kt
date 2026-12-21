@@ -21,7 +21,6 @@ import proov.domain.group.dto.request.JoinGroupRequest
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
-import proov.domain.group.dto.response.GroupMemberExpelledResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -148,14 +147,14 @@ class GroupController(
 
     @Operation(
         summary = "모임 참여자 내보내기 API",
-        description = "모임장이 진행 중인 모임의 참여자를 내보냅니다. 그 참여자가 이 모임에 남긴 공약과 인증, 주고받은 응원을 삭제하고 초대 코드를 교체해 새 코드를 반환합니다. 내보낸 회원이 새 코드로 다시 입장해도 이전 기록은 복원되지 않습니다.",
+        description = "모임장이 진행 중인 모임의 참여자를 내보냅니다. 그 참여자가 이 모임에 남긴 공약과 인증, 주고받은 응원을 삭제하고 초대 코드를 교체해, 초대 코드 조회와 같은 형식으로 모임 ID와 새 코드를 반환합니다. 내보낸 회원이 새 코드로 다시 입장해도 이전 기록은 복원되지 않습니다.",
     )
     @DeleteMapping("/{groupId}/members/{groupMemberId}")
     fun expelGroupMember(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @PathVariable groupId: String,
         @PathVariable groupMemberId: String,
-    ): ResponseEntity<ApiResponse<GroupMemberExpelledResponse>> {
+    ): ResponseEntity<ApiResponse<InviteCodeResponse>> {
         return ApiResponse.ok(groupFacade.expelGroupMember(userId, groupId, groupMemberId))
     }
 

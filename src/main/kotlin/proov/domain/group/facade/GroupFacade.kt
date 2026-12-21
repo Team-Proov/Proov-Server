@@ -13,7 +13,6 @@ import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
 import proov.domain.group.dto.response.GroupListResponse
-import proov.domain.group.dto.response.GroupMemberExpelledResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
@@ -169,7 +168,7 @@ class GroupFacade(
         userId: String,
         groupId: String,
         groupMemberId: String,
-    ): GroupMemberExpelledResponse {
+    ): InviteCodeResponse {
         // 모임 잠금을 기다리는 사이 시간이 흘러도 기록을 숨긴 시각은 요청에 진입한 시각으로 남긴다.
         val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
         userService.getById(userId)
@@ -185,7 +184,7 @@ class GroupFacade(
         promiseService.deleteGroupMemberRecords(expelledGroupMember, requestedAt)
         groupService.deleteGroupMember(expelledGroupMember)
 
-        return GroupMemberExpelledResponse.from(group)
+        return InviteCodeResponse.from(group)
     }
 
     // 참여 확인부터 기록과 참여 삭제까지 한 트랜잭션으로 묶는다. 초대 코드는 바꾸지 않는다.
