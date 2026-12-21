@@ -50,6 +50,7 @@ import proov.fixtures.verificationFixture
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -2164,7 +2165,7 @@ class GroupControllerTest(
         val deletedPromiseId = createPromise(friendGroupMemberId, "책 읽기")
         val firstVerificationId = createVerification(verifiedPromiseId)
         val secondVerificationId = createVerification(verifiedPromiseId)
-        createCheer(owner, deletedPromiseId, createVerification(deletedPromiseId))
+        val deletedPromiseCheerId = createCheer(owner, deletedPromiseId, createVerification(deletedPromiseId))
         call(HttpMethod.DELETE, "/api/v1/promises/$deletedPromiseId", friend).status shouldBe 200
 
         // 같은 모임의 다른 참여자가 남긴 기록이다. friend가 보낸 응원만 friend와 함께 사라진다.
@@ -2191,8 +2192,14 @@ class GroupControllerTest(
         )
 
         // 이미 삭제된 응원은 받은 응원과 보낸 응원 어느 쪽에도 세지 않는다.
-        softDelete(Cheer::class.java, createCheer(owner, emptyPromiseId))
-        softDelete(Cheer::class.java, createCheer(friend, peerPromiseId))
+        val deletedReceivedCheerId = createCheer(owner, emptyPromiseId)
+        val deletedSentCheerId = createCheer(friend, peerPromiseId)
+        softDelete(Cheer::class.java, deletedReceivedCheerId)
+        softDelete(Cheer::class.java, deletedSentCheerId)
+
+        // 이미 삭제된 공약과 응원은 이후 일괄 삭제가 다시 고치지 않아야 한다. 일괄 삭제가 남길 요청 시각과 겹치지 않게 시계를 옮긴다.
+        val deletedCheerIds = setOf(deletedPromiseCheerId, deletedReceivedCheerId, deletedSentCheerId)
+        clock.advance(Duration.ofMinutes(1))
 
         return GroupRecordsFixture(
             ownerId = owner,
@@ -2206,6 +2213,9 @@ class GroupControllerTest(
             friendVerificationIds = setOf(firstVerificationId, secondVerificationId),
             receivedCheerIds = receivedCheerIds,
             sentCheerIds = sentCheerIds,
+            deletedPromiseId = deletedPromiseId,
+            deletedCheerIds = deletedCheerIds,
+            deletedRowStates = deletedRowStates(deletedPromiseId, deletedCheerIds),
         )
     }
 
@@ -2228,6 +2238,9 @@ class GroupControllerTest(
             database.queryForObject("select deleted_at from promises where id = ?", Instant::class.java, promiseId) shouldBe clock.instant()
             database.queryForObject("select version from promises where id = ?", Long::class.java, promiseId) shouldBe 1L
         }
+
+        // 이미 삭제된 공약과 응원은 일괄 삭제가 다시 고치지 않아 처음 삭제한 시각과 공약 버전이 그대로다.
+        deletedRowStates(records.deletedPromiseId, records.deletedCheerIds) shouldBe records.deletedRowStates
     }
 
     private fun groupMemberId(
@@ -2293,6 +2306,17 @@ class GroupControllerTest(
         return listOf("promises", "verifications", "cheers").associateWith { activeIds(it) }
     }
 
+    // 이미 삭제된 공약의 삭제 시각과 버전, 응원의 삭제 시각과 수정 시각을 ID별로 읽는다. 뒤의 일괄 삭제가 이 행을 다시 고쳤는지 비교한다.
+    private fun deletedRowStates(
+        promiseId: String,
+        cheerIds: Set<String>,
+    ): Map<String, Map<String, Any?>> {
+        val promiseState = database.queryForMap("select deleted_at, version from promises where id = ?", promiseId)
+        val cheerStates = cheerIds.associateWith { database.queryForMap("select deleted_at, updated_at from cheers where id = ?", it) }
+
+        return cheerStates + (promiseId to promiseState)
+    }
+
     // 테스트가 모임 행을 잠근 동안 요청을 차례로 보내 모두 같은 행을 기다리게 한 뒤 잠금을 푼다.
     // PostgreSQL은 한 행의 잠금을 기다린 순서대로 넘겨주므로 먼저 보낸 요청이 먼저 처리된다.
     private fun sendWhileGroupLocked(
@@ -2351,6 +2375,9 @@ class GroupControllerTest(
         val friendVerificationIds: Set<String>,
         val receivedCheerIds: Set<String>,
         val sentCheerIds: Set<String>,
+        val deletedPromiseId: String,
+        val deletedCheerIds: Set<String>,
+        val deletedRowStates: Map<String, Map<String, Any?>>,
     )
 
     private fun createUser(
