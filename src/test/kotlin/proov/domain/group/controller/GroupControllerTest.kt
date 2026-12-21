@@ -1755,19 +1755,33 @@ class GroupControllerTest(
             }
 
             context("권한과 대상 확인") {
-                test("모임장이 아닌 참여자의 종료는 403이고 아무것도 바꾸지 않는다") {
+                test("모임장이 아닌 참여자의 종료와 코드 재발급은 모임 종료 전후 모두 403이고 아무것도 바꾸지 않는다") {
                     val owner = createUser()
                     val friend = createUser()
                     val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
                     join(friend, group.code(), group.id()).status shouldBe 200
 
                     assertError(requestGroupEnd(friend, group.id()), ErrorCode.GROUP_OWNER_ONLY)
+                    assertError(reissueInviteCode(friend, group.id()), ErrorCode.GROUP_OWNER_ONLY)
 
                     val stored = groupRepository.findById(group.id()).orElseThrow()
                     stored.name shouldBe "운동 모임"
                     stored.capacity shouldBe 3
                     stored.endedAt shouldBe null
                     stored.inviteCode shouldBe group.code()
+                    memberRepository.countByGroupId(group.id()) shouldBe 2L
+
+                    // 종료된 뒤에도 참여자에게는 종료 여부보다 권한 거절을 먼저 알린다. 종료 시각은 모임장이 종료한 시각 그대로다.
+                    requestGroupEnd(owner, group.id()).status shouldBe 200
+                    val endedAt = clock.instant()
+                    clock.advance(Duration.ofHours(1))
+
+                    assertError(requestGroupEnd(friend, group.id()), ErrorCode.GROUP_OWNER_ONLY)
+                    assertError(reissueInviteCode(friend, group.id()), ErrorCode.GROUP_OWNER_ONLY)
+
+                    val ended = groupRepository.findById(group.id()).orElseThrow()
+                    ended.endedAt shouldBe endedAt
+                    ended.inviteCode shouldBe group.code()
                     memberRepository.countByGroupId(group.id()) shouldBe 2L
                 }
 
@@ -1786,6 +1800,7 @@ class GroupControllerTest(
                     // 종료된 모임도 모임 밖 회원에게는 종료 여부를 알려 주지 않는다.
                     requestGroupEnd(owner, group.id()).status shouldBe 200
                     managementRequests(stranger, group.id()).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
+                    groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe group.code()
                     memberRepository.countByGroupId(group.id()) shouldBe 2L
                 }
 
@@ -1816,13 +1831,14 @@ class GroupControllerTest(
         return call(HttpMethod.POST, "/api/v1/groups/$groupId/end", userId)
     }
 
-    // 모임 종료 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
+    // 모임 종료와 초대 코드 재발급 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
     private fun managementRequests(
         userId: String?,
         groupId: String,
     ): List<() -> MockHttpServletResponse> {
         return listOf(
             { requestGroupEnd(userId, groupId) },
+            { reissueInviteCode(userId, groupId) },
         )
     }
 
