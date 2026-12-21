@@ -11,7 +11,7 @@ import java.time.Clock
 
 // 회원 확인과 사진 업로드를 연결한다. DB에 쓰는 값이 없어 트랜잭션을 열지 않는다.
 @Component
-class PhotoFacade(
+class S3Facade(
     private val userService: UserService,
     private val photoUploadService: PhotoUploadService,
     private val clock: Clock,
