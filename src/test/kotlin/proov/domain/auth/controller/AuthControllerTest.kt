@@ -1108,6 +1108,27 @@ class AuthControllerTest(
                 loginAttemptScheduler.deleteExpiredAttempts()
                 loginAttemptRepository.count() shouldBe 0L
             }
+
+            test("만료 시각보다 1마이크로초라도 이르면 남기고 만료 시각이 되면 지운다") {
+                // PostgreSQL이 저장하는 마이크로초 단위까지 만료 시각을 정해 경계를 확인한다.
+                clock.reset(Instant.parse("2026-01-01T00:00:00.123456Z"))
+                startLogin()
+                val expiresAt = Instant.parse("2026-01-01T00:05:00.123456Z")
+                loginAttemptRepository.findAll().single().expiresAt shouldBe expiresAt
+
+                clock.reset(expiresAt.minus(1, ChronoUnit.MICROS))
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 1L
+
+                // 로그인 조회는 나노초까지 비교해 이 시각의 시도를 아직 받아 준다. 정리 기준 시각을 올림하지 않고 내림해야 지우지 않는다.
+                clock.reset(expiresAt.minusNanos(1))
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 1L
+
+                clock.reset(expiresAt)
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 0L
+            }
         }
     }
 
