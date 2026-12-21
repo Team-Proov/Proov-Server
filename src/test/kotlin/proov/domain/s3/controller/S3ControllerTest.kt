@@ -495,7 +495,7 @@ class S3ControllerTest(
                 fakeS3.objectCount() shouldBe 0
             }
 
-            test("대상에 연결된 사진은 기한이 지나도 남기고 분리된 사진은 기한 전에도 지운다") {
+            test("대상에 연결된 사진은 기한이 지나도 남기고 분리된 사진은 업로드 주소가 만료되면 24시간 기한 전에도 지운다") {
                 val userId = createUser()
                 val attachedId = uploadPng(userId)
                 val detachedId = uploadPng(userId)
@@ -507,6 +507,7 @@ class S3ControllerTest(
                     s3Service.detachAllImages(ImageTargetType.VERIFICATION, "0000000000001")
                 }
 
+                clock.advance(Duration.ofMinutes(10))
                 imageCleanupScheduler.deleteDiscardedImages()
                 database.queryForList("select id from images", String::class.java) shouldBe listOf(attachedId)
                 fakeS3.find(bucket, "images/$userId/$detachedId.png") shouldBe null
@@ -515,6 +516,24 @@ class S3ControllerTest(
                 imageCleanupScheduler.deleteDiscardedImages()
                 imageStatus(attachedId) shouldBe "UPLOADED"
                 fakeS3.find(bucket, "images/$userId/$attachedId.png") shouldNotBe null
+            }
+
+            test("정리 대상이어도 업로드 주소가 만료되기 전에는 지우지 않아 같은 주소로 다시 올린 객체가 기록 없이 남지 않는다") {
+                val userId = createUser()
+                val imageId = issueImage(userId, 1_000)
+                fakeS3.put(bucket, "images/$userId/$imageId.jpg", ByteArray(999), "image/jpeg")
+                completeUpload(userId, imageId).status shouldBe 400
+                imageStatus(imageId) shouldBe "DISCARDED"
+
+                clock.advance(Duration.ofMinutes(10).minusNanos(1_000))
+                imageCleanupScheduler.deleteDiscardedImages()
+                imageStatus(imageId) shouldBe "DISCARDED"
+                fakeS3.objectCount() shouldBe 1
+
+                clock.advance(Duration.ofNanos(1_000))
+                imageCleanupScheduler.deleteDiscardedImages()
+                imageCount() shouldBe 0L
+                fakeS3.objectCount() shouldBe 0
             }
 
             test("S3 삭제가 실패하면 기록을 남겨 두었다가 다음 주기에 다시 지운다") {

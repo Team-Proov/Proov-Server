@@ -210,9 +210,17 @@ class S3Service(
     ): List<Image> {
         val issuedBefore = now.minus(Image.UNATTACHED_RETENTION)
         imageRepository.discardUnattachedIssuedBefore(issuedBefore, now, ImageStatus.DISCARDED)
+
+        // 업로드 주소가 아직 유효한 사진을 지우면 앱이 같은 주소로 다시 올린 객체가 기록 없이 남아 아무도 지우지 못한다.
+        // 발급 후 주소 유효 시간이 지난 사진만 고르고, 나머지는 다음 주기에 지운다.
+        val uploadUrlExpiredIssuedBefore = now.minus(properties.uploadUrlTtl)
         val batchLimit = Limit.of(properties.cleanupBatchSize)
 
-        return imageRepository.findByStatusOrderById(ImageStatus.DISCARDED, batchLimit)
+        return imageRepository.findByStatusAndIssuedAtLessThanEqualOrderById(
+            ImageStatus.DISCARDED,
+            uploadUrlExpiredIssuedBefore,
+            batchLimit,
+        )
     }
 
     // S3 객체를 지운 사진의 행만 지운다. 다른 서버가 같은 행을 먼저 지웠어도 결과는 같다.
