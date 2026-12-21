@@ -14,9 +14,9 @@ class GroupVerificationResponse private constructor(
     @field:Schema(description = "인증한 멤버의 닉네임")
     val authorNickname: String,
 
-
     @field:Schema(description = "인증 내용. 사진만 올린 인증은 null")
     val content: String?,
+
     val recordedAtUtc: Instant,
     val authorLocalDate: LocalDate,
 ) {

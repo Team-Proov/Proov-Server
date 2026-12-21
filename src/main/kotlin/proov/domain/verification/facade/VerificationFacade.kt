@@ -110,9 +110,11 @@ class VerificationFacade(
     ): VerificationDetailResponse {
         userService.getById(userId)
         val detail = verificationService.getVerificationDetail(userId, verificationId)
+        // 인증 한 건에는 사진을 한 장만 붙인다. 사진이 없는 인증은 null이다.
         val images = getVerificationImages(listOf(verificationId))
+        val image = images[verificationId]?.firstOrNull()
 
-        return VerificationDetailResponse.from(detail, userId, images[verificationId]?.firstOrNull())
+        return VerificationDetailResponse.from(detail, userId, image)
     }
 
     // 인증 ID별 사진이다. 사진이 없는 인증은 결과에 없다.

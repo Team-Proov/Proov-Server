@@ -50,7 +50,9 @@ class VerificationService(
 
         // 기간 판정에 쓴 요청 시각과 작성자 시간대의 날짜를 그대로 저장한다. 하루에 남길 수 있는 인증 횟수는 제한하지 않는다.
         // 사진은 파사드가 이 인증의 ID를 대상으로 같은 트랜잭션에서 연결한다.
-        return verificationRepository.save(Verification.create(promise.id, command.content, recordedAtUtc, authorLocalDate))
+        val verification = Verification.create(promise.id, command.content, recordedAtUtc, authorLocalDate)
+
+        return verificationRepository.save(verification)
     }
 
     // 볼 수 없는 인증과 없는 인증을 구분하지 않아 인증이 있는지 드러내지 않는다.
