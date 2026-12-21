@@ -22,6 +22,11 @@ data class CreateVerificationRequest(
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
+        // 빈 사진 ID는 없는 사진이 아니라 잘못 만든 요청이다. 사진을 찾기 전에 입력 오류로 거절한다.
+        if (imageId != null && imageId.isBlank()) {
+            throw CustomException(ErrorCode.INVALID_INPUT)
+        }
+
         // 저장할 때와 같이 앞뒤 공백을 뺀 내용으로 길이를 센다. 이모지처럼 UTF-16 두 칸을 쓰는 문자도 한 글자다.
         val trimmedContent = content?.trim()
         if (trimmedContent != null) {
