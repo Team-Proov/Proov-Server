@@ -1722,7 +1722,7 @@ class GroupControllerTest(
                 test("모임장이 종료하면 종료 시각을 남기고 참여와 기록은 그대로 둔다") {
                     val ownerUserId = createUser("모임장")
                     val group = createGroup(ownerUserId)
-                    val verificationId = createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
+                    createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
                     createUserInGroup(group.groupId, "참여 회원")
 
                     val response = requestGroupEnd(ownerUserId, group.groupId)
@@ -1807,12 +1807,6 @@ class GroupControllerTest(
                 }
             }
         }
-    }
-
-    private fun markGroupEnded(
-        groupId: String,
-    ) {
-        transactions.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
     }
 
     private fun requestGroupEnd(
