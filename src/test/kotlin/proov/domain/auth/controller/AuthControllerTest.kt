@@ -1093,11 +1093,13 @@ class AuthControllerTest(
                 loginAttemptRepository.count() shouldBe 1L
             }
 
-            test("사용한 로그인 시도도 만료 전에는 남겨 재전송을 거절하고 만료 뒤에 지운다") {
+            test("사용한 로그인 시도도 만료 전에는 지우지 않고 만료 뒤에 지운다") {
                 userRepository.saveAndFlush(userFixture())
                 val request = loginRequestWithAttempt()
                 login(request).status shouldBe 200
 
+                // 남겼는지는 행 수로 확인한다. 같은 요청의 재전송은 행이 지워졌어도 같은 401이라 남긴 근거가 되지 않고,
+                // 정리 작업 뒤에도 재전송이 거절되는지만 보여 준다.
                 loginAttemptScheduler.deleteExpiredAttempts()
                 loginAttemptRepository.count() shouldBe 1L
                 assertError(login(request), ErrorCode.LOGIN_ATTEMPT_INVALID)
