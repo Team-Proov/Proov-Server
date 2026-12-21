@@ -206,9 +206,4 @@ class GroupFacade(
         promiseService.deleteGroupMemberRecords(leavingGroupMember, requestedAt)
         groupService.deleteGroupMember(leavingGroupMember)
     }
-
-    companion object {
-        // 모임 상세 화면은 오늘의 인증을 최신순으로 10개까지만 보여 준다.
-        private const val TODAY_VERIFICATION_PREVIEW_SIZE = 10
-    }
 }
