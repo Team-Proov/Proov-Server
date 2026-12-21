@@ -2020,6 +2020,75 @@ class GroupControllerTest(
                 }
             }
 
+            context("나가기, 내보내기와 같은 모임 행을 기다린 응원") {
+                listOf("나가기", "내보내기").forEach { removal ->
+                    test("${removal}가 먼저 모임 행을 잠그면 기다리던 응원은 그 회원이 받는 것도 보내는 것도 404로 거절된다") {
+                        val owner = createUser()
+                        val friend = createUser()
+                        val group = data(create(owner))
+                        join(friend, group.code(), group.id()).status shouldBe 200
+                        val friendGroupMemberId = groupMemberId(group.id(), friend)
+                        val ownerPromiseId = createPromise(groupMemberId(group.id(), owner), "책 읽기")
+                        val friendPromiseId = createPromise(friendGroupMemberId, "책 읽기")
+                        val removeFriend = {
+                            if (removal == "나가기") {
+                                leaveGroup(friend, group.id())
+                            } else {
+                                expelGroupMember(owner, group.id(), friendGroupMemberId)
+                            }
+                        }
+
+                        val (removed, cheerToFriend, cheerFromFriend) = sendWhileGroupLocked(
+                            group.id(),
+                            listOf(
+                                removeFriend,
+                                { sendCheer(owner, "/api/v1/promises/$friendPromiseId/cheers") },
+                                { sendCheer(friend, "/api/v1/promises/$ownerPromiseId/cheers") },
+                            ),
+                        )
+
+                        // 응원은 잠금을 얻은 뒤 공약과 참여를 다시 읽는다. friend의 공약은 삭제됐고 friend는 모임 밖이라 둘 다 없는 공약과 같은 404다.
+                        removed.status shouldBe 200
+                        assertError(cheerToFriend, ErrorCode.PROMISE_NOT_FOUND)
+                        assertError(cheerFromFriend, ErrorCode.PROMISE_NOT_FOUND)
+                        database.queryForObject("select count(*) from cheers", Long::class.java) shouldBe 0L
+                    }
+
+                    test("응원이 먼저 모임 행을 잠그면 ${removal}는 응원 저장이 끝나길 기다린 뒤 방금 저장된 응원까지 지운다") {
+                        val owner = createUser()
+                        val friend = createUser()
+                        val group = data(create(owner))
+                        join(friend, group.code(), group.id()).status shouldBe 200
+                        val friendGroupMemberId = groupMemberId(group.id(), friend)
+                        val ownerPromiseId = createPromise(groupMemberId(group.id(), owner), "책 읽기")
+                        val friendPromiseId = createPromise(friendGroupMemberId, "책 읽기")
+                        val removeFriend = {
+                            if (removal == "나가기") {
+                                leaveGroup(friend, group.id())
+                            } else {
+                                expelGroupMember(owner, group.id(), friendGroupMemberId)
+                            }
+                        }
+
+                        val (cheerToFriend, cheerFromFriend, removed) = sendWhileGroupLocked(
+                            group.id(),
+                            listOf(
+                                { sendCheer(owner, "/api/v1/promises/$friendPromiseId/cheers") },
+                                { sendCheer(friend, "/api/v1/promises/$ownerPromiseId/cheers") },
+                                removeFriend,
+                            ),
+                        )
+
+                        // 응원끼리는 공유 잠금이라 함께 저장되고, 쓰기 잠금이 필요한 나가기와 내보내기는 두 응원이 커밋된 뒤 처리된다.
+                        cheerToFriend.status shouldBe 201
+                        cheerFromFriend.status shouldBe 201
+                        removed.status shouldBe 200
+                        isDeleted("cheers", data(cheerToFriend).path("cheerId").asString()) shouldBe true
+                        isDeleted("cheers", data(cheerFromFriend).path("cheerId").asString()) shouldBe true
+                    }
+                }
+            }
+
             context("권한과 대상 확인") {
                 test("종료된 모임에서는 내보내기와 나가기를 409로 거절하고 참여와 기록, 초대 코드를 그대로 둔다") {
                     val records = createGroupRecords()
