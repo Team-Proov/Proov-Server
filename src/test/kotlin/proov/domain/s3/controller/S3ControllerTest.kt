@@ -45,7 +45,7 @@ import javax.imageio.ImageIO
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class, FakeS3Config::class)
 @TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos", "proov.s3.cleanup-batch-size=2"])
-class PhotoControllerTest(
+class S3ControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val transaction: TransactionTemplate,

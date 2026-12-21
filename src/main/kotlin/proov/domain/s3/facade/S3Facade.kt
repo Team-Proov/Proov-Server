@@ -19,7 +19,7 @@ import java.time.temporal.ChronoUnit
 
 // 회원 확인, 사진 기록과 S3 호출을 연결한다. S3로 요청을 보내는 구간은 DB 트랜잭션과 행 잠금 밖에 둔다.
 @Component
-class PhotoFacade(
+class S3Facade(
     private val userService: UserService,
     private val photoUploadService: PhotoUploadService,
     private val photoStorage: PhotoStorage,
