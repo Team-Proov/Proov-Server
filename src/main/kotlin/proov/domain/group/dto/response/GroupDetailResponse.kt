@@ -1,6 +1,6 @@
 package proov.domain.group.dto.response
 
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.dto.response.ImageResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
@@ -16,7 +16,7 @@ class GroupDetailResponse private constructor(
     @field:Schema(description = "모임장 닉네임. 모임장 참여가 남아 있지 않은 모임은 null")
     val ownerNickname: String?,
     @field:Schema(description = "모임 대표 이미지. 기본 이미지면 null")
-    val coverPhoto: PhotoResponse?,
+    val coverImage: ImageResponse?,
 
     @field:Schema(description = "모임장을 포함한 최대 참여 인원")
     val maxMemberCount: Int,
@@ -44,21 +44,21 @@ class GroupDetailResponse private constructor(
             groupSummary: JoinedGroupSummaryProjection,
             members: List<GroupMemberProfileProjection>,
             promises: List<GroupPromiseAchievementProjection>,
-            coverPhoto: PhotoResponse?,
-            profilePhotos: Map<String, PhotoResponse>,
+            coverImage: ImageResponse?,
+            profileImages: Map<String, ImageResponse>,
         ): GroupDetailResponse {
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
                 ownerNickname = groupSummary.ownerNickname,
-                coverPhoto = coverPhoto,
+                coverImage = coverImage,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,
                 averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
                 endedAt = groupSummary.endedAt,
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
-                members = members.map { MemberProfile.from(it, profilePhotos[it.userId]) },
+                members = members.map { MemberProfile.from(it, profileImages[it.userId]) },
             )
         }
     }
@@ -73,18 +73,18 @@ class GroupDetailResponse private constructor(
         val memberRole: GroupMemberRole,
 
         @field:Schema(description = "멤버 프로필 사진. 기본 이미지면 null")
-        val profilePhoto: PhotoResponse?,
+        val profileImage: ImageResponse?,
     ) {
         companion object {
             fun from(
                 memberProfile: GroupMemberProfileProjection,
-                profilePhoto: PhotoResponse?,
+                profileImage: ImageResponse?,
             ): MemberProfile {
                 return MemberProfile(
                     groupMemberId = memberProfile.groupMemberId,
                     memberNickname = memberProfile.memberNickname,
                     memberRole = memberProfile.memberRole,
-                    profilePhoto = profilePhoto,
+                    profileImage = profileImage,
                 )
             }
         }

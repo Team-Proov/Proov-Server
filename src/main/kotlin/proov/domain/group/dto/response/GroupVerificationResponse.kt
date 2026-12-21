@@ -1,6 +1,6 @@
 package proov.domain.group.dto.response
 
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.dto.response.ImageResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import java.time.Instant
@@ -20,12 +20,12 @@ class GroupVerificationResponse private constructor(
     val authorLocalDate: LocalDate,
 
     @field:Schema(description = "인증 사진. 사진이 없으면 null")
-    val photo: PhotoResponse?,
+    val image: ImageResponse?,
 ) {
     companion object {
         fun from(
             verificationRecord: GroupVerificationRecordProjection,
-            photo: PhotoResponse?,
+            image: ImageResponse?,
         ): GroupVerificationResponse {
             return GroupVerificationResponse(
                 verificationId = verificationRecord.verificationId,
@@ -35,7 +35,7 @@ class GroupVerificationResponse private constructor(
                 content = verificationRecord.content,
                 recordedAtUtc = verificationRecord.recordedAtUtc,
                 authorLocalDate = verificationRecord.authorLocalDate,
-                photo = photo,
+                image = image,
             )
         }
     }

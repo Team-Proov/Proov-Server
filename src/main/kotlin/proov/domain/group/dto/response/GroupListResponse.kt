@@ -1,6 +1,6 @@
 package proov.domain.group.dto.response
 
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.dto.response.ImageResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
@@ -13,12 +13,12 @@ class GroupListResponse private constructor(
         fun from(
             summaries: List<JoinedGroupSummaryProjection>,
             promises: List<GroupPromiseAchievementProjection>,
-            coverPhotos: Map<String, PhotoResponse>,
+            coverImages: Map<String, ImageResponse>,
         ): GroupListResponse {
             val promisesByGroup = promises.groupBy { it.groupId }
 
             val groups = summaries.map {
-                GroupSummary.from(it, promisesByGroup[it.groupId].orEmpty(), coverPhotos[it.groupId])
+                GroupSummary.from(it, promisesByGroup[it.groupId].orEmpty(), coverImages[it.groupId])
             }
 
             return GroupListResponse(groups)
@@ -44,13 +44,13 @@ class GroupListResponse private constructor(
         val endedAt: Instant?,
 
         @field:Schema(description = "모임 대표 이미지. 기본 이미지면 null")
-        val coverPhoto: PhotoResponse?,
+        val coverImage: ImageResponse?,
     ) {
         companion object {
             fun from(
                 groupSummary: JoinedGroupSummaryProjection,
                 promises: List<GroupPromiseAchievementProjection>,
-                coverPhoto: PhotoResponse?,
+                coverImage: ImageResponse?,
             ): GroupSummary {
                 // 종료된 모임은 공약을 읽지 않았으므로 0%로 보이지 않게 값을 비운다.
                 val averageAchievementRate = if (groupSummary.endedAt == null) {
@@ -66,7 +66,7 @@ class GroupListResponse private constructor(
                     currentMemberCount = groupSummary.currentMemberCount,
                     averageAchievementRate = averageAchievementRate,
                     endedAt = groupSummary.endedAt,
-                    coverPhoto = coverPhoto,
+                    coverImage = coverImage,
                 )
             }
         }

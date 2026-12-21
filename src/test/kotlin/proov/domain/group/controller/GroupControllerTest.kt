@@ -27,9 +27,9 @@ import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
-import proov.domain.s3.enums.PhotoTargetType
-import proov.domain.s3.enums.PhotoContentType
-import proov.domain.s3.entity.Photo
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.enums.ImageContentType
+import proov.domain.s3.entity.Image
 import proov.config.FakeS3Config
 import org.springframework.test.context.TestPropertySource
 import proov.config.AdjustableClock
@@ -63,7 +63,7 @@ import java.util.concurrent.TimeUnit
 
 @ApplyExtension(SpringExtension::class)
 @Import(AdjustableClockConfig::class, FakeS3Config::class)
-@TestPropertySource(properties = ["proov.s3.bucket=proov-test-photos"])
+@TestPropertySource(properties = ["proov.s3.bucket=proov-test-images"])
 class GroupControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
@@ -348,7 +348,7 @@ class GroupControllerTest(
                     "maxMemberCount",
                     "currentMemberCount",
                     "isAlreadyJoined",
-                    "isFull", "coverPhoto",
+                    "isFull", "coverImage",
                 )
                 info.id() shouldBe group.id()
                 info.path("groupName").asString() shouldBe "운동 모임"
@@ -576,7 +576,7 @@ class GroupControllerTest(
                     "maxMemberCount",
                     "currentMemberCount",
                     "isAlreadyJoined",
-                    "isFull", "coverPhoto",
+                    "isFull", "coverImage",
                 )
                 info.id() shouldBe group.id()
                 info.path("currentMemberCount").asLong() shouldBe 1L
@@ -962,7 +962,7 @@ class GroupControllerTest(
                     "currentMemberCount",
                     "averageAchievementRate",
                     "endedAt",
-                    "coverPhoto",
+                    "coverImage",
                 )
                 groupCard.path("groupId").asString() shouldBe group.groupId
                 groupCard.path("groupName").asString() shouldBe "아침 운동 모임"
@@ -1093,7 +1093,7 @@ class GroupControllerTest(
                     "groupId",
                     "groupName",
                     "ownerNickname",
-                    "coverPhoto",
+                    "coverImage",
                     "maxMemberCount",
                     "currentMemberCount",
                     "averageAchievementRate",
@@ -1128,7 +1128,7 @@ class GroupControllerTest(
                 database.update("update group_members set role = 'OWNER' where id = ?", secondGroupMemberId)
 
                 val members = groupDetail(createUserInGroup(group.groupId, "조회 회원"), group.groupId).path("members")
-                members.first().properties().map { it.key }.toSet() shouldBe setOf("groupMemberId", "memberNickname", "memberRole", "profilePhoto")
+                members.first().properties().map { it.key }.toSet() shouldBe setOf("groupMemberId", "memberNickname", "memberRole", "profileImage")
                 members.texts("memberNickname") shouldBe listOf("가을", "하늘 모임장", "다람쥐", "조회 회원")
                 members.texts("memberRole") shouldBe listOf("OWNER", "MEMBER", "MEMBER", "MEMBER")
                 members.texts("groupMemberId").take(3) shouldBe listOf(secondGroupMemberId, group.ownerGroupMemberId, firstGroupMemberId)
@@ -1637,7 +1637,7 @@ class GroupControllerTest(
                     "content",
                     "recordedAtUtc",
                     "authorLocalDate",
-                    "photo",
+                    "image",
                 )
                 latestVerification.path("promiseId").asString() shouldBe friendPromiseId
                 latestVerification.path("promiseTitle").asString() shouldBe "아침 달리기"
@@ -1700,32 +1700,32 @@ class GroupControllerTest(
             test("대표 이미지를 골라 만든 모임은 초대 조회와 입장 거절 응답에 사진을 주고 고르지 않은 모임은 null이다") {
                 val owner = createUser()
                 val viewer = createUser()
-                val coverPhotoId = createPhoto(owner)
+                val coverImageId = createImage(owner)
 
-                val response = create(owner, createGroupRequestFixture(capacity = 1, coverPhotoId = coverPhotoId))
+                val response = create(owner, createGroupRequestFixture(capacity = 1, coverImageId = coverImageId))
 
                 response.status shouldBe 201
                 val group = data(response)
-                photoTargetId(coverPhotoId) shouldBe group.id()
-                data(getInviteCodeInfo(viewer, group.code())).path("coverPhoto").path("photoId").asString() shouldBe coverPhotoId
+                imageTargetId(coverImageId) shouldBe group.id()
+                data(getInviteCodeInfo(viewer, group.code())).path("coverImage").path("imageId").asString() shouldBe coverImageId
 
                 // 입장을 거절할 때 갱신하는 카드에도 같은 대표 이미지를 담는다.
                 val rejected = join(viewer, group.code(), group.id())
                 assertJoinError(rejected, ErrorCode.GROUP_CAPACITY_REACHED)
-                data(rejected).path("groupInfo").path("coverPhoto").path("photoId").asString() shouldBe coverPhotoId
+                data(rejected).path("groupInfo").path("coverImage").path("imageId").asString() shouldBe coverImageId
 
                 val defaultCoverGroup = data(create(owner))
-                data(getInviteCodeInfo(viewer, defaultCoverGroup.code())).path("coverPhoto").isNull shouldBe true
+                data(getInviteCodeInfo(viewer, defaultCoverGroup.code())).path("coverImage").isNull shouldBe true
             }
 
             test("쓸 수 없는 사진을 고르면 모임을 만들지 않는다") {
                 val owner = createUser()
-                val attachedPhotoId = createPhoto(owner)
-                create(owner, createGroupRequestFixture(coverPhotoId = attachedPhotoId)).status shouldBe 201
+                val attachedImageId = createImage(owner)
+                create(owner, createGroupRequestFixture(coverImageId = attachedImageId)).status shouldBe 201
 
-                assertError(create(owner, createGroupRequestFixture(coverPhotoId = createPhoto(createUser()))), ErrorCode.PHOTO_NOT_FOUND)
-                assertError(create(owner, createGroupRequestFixture(coverPhotoId = createPhoto(owner, false))), ErrorCode.PHOTO_NOT_UPLOADED)
-                assertError(create(owner, createGroupRequestFixture(coverPhotoId = attachedPhotoId)), ErrorCode.PHOTO_ALREADY_ATTACHED)
+                assertError(create(owner, createGroupRequestFixture(coverImageId = createImage(createUser()))), ErrorCode.IMAGE_NOT_FOUND)
+                assertError(create(owner, createGroupRequestFixture(coverImageId = createImage(owner, false))), ErrorCode.IMAGE_NOT_UPLOADED)
+                assertError(create(owner, createGroupRequestFixture(coverImageId = attachedImageId)), ErrorCode.IMAGE_ALREADY_ATTACHED)
 
                 groupRepository.count() shouldBe 1L
                 memberRepository.count() shouldBe 1L
@@ -1733,19 +1733,19 @@ class GroupControllerTest(
 
             test("목록과 상세는 대표 이미지와 참여자의 프로필 사진을 함께 준다") {
                 val owner = createUser()
-                val coverPhotoId = createPhoto(owner)
-                val group = data(create(owner, createGroupRequestFixture(coverPhotoId = coverPhotoId)))
-                val profilePhotoId = createPhoto(owner)
+                val coverImageId = createImage(owner)
+                val group = data(create(owner, createGroupRequestFixture(coverImageId = coverImageId)))
+                val profileImageId = createImage(owner)
                 transactions.executeWithoutResult {
-                    entityManager.find(Photo::class.java, profilePhotoId).attachTo(PhotoTargetType.PROFILE, owner)
+                    entityManager.find(Image::class.java, profileImageId).attachTo(ImageTargetType.PROFILE, owner)
                 }
 
                 val card = data(requestReadEndpoint(owner, "/api/v1/groups")).path("groups").single()
-                card.path("coverPhoto").path("photoId").asString() shouldBe coverPhotoId
+                card.path("coverImage").path("imageId").asString() shouldBe coverImageId
 
                 val detail = data(requestReadEndpoint(owner, "/api/v1/groups/${group.id()}"))
-                detail.path("coverPhoto").path("photoId").asString() shouldBe coverPhotoId
-                detail.path("members").single().path("profilePhoto").path("photoId").asString() shouldBe profilePhotoId
+                detail.path("coverImage").path("imageId").asString() shouldBe coverImageId
+                detail.path("members").single().path("profileImage").path("imageId").asString() shouldBe profileImageId
             }
         }
 
@@ -1866,25 +1866,25 @@ class GroupControllerTest(
     }
 
     // 업로드 주소 발급과 완료 확인 API를 거친 것과 같은 상태의 사진을 직접 저장한다. 아직 어느 대상에도 연결하지 않는다.
-    private fun createPhoto(
+    private fun createImage(
         uploaderUserId: String,
         uploaded: Boolean = true,
     ): String {
         return transactions.execute {
-            val photo = Photo.create(uploaderUserId, PhotoContentType.JPEG, 1_000, clock.instant())
+            val image = Image.create(uploaderUserId, ImageContentType.JPEG, 1_000, clock.instant())
             if (uploaded) {
-                photo.markUploaded()
+                image.markUploaded()
             }
-            entityManager.persist(photo)
+            entityManager.persist(image)
 
-            photo.id
+            image.id
         }
     }
 
-    private fun photoTargetId(
-        photoId: String,
+    private fun imageTargetId(
+        imageId: String,
     ): String? {
-        return database.queryForObject("select target_id from photos where id = ?", String::class.java, photoId)
+        return database.queryForObject("select target_id from images where id = ?", String::class.java, imageId)
     }
 
     private fun create(
@@ -1985,7 +1985,7 @@ class GroupControllerTest(
         jsonMapper.readTree(response.contentAsString).properties().map { it.key }.toSet() shouldBe setOf("status", "code", "message", "data")
         data(response).properties().map { it.key }.toSet() shouldBe setOf("groupInfo")
         data(response).path("groupInfo").properties().map { it.key }.toSet() shouldBe setOf(
-            "groupId", "groupName", "ownerNickname", "maxMemberCount", "currentMemberCount", "isAlreadyJoined", "isFull", "coverPhoto",
+            "groupId", "groupName", "ownerNickname", "maxMemberCount", "currentMemberCount", "isAlreadyJoined", "isFull", "coverImage",
         )
     }
 

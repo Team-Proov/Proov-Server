@@ -13,12 +13,12 @@ private val groupFixtureMonkey = FixtureMonkey.builder().plugin(KotlinPlugin()).
 fun createGroupRequestFixture(
     name: String = "함께 실천",
     capacity: Int = 10,
-    coverPhotoId: String? = null,
+    coverImageId: String? = null,
 ): CreateGroupRequest {
     return groupFixtureMonkey.giveMeKotlinBuilder<CreateGroupRequest>()
         .setExp(CreateGroupRequest::name, name)
         .setExp(CreateGroupRequest::capacity, capacity)
-        .setExp(CreateGroupRequest::coverPhotoId, coverPhotoId)
+        .setExp(CreateGroupRequest::coverImageId, coverImageId)
         .sample()
 }
 

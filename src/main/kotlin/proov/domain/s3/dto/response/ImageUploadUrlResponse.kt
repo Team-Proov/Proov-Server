@@ -1,12 +1,12 @@
 package proov.domain.s3.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.s3.dto.PresignedPhotoUpload
+import proov.domain.s3.dto.PresignedImageUpload
 import java.time.Instant
 
-class PhotoUploadUrlResponse private constructor(
+class ImageUploadUrlResponse private constructor(
     @field:Schema(description = "올릴 사진의 ID. 업로드를 마친 뒤 프로필, 모임, 인증 API에 전달하는 값")
-    val photoId: String,
+    val imageId: String,
 
     @field:Schema(description = "파일 바이트를 그대로 PUT으로 보내는 주소. expiresAt 전에 업로드를 시작해야 함")
     val uploadUrl: String,
@@ -19,14 +19,14 @@ class PhotoUploadUrlResponse private constructor(
 ) {
     companion object {
         fun of(
-            photoId: String,
-            presignedPhotoUpload: PresignedPhotoUpload,
-        ): PhotoUploadUrlResponse {
-            return PhotoUploadUrlResponse(
-                photoId = photoId,
-                uploadUrl = presignedPhotoUpload.url,
-                uploadHeaders = presignedPhotoUpload.headers,
-                expiresAt = presignedPhotoUpload.expiresAt,
+            imageId: String,
+            presignedImageUpload: PresignedImageUpload,
+        ): ImageUploadUrlResponse {
+            return ImageUploadUrlResponse(
+                imageId = imageId,
+                uploadUrl = presignedImageUpload.url,
+                uploadHeaders = presignedImageUpload.headers,
+                expiresAt = presignedImageUpload.expiresAt,
             )
         }
     }

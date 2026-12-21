@@ -1,6 +1,6 @@
 package proov.domain.group.dto.response
 
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.dto.response.ImageResponse
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.InviteCodeInfoProjection
 import proov.global.exception.CustomException
@@ -30,12 +30,12 @@ class InviteCodeInfoResponse private constructor(
     val isFull: Boolean,
 
     @field:Schema(description = "모임 대표 이미지. 기본 이미지면 null")
-    val coverPhoto: PhotoResponse?,
+    val coverImage: ImageResponse?,
 ) {
     companion object {
         fun from(
             inviteCodeInfo: InviteCodeInfoProjection,
-            coverPhoto: PhotoResponse?,
+            coverImage: ImageResponse?,
         ): InviteCodeInfoResponse {
             val group = inviteCodeInfo.targetGroup
             // 모임장 정보가 없으면 화면에 필요한 데이터가 불완전하므로 조회 불가로 응답한다.
@@ -49,7 +49,7 @@ class InviteCodeInfoResponse private constructor(
                 currentMemberCount = inviteCodeInfo.memberCount,
                 isAlreadyJoined = inviteCodeInfo.joined,
                 isFull = inviteCodeInfo.memberCount >= group.capacity,
-                coverPhoto = coverPhoto,
+                coverImage = coverImage,
             )
         }
     }

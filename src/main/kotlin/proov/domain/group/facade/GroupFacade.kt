@@ -3,8 +3,8 @@ package proov.domain.group.facade
 import proov.domain.promise.service.PromiseService
 import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import proov.domain.s3.service.S3Service
-import proov.domain.s3.enums.PhotoTargetType
-import proov.domain.s3.dto.response.PhotoResponse
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.dto.response.ImageResponse
 import java.time.Clock
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -48,8 +48,8 @@ class GroupFacade(
         val createdGroup = groupService.create(userId, command)
 
         // 대표 이미지를 고른 경우 모임 저장과 같은 트랜잭션에서 연결한다. 쓸 수 없는 사진이면 모임과 참여, 코드 이력도 함께 롤백된다.
-        if (command.coverPhotoId != null) {
-            s3Service.attach(userId, command.coverPhotoId, PhotoTargetType.GROUP_COVER, createdGroup.groupId)
+        if (command.coverImageId != null) {
+            s3Service.attachImage(userId, command.coverImageId, ImageTargetType.GROUP_COVER, createdGroup.groupId)
         }
 
         return createdGroup
@@ -61,7 +61,7 @@ class GroupFacade(
     ): InviteCodeInfoResponse {
         val inviteCodeInfo = groupService.getInviteCodeInfo(userId, command)
 
-        return InviteCodeInfoResponse.from(inviteCodeInfo, getCoverPhoto(inviteCodeInfo.targetGroup.id))
+        return InviteCodeInfoResponse.from(inviteCodeInfo, getCoverImage(inviteCodeInfo.targetGroup.id))
     }
 
     // 회원 확인부터 입장 판정과 참여 저장까지 한 트랜잭션으로 묶고, 모임 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -77,8 +77,8 @@ class GroupFacade(
             is GroupJoinResult.Joined -> JoinedGroupResponse(joinResult.groupId)
             is GroupJoinResult.Rejected -> {
                 val inviteCodeInfo = joinResult.inviteCodeInfo
-                val coverPhoto = getCoverPhoto(inviteCodeInfo.targetGroup.id)
-                val groupInfo = InviteCodeInfoResponse.from(inviteCodeInfo, coverPhoto)
+                val coverImage = getCoverImage(inviteCodeInfo.targetGroup.id)
+                val groupInfo = InviteCodeInfoResponse.from(inviteCodeInfo, coverImage)
 
                 throw CustomException(
                     joinResult.errorCode,
@@ -103,9 +103,9 @@ class GroupFacade(
             GroupStatus.ENDED -> emptyList()
         }
 
-        val coverPhotos = getPhotos(PhotoTargetType.GROUP_COVER, groupSummaries.map { it.groupId })
+        val coverImages = getImages(ImageTargetType.GROUP_COVER, groupSummaries.map { it.groupId })
 
-        return GroupListResponse.from(groupSummaries, promiseAchievements, coverPhotos)
+        return GroupListResponse.from(groupSummaries, promiseAchievements, coverImages)
     }
 
     @Transactional(readOnly = true)
@@ -122,10 +122,10 @@ class GroupFacade(
         val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
         // 사진은 대상 종류별로 한 번씩 읽어 참여자가 늘어도 조회 횟수가 같다.
-        val coverPhoto = getCoverPhoto(groupId)
-        val profilePhotos = getPhotos(PhotoTargetType.PROFILE, memberProfiles.map { it.userId })
+        val coverImage = getCoverImage(groupId)
+        val profileImages = getImages(ImageTargetType.PROFILE, memberProfiles.map { it.userId })
 
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, coverPhoto, profilePhotos)
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, coverImage, profileImages)
     }
 
     @Transactional(readOnly = true)
@@ -156,9 +156,9 @@ class GroupFacade(
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
-        val photos = getPhotos(PhotoTargetType.VERIFICATION, verificationPage.items.map { it.verificationId })
+        val images = getImages(ImageTargetType.VERIFICATION, verificationPage.items.map { it.verificationId })
 
-        return GroupVerificationListResponse.from(verificationPage, photos)
+        return GroupVerificationListResponse.from(verificationPage, images)
     }
 
     // 모임 한 행을 잠근 채 권한과 종료 여부를 확인하고 코드를 바꾼다. 같은 행에서 기다린 입장은 새 코드로 판정한다.
@@ -198,17 +198,17 @@ class GroupFacade(
     }
 
     // 모임 한 곳의 대표 이미지를 읽는다. 기본 이미지를 쓰는 모임은 null이다.
-    private fun getCoverPhoto(
+    private fun getCoverImage(
         groupId: String,
-    ): PhotoResponse? {
-        return getPhotos(PhotoTargetType.GROUP_COVER, listOf(groupId))[groupId]
+    ): ImageResponse? {
+        return getImages(ImageTargetType.GROUP_COVER, listOf(groupId))[groupId]
     }
 
     // 여기서 다루는 대상은 사진을 한 장만 가지므로 대상 ID마다 첫 장을 쓴다.
-    private fun getPhotos(
-        targetType: PhotoTargetType,
+    private fun getImages(
+        targetType: ImageTargetType,
         targetIds: List<String>,
-    ): Map<String, PhotoResponse> {
-        return s3Service.readByTargets(targetType, targetIds).mapValues { it.value.first() }
+    ): Map<String, ImageResponse> {
+        return s3Service.getImagesByTargets(targetType, targetIds).mapValues { it.value.first() }
     }
 }

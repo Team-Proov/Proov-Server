@@ -3,5 +3,5 @@ package proov.domain.group.dto.command
 class CreateGroupCommand(
     val name: String,
     val capacity: Int,
-    val coverPhotoId: String?,
+    val coverImageId: String?,
 )
