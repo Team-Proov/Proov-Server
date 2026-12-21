@@ -261,15 +261,15 @@ class HomeControllerTest(
         context("GET /api/v1/home/onboarding") {
             test("신규 회원에게 모임 참여, 공약 만들기, 첫 인증 순서로 다음 온보딩 단계를 안내한다") {
                 val userId = createUser()
-                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_GROUP"
+                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_OR_CREATE_GROUP"
 
                 // 초대 코드로 들어온 회원도 모임 단계를 마친 상태에서 시작한다.
                 val groupMemberId = joinGroup(createGroup(), userId)
-                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_PROMISE"
+                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
 
                 createPromise(groupMemberId, monday, monday.plusDays(6))
                 val response = onboarding(userId)
-                response.path("nextOnboardingStep").asString() shouldBe "VERIFY_PROMISE"
+                response.path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
                 response.path("onboardingCompleted").asBoolean() shouldBe false
             }
 
@@ -300,19 +300,19 @@ class HomeControllerTest(
                 val leftGroupMemberId = joinGroup(createGroup(), userId)
                 createPromise(leftGroupMemberId, monday, monday.plusDays(6))
                 softDelete(GroupMember::class.java, leftGroupMemberId)
-                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_GROUP"
+                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_OR_CREATE_GROUP"
 
                 // 친구의 공약과 삭제한 내 공약은 내가 만든 공약으로 세지 않는다.
                 val groupId = createGroup()
                 val groupMemberId = joinGroup(groupId, userId)
                 createPromise(joinGroup(groupId, friendId), monday, monday.plusDays(6))
                 softDelete(Promise::class.java, createPromise(groupMemberId, monday, monday.plusDays(6)))
-                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_PROMISE"
+                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
 
                 // 다음 주에 시작해 아직 홈 목록에 없는 공약도 만든 공약으로 인정한다.
                 createPromise(groupMemberId, monday.plusDays(7), monday.plusDays(13))
                 val response = onboarding(userId)
-                response.path("nextOnboardingStep").asString() shouldBe "VERIFY_PROMISE"
+                response.path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {

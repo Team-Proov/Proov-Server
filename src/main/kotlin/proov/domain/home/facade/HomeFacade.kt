@@ -56,9 +56,9 @@ class HomeFacade(
         // 첫 인증으로 온보딩을 마친 회원에게는 이후 모임을 나가거나 공약이 끝나도 다시 안내하지 않는다.
         val nextOnboardingStep = when {
             user.onboardingCompleted -> null
-            !groupService.hasOngoingGroup(userId) -> OnboardingStep.JOIN_GROUP
-            !promiseService.hasPromiseInOngoingGroup(userId) -> OnboardingStep.CREATE_PROMISE
-            else -> OnboardingStep.VERIFY_PROMISE
+            !groupService.hasOngoingGroup(userId) -> OnboardingStep.JOIN_OR_CREATE_GROUP
+            !promiseService.hasPromiseInOngoingGroup(userId) -> OnboardingStep.CREATE_FIRST_PROMISE
+            else -> OnboardingStep.MAKE_FIRST_VERIFICATION
         }
 
         return OnboardingResponse.of(nextOnboardingStep)
