@@ -77,9 +77,13 @@ class GroupFacade(
             is GroupJoinResult.Joined -> JoinedGroupResponse(joinResult.groupId)
             is GroupJoinResult.Rejected -> {
                 val inviteCodeInfo = joinResult.inviteCodeInfo
-                val groupInfo = InviteCodeInfoResponse.from(inviteCodeInfo, getCoverPhoto(inviteCodeInfo.targetGroup.id))
+                val coverPhoto = getCoverPhoto(inviteCodeInfo.targetGroup.id)
+                val groupInfo = InviteCodeInfoResponse.from(inviteCodeInfo, coverPhoto)
 
-                throw CustomException(joinResult.errorCode, data = GroupJoinRejectedResponse(groupInfo))
+                throw CustomException(
+                    joinResult.errorCode,
+                    data = GroupJoinRejectedResponse(groupInfo),
+                )
             }
         }
     }
