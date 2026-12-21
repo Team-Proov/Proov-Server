@@ -25,4 +25,15 @@ class SocialCredentialService(
             socialCredential.replaceRefreshToken(appleCredential)
         }
     }
+
+    // 탈퇴하는 회원의 재발급 토큰을 해제용 값으로 옮겨 반환하고 저장한 토큰은 지운다. 회원탈퇴의 트랜잭션에 참여한다.
+    @Transactional
+    fun removeAllByUserId(
+        userId: String,
+    ): List<AppleCredential> {
+        val socialCredentials = socialCredentialRepository.findByUserId(userId)
+        socialCredentialRepository.deleteAll(socialCredentials)
+
+        return socialCredentials.map { it.toAppleCredential() }
+    }
 }

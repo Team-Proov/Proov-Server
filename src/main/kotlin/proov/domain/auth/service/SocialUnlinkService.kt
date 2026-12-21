@@ -4,7 +4,9 @@ import io.hypersistence.tsid.TSID
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.auth.dto.AppleCredential
 import proov.domain.auth.dto.UnlinkClaim
+import proov.domain.auth.entity.SocialUnlinkTask
 import proov.domain.auth.enums.RevocationStatus
 import proov.domain.auth.enums.UnlinkTaskStatus
 import proov.domain.auth.repository.SocialUnlinkTaskRepository
@@ -13,6 +15,7 @@ import proov.global.config.SocialUnlinkProperties
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
+import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 // 소셜 연결 해제 작업의 임대와 결과 기록을 짧은 트랜잭션으로 처리한다. 외부 제공자 호출은 SocialUnlinkProcessor가
@@ -112,5 +115,19 @@ class SocialUnlinkService(
         if (socialUnlinkTaskRepository.existsByProviderAndSocialId(provider, socialId)) {
             throw CustomException(ErrorCode.WITHDRAWAL_PENDING)
         }
+    }
+
+    // 탈퇴하는 회원의 연결 해제 작업을 저장한다. 회원탈퇴의 트랜잭션에 참여해 회원 삭제와 함께 커밋한다.
+    // 값이 null인 항목은 서버가 해제할 수 없어 수동 확인이 필요한 작업이다.
+    @Transactional
+    fun createTasks(
+        provider: SocialProvider,
+        socialId: String,
+        credentials: List<AppleCredential?>,
+        createdAt: Instant,
+    ): List<SocialUnlinkTask> {
+        return socialUnlinkTaskRepository.saveAll(
+            credentials.map { SocialUnlinkTask.create(provider, socialId, it, createdAt) },
+        )
     }
 }
