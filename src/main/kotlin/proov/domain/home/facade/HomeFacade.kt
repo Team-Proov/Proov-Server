@@ -6,9 +6,12 @@ import java.time.LocalDate
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
-import proov.domain.home.dto.response.HomeWeeklySummaryResponse
 import proov.domain.home.dto.response.OnboardingResponse
 import proov.domain.home.enums.OnboardingStep
+import proov.domain.home.dto.command.GetHomeCalendarCommand
+import proov.domain.home.dto.response.HomeCalendarResponse
+import proov.domain.home.dto.response.HomeTodayVerificationResponse
+import proov.domain.home.dto.response.HomeWeeklyAchievementResponse
 import proov.domain.home.service.HomeService
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
@@ -23,19 +26,45 @@ class HomeFacade(
     private val promiseService: PromiseService,
     private val clock: Clock,
 ) {
+    // 오늘 인증 현황이다. 공약을 읽지 않고 회원의 오늘 인증만 한 번에 읽는다.
     @Transactional(readOnly = true)
-    fun getWeeklySummary(
+    fun getTodayVerification(
         userId: String,
-    ): HomeWeeklySummaryResponse {
+    ): HomeTodayVerificationResponse {
         val today = getToday(userId)
+        val todayVerifications = homeService.getUserVerifications(userId, today..today)
 
-        // 캘린더가 월요일부터 일요일까지 고정이므로 이번 주도 오늘이 속한 월요일부터 일요일까지로 잡는다.
-        val thisWeek = today.with(DayOfWeek.MONDAY)..today.with(DayOfWeek.SUNDAY)
+        return HomeTodayVerificationResponse.from(today, todayVerifications)
+    }
 
-        val promises = homeService.getPromises(userId, thisWeek)
-        val verifications = homeService.getVerifications(promises.map { it.promise.id }, thisWeek)
+    // 날짜를 생략하면 오늘이 속한 주다. 주는 월요일부터 일요일까지로 고정한다.
+    @Transactional(readOnly = true)
+    fun getWeeklyAchievement(
+        userId: String,
+        date: LocalDate?,
+    ): HomeWeeklyAchievementResponse {
+        // 날짜를 보내면 오늘을 구하지 않으므로 회원 확인을 따로 한다.
+        if (date != null) {
+            userService.getById(userId)
+        }
+        val baseDate = date ?: getToday(userId)
+        val week = baseDate.with(DayOfWeek.MONDAY)..baseDate.with(DayOfWeek.SUNDAY)
 
-        return HomeWeeklySummaryResponse.from(today, thisWeek, promises, verifications)
+        return HomeWeeklyAchievementResponse.from(week, homeService.getPromises(userId, week))
+    }
+
+    // 기간의 날짜는 앱이 정해 보내며 인증의 저장된 현지 날짜와 비교하므로 시간대 변환이 없다.
+    @Transactional(readOnly = true)
+    fun getCalendar(
+        userId: String,
+        command: GetHomeCalendarCommand,
+    ): HomeCalendarResponse {
+        userService.getById(userId)
+
+        val promises = homeService.getPromises(userId, command.period)
+        val verifications = homeService.getVerifications(promises.map { it.promise.id }, command.period)
+
+        return HomeCalendarResponse.from(command.period, promises, verifications)
     }
 
     // 홈 온보딩 상태 조회 API에서 쓴다. 회원의 온보딩 완료 여부와 모임, 공약 상태로 이어서 안내할 단계를 정한다.

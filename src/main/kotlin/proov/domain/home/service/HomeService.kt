@@ -28,4 +28,11 @@ class HomeService(
 
         return homeRepository.findVerifications(promiseIds, period.start, period.endInclusive)
     }
+
+    fun getUserVerifications(
+        userId: String,
+        period: ClosedRange<LocalDate>,
+    ): List<HomeVerificationProjection> {
+        return homeRepository.findUserVerifications(userId, period.start, period.endInclusive)
+    }
 }

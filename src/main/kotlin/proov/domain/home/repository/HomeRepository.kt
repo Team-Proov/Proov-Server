@@ -73,6 +73,31 @@ class HomeRepository(
             .fetch()
     }
 
+    // 진행 중인 모임에 현재 참여 중인 회원이 조회 기간에 올린 인증을 한 번에 읽는다. 공약을 먼저 읽지 않아도 되어 오늘 인증 현황에 쓴다.
+    fun findUserVerifications(
+        userId: String,
+        periodStartsOn: LocalDate,
+        periodEndsOn: LocalDate,
+    ): List<HomeVerificationProjection> {
+        return queryFactory
+            .select(
+                QHomeVerificationProjection(
+                    verification.promiseId,
+                    verification.authorLocalDate,
+                ),
+            )
+            .from(verification)
+            .join(promise).on(promise.id.eq(verification.promiseId))
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .where(
+                groupMember.userId.eq(userId),
+                group.endedAt.isNull,
+                verification.authorLocalDate.between(periodStartsOn, periodEndsOn),
+            )
+            .fetch()
+    }
+
     // 공약 행마다 전체 기간에 올린 인증 수를 센다. 달성률은 이번 주가 아닌 누적 인증으로 계산하기 때문이다.
     private fun verificationCountQuery(): JPQLSubQuery<Long> {
         return JPAExpressions

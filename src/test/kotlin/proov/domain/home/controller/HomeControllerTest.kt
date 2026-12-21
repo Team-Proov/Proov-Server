@@ -51,28 +51,121 @@ class HomeControllerTest(
             clock.reset(Instant.parse("2026-12-16T03:00:00Z"))
         }
 
-        context("GET /api/v1/home/weekly-summary") {
-            test("모임과 공약이 없는 신규 회원은 0으로 채운 홈과 월요일부터 일요일까지의 캘린더를 받는다") {
-                val userId = createUser()
-                val summary = data("/api/v1/home/weekly-summary", userId)
+        context("GET /api/v1/home/today-verification") {
+            test("모임과 공약이 없는 신규 회원은 오늘 날짜와 0을 받는다") {
+                val response = todayVerification(createUser())
 
-                summary.properties().map { it.key }.toSet() shouldBe setOf("today", "todayVerificationCount", "weeklyAverageAchievementRate", "calendar")
-                val home = home(userId)
-                home.path("today").asString() shouldBe "2026-12-16"
-                home.path("todayVerificationCount").asInt() shouldBe 0
-                home.path("weeklyAverageAchievementRate").asInt() shouldBe 0
-
-                val calendar = home.path("calendar").values()
-                calendar.map { it.path("date").asString() } shouldBe listOf(
-                    "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20",
-                )
-                for (day in calendar) {
-                    day.properties().map { it.key }.toSet() shouldBe setOf("date", "verificationCount", "verifiedPromiseCount", "ongoingPromiseCount")
-                    calendarDay(home, day.path("date").asString()) shouldBe listOf(0, 0, 0)
-                }
+                response.properties().map { it.key }.toSet() shouldBe setOf("today", "verifiedPromiseCount", "verificationCount")
+                response.path("today").asString() shouldBe "2026-12-16"
+                response.path("verifiedPromiseCount").asInt() shouldBe 0
+                response.path("verificationCount").asInt() shouldBe 0
             }
 
-            test("주간 평균 달성률은 이번 주에 기간이 걸치는 공약의 달성률만 평균해 반올림한다") {
+            test("오늘 한 번 이상 인증한 공약 수와 올린 인증 수를 따로 센다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+                val twice = createPromise(groupMemberId, monday, monday.plusDays(6), dailyTargetCount = 2)
+                val once = createPromise(groupMemberId, monday, monday.plusDays(6))
+                val yesterdayOnly = createPromise(groupMemberId, monday, monday.plusDays(6))
+                repeat(2) { createVerification(twice) }
+                createVerification(once)
+                createVerification(yesterdayOnly, noon(today.minusDays(1)))
+
+                val response = todayVerification(userId)
+                response.path("verifiedPromiseCount").asInt() shouldBe 2
+                response.path("verificationCount").asInt() shouldBe 3
+            }
+
+            test("오늘은 회원 시간대의 자정으로 나눈다") {
+                val seoulUserId = createUser()
+                val losAngelesUserId = createUser(ZoneId.of("America/Los_Angeles"))
+                val seoulPromise = createPromise(joinGroup(createGroup(), seoulUserId), monday, monday.plusDays(6))
+                val losAngelesPromise = createPromise(joinGroup(createGroup(), losAngelesUserId), monday, monday.plusDays(6))
+
+                // 같은 시각이 서울에서는 수요일 정오이고 로스앤젤레스에서는 화요일 저녁이다.
+                createVerification(seoulPromise)
+                createVerification(losAngelesPromise)
+                createVerification(losAngelesPromise, Instant.parse("2026-12-15T07:59:59.999999Z"))
+
+                val seoulResponse = todayVerification(seoulUserId)
+                seoulResponse.path("today").asString() shouldBe "2026-12-16"
+                seoulResponse.path("verificationCount").asInt() shouldBe 1
+                val losAngelesResponse = todayVerification(losAngelesUserId)
+                losAngelesResponse.path("today").asString() shouldBe "2026-12-15"
+                losAngelesResponse.path("verificationCount").asInt() shouldBe 1
+            }
+
+            test("일광 절약 시간이 시작되는 23시간짜리 하루의 자정에 오늘이 바뀐다") {
+                val userId = createUser(ZoneId.of("America/New_York"))
+                val promiseId = createPromise(joinGroup(createGroup(), userId), LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 15))
+
+                // 뉴욕의 2026-03-08은 UTC 05:00부터 다음 날 UTC 04:00 전까지다.
+                clock.reset(Instant.parse("2026-03-09T03:59:59.999999Z"))
+                createVerification(promiseId, Instant.parse("2026-03-08T04:59:59.999999Z"))
+                createVerification(promiseId, Instant.parse("2026-03-08T05:00:00Z"))
+                createVerification(promiseId)
+
+                todayVerification(userId).path("verificationCount").asInt() shouldBe 2
+
+                clock.advance(Duration.ofNanos(1_000))
+                val monday = todayVerification(userId)
+                monday.path("today").asString() shouldBe "2026-03-09"
+                monday.path("verificationCount").asInt() shouldBe 0
+            }
+
+            test("종료된 모임, 나간 모임, 삭제된 공약과 인증, 다른 회원의 공약은 세지 않는다") {
+                val userId = createUser()
+                val friendId = createUser()
+                val groupId = createGroup()
+                val groupMemberId = joinGroup(groupId, userId)
+                createVerification(createPromise(groupMemberId, monday, monday.plusDays(6)))
+                val promiseWithDeletedVerification = createPromise(groupMemberId, monday, monday.plusDays(6))
+                softDelete(Verification::class.java, createVerification(promiseWithDeletedVerification))
+
+                val deletedPromise = createPromise(groupMemberId, monday, monday.plusDays(6))
+                createVerification(deletedPromise)
+                softDelete(Promise::class.java, deletedPromise)
+                createVerification(createPromise(joinGroup(groupId, friendId), monday, monday.plusDays(6)))
+                val endedGroupId = createGroup()
+                createVerification(createPromise(joinGroup(endedGroupId, userId), monday, monday.plusDays(6)))
+                endGroup(endedGroupId)
+                val leftGroupMemberId = joinGroup(createGroup(), userId)
+                createVerification(createPromise(leftGroupMemberId, monday, monday.plusDays(6)))
+                softDelete(GroupMember::class.java, leftGroupMemberId)
+                val deletedGroupId = createGroup()
+                createVerification(createPromise(joinGroup(deletedGroupId, userId), monday, monday.plusDays(6)))
+                softDelete(Group::class.java, deletedGroupId)
+
+                val response = todayVerification(userId)
+                response.path("verifiedPromiseCount").asInt() shouldBe 1
+                response.path("verificationCount").asInt() shouldBe 1
+            }
+
+            test("공약 수와 인증 수가 늘어도 SQL 두 번으로 읽는다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+                repeat(10) { createVerification(createPromise(groupMemberId, monday, monday.plusDays(6))) }
+
+                statementCount { todayVerification(userId).path("verifiedPromiseCount").asInt() shouldBe 10 } shouldBe 2L
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                assertUnauthorized("/api/v1/home/today-verification")
+            }
+        }
+
+        context("GET /api/v1/home/weekly-achievement") {
+            test("공약이 없으면 이번 주 월요일과 일요일, 0을 받는다") {
+                val response = weeklyAchievement(createUser())
+
+                response.properties().map { it.key }.toSet() shouldBe setOf("weekStartsOn", "weekEndsOn", "promiseCount", "averageAchievementRate")
+                response.path("weekStartsOn").asString() shouldBe "2026-12-14"
+                response.path("weekEndsOn").asString() shouldBe "2026-12-20"
+                response.path("promiseCount").asInt() shouldBe 0
+                response.path("averageAchievementRate").asInt() shouldBe 0
+            }
+
+            test("그 주에 기간이 걸치는 공약의 달성률만 평균해 반올림한다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
 
@@ -87,52 +180,9 @@ class HomeControllerTest(
                 createPromise(groupMemberId, monday.plusDays(6), monday.plusDays(12))
 
                 // (57 + 0) / 2 = 28.5를 반올림한다.
-                val home = home(userId)
-                home.path("weeklyAverageAchievementRate").asInt() shouldBe 29
-                calendarDay(home, "2026-12-14") shouldBe listOf(0, 0, 1)
-                calendarDay(home, "2026-12-16") shouldBe listOf(0, 0, 0)
-                calendarDay(home, "2026-12-20") shouldBe listOf(0, 0, 1)
-            }
-
-            test("공약은 이번 주에서 기간에 드는 날짜에만 진행 중으로 센다") {
-                val userId = createUser()
-                val groupMemberId = joinGroup(createGroup(), userId)
-                createPromise(groupMemberId, today.minusDays(3), today.minusDays(1))
-                createPromise(groupMemberId, today.plusDays(1), today.plusDays(3))
-                createPromise(groupMemberId, today.minusDays(2), today)
-                createPromise(groupMemberId, today, today.plusDays(2))
-
-                val home = home(userId)
-
-                // 어제 끝난 공약과 내일 시작하는 공약도 이번 주 캘린더에는 그 기간만큼 반영한다.
-                calendarDay(home, "2026-12-15") shouldBe listOf(0, 0, 2)
-                calendarDay(home, "2026-12-16") shouldBe listOf(0, 0, 2)
-                calendarDay(home, "2026-12-19") shouldBe listOf(0, 0, 1)
-                calendarDay(home, "2026-12-20") shouldBe listOf(0, 0, 0)
-            }
-
-            test("캘린더는 날짜마다 올린 인증 수와 인증한 공약 수, 그날이 기간에 드는 공약 수를 센다") {
-                val userId = createUser()
-                val groupMemberId = joinGroup(createGroup(), userId)
-
-                // 수요일에 끝나는 공약과 수요일에 시작하는 공약이 수요일 하루만 겹친다.
-                val endsOnWednesday = createPromise(groupMemberId, today.minusDays(6), today)
-                val startsOnWednesday = createPromise(groupMemberId, today, today.plusDays(6))
-                createVerification(endsOnWednesday, noon(monday.minusDays(1)))
-                repeat(2) { createVerification(endsOnWednesday, noon(monday)) }
-                createVerification(endsOnWednesday, noon(monday.plusDays(1)))
-                createVerification(endsOnWednesday)
-                createVerification(startsOnWednesday)
-
-                // 지난주 일요일 인증은 이번 주 캘린더에 넣지 않는다.
-                val home = home(userId)
-                calendarDay(home, "2026-12-14") shouldBe listOf(2, 1, 1)
-                calendarDay(home, "2026-12-15") shouldBe listOf(1, 1, 1)
-                calendarDay(home, "2026-12-16") shouldBe listOf(2, 2, 2)
-                for (date in listOf("2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20")) {
-                    calendarDay(home, date) shouldBe listOf(0, 0, 1)
-                }
-                home.path("todayVerificationCount").asInt() shouldBe 2
+                val response = weeklyAchievement(userId)
+                response.path("promiseCount").asInt() shouldBe 2
+                response.path("averageAchievementRate").asInt() shouldBe 29
             }
 
             test("달성률은 공약 전체 기간의 누적 인증으로 계산하고 목표를 넘겨도 100을 넘지 않는다") {
@@ -148,12 +198,147 @@ class HomeControllerTest(
                 val overAchieved = createPromise(groupMemberId, monday, monday.plusDays(2))
                 repeat(4) { createVerification(overAchieved, noon(monday)) }
 
-                val home = home(userId)
                 // 42%와 100%의 평균이다.
-                home.path("weeklyAverageAchievementRate").asInt() shouldBe 71
+                weeklyAchievement(userId).path("averageAchievementRate").asInt() shouldBe 71
             }
 
-            test("인증 날짜는 회원 시간대의 자정으로 나눈다") {
+            test("date를 보내면 그 날짜가 속한 월요일부터 일요일까지의 공약으로 계산한다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+                createPromise(groupMemberId, monday.minusDays(7), monday.minusDays(1))
+                createPromise(groupMemberId, monday, monday.plusDays(6))
+
+                // 지난주 일요일을 보내면 지난주 월요일부터 그 일요일까지가 한 주다.
+                val lastWeek = weeklyAchievement(userId, "2026-12-13")
+                lastWeek.path("weekStartsOn").asString() shouldBe "2026-12-07"
+                lastWeek.path("weekEndsOn").asString() shouldBe "2026-12-13"
+                lastWeek.path("promiseCount").asInt() shouldBe 1
+
+                weeklyAchievement(userId, "2026-12-14").path("promiseCount").asInt() shouldBe 1
+                weeklyAchievement(userId, "2026-12-20").path("weekStartsOn").asString() shouldBe "2026-12-14"
+            }
+
+            test("일요일에서 월요일로 넘어가는 회원 시간대의 자정에 이번 주가 바뀐다") {
+                val userId = createUser()
+                createPromise(joinGroup(createGroup(), userId), monday.minusDays(7), monday.plusDays(20))
+
+                clock.reset(Instant.parse("2026-12-20T14:59:59.999999Z"))
+                weeklyAchievement(userId).path("weekStartsOn").asString() shouldBe "2026-12-14"
+
+                clock.advance(Duration.ofNanos(1_000))
+                val newWeek = weeklyAchievement(userId)
+                newWeek.path("weekStartsOn").asString() shouldBe "2026-12-21"
+                newWeek.path("weekEndsOn").asString() shouldBe "2026-12-27"
+            }
+
+            test("같은 시각이라도 회원마다 자기 시간대의 이번 주를 받는다") {
+                val seoulUserId = createUser()
+                val losAngelesUserId = createUser(ZoneId.of("America/Los_Angeles"))
+
+                // 서울은 일요일 23시 직후라 이미 다음 주 월요일이고 로스앤젤레스는 아직 일요일 아침이다.
+                clock.reset(Instant.parse("2026-12-20T15:30:00Z"))
+                weeklyAchievement(seoulUserId).path("weekStartsOn").asString() shouldBe "2026-12-21"
+                weeklyAchievement(losAngelesUserId).path("weekStartsOn").asString() shouldBe "2026-12-14"
+            }
+
+            test("종료된 모임, 나간 모임, 삭제된 공약, 다른 회원의 공약은 평균에서 뺀다") {
+                val userId = createUser()
+                val friendId = createUser()
+                val groupId = createGroup()
+                val groupMemberId = joinGroup(groupId, userId)
+                createVerification(createPromise(groupMemberId, monday, monday.plusDays(6)))
+
+                val deletedPromise = createPromise(groupMemberId, monday, monday.plusDays(6))
+                softDelete(Promise::class.java, deletedPromise)
+                createPromise(joinGroup(groupId, friendId), monday, monday.plusDays(6))
+                val endedGroupId = createGroup()
+                createPromise(joinGroup(endedGroupId, userId), monday, monday.plusDays(6))
+                endGroup(endedGroupId)
+                val leftGroupMemberId = joinGroup(createGroup(), userId)
+                createPromise(leftGroupMemberId, monday, monday.plusDays(6))
+                softDelete(GroupMember::class.java, leftGroupMemberId)
+                val deletedGroupId = createGroup()
+                createPromise(joinGroup(deletedGroupId, userId), monday, monday.plusDays(6))
+                softDelete(Group::class.java, deletedGroupId)
+
+                // 남은 공약은 목표 7회 중 1회라 14%다.
+                val response = weeklyAchievement(userId)
+                response.path("promiseCount").asInt() shouldBe 1
+                response.path("averageAchievementRate").asInt() shouldBe 14
+            }
+
+            test("공약 수와 상관없이 date 유무에 따라 SQL 두 번으로 읽는다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+                repeat(10) { createVerification(createPromise(groupMemberId, monday, monday.plusDays(6))) }
+
+                statementCount { weeklyAchievement(userId).path("promiseCount").asInt() shouldBe 10 } shouldBe 2L
+                statementCount { weeklyAchievement(userId, "2026-12-16").path("promiseCount").asInt() shouldBe 10 } shouldBe 2L
+            }
+
+            test("date가 날짜 형식이 아니면 400으로 응답한다") {
+                val response = request("/api/v1/home/weekly-achievement?date=2026-13-40", createUser())
+
+                response.status shouldBe 400
+                jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "INVALID_INPUT"
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                assertUnauthorized("/api/v1/home/weekly-achievement")
+                assertUnauthorized("/api/v1/home/weekly-achievement?date=2026-12-14")
+            }
+        }
+
+        context("GET /api/v1/home/calendar") {
+            test("기간의 날짜를 하루도 빠뜨리지 않고 날짜순으로 반환한다") {
+                val response = calendar(createUser(), "2026-12-30", "2027-01-02")
+
+                response.properties().map { it.key }.toSet() shouldBe setOf("startDate", "endDate", "days")
+                response.path("days").values().map { it.path("date").asString() } shouldBe listOf("2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02")
+                for (day in response.path("days").values()) {
+                    day.properties().map { it.key }.toSet() shouldBe setOf("date", "totalPromiseCount", "pendingPromiseCount", "completedPromiseCount")
+                    calendarDay(response, day.path("date").asString()) shouldBe listOf(0, 0, 0)
+                }
+            }
+
+            test("날짜마다 그날 기간에 드는 공약 수와 인증 전, 완료 수를 센다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+
+                // 수요일에 끝나는 공약은 하루 2회, 수요일에 시작하는 공약은 하루 1회가 목표다.
+                val endsOnWednesday = createPromise(groupMemberId, today.minusDays(6), today, dailyTargetCount = 2)
+                val startsOnWednesday = createPromise(groupMemberId, today, today.plusDays(6))
+                createVerification(endsOnWednesday, noon(monday))
+                createVerification(endsOnWednesday, noon(monday.plusDays(1)))
+                repeat(2) { createVerification(endsOnWednesday, noon(monday.plusDays(1))) }
+                createVerification(endsOnWednesday)
+                createVerification(startsOnWednesday)
+
+                val response = calendar(userId, "2026-12-14", "2026-12-20")
+                // 월요일은 하루 2회 중 1회라 인증 전, 화요일은 2회를 채워 완료다.
+                calendarDay(response, "2026-12-14") shouldBe listOf(1, 1, 0)
+                calendarDay(response, "2026-12-15") shouldBe listOf(1, 0, 1)
+                // 수요일은 끝나는 공약이 1회로 인증 전이고 시작하는 공약은 완료다.
+                calendarDay(response, "2026-12-16") shouldBe listOf(2, 1, 1)
+                for (date in listOf("2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20")) {
+                    calendarDay(response, date) shouldBe listOf(1, 1, 0)
+                }
+            }
+
+            test("조회 기간에 걸치지 않는 공약과 기간 밖의 인증은 반영하지 않는다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+                val promiseId = createPromise(groupMemberId, monday.minusDays(7), monday.plusDays(13))
+                createVerification(promiseId, noon(monday.minusDays(1)))
+                createPromise(groupMemberId, monday.minusDays(20), monday.minusDays(14))
+
+                val response = calendar(userId, "2026-12-14", "2026-12-15")
+                calendarDay(response, "2026-12-14") shouldBe listOf(1, 1, 0)
+                calendarDay(response, "2026-12-15") shouldBe listOf(1, 1, 0)
+                response.path("days").size() shouldBe 2
+            }
+
+            test("인증 날짜는 회원 시간대의 자정으로 나눈 저장된 날짜를 쓴다") {
                 val userId = createUser()
                 val promiseId = createPromise(joinGroup(createGroup(), userId), monday, monday.plusDays(6))
 
@@ -161,98 +346,24 @@ class HomeControllerTest(
                 createVerification(promiseId, Instant.parse("2026-12-15T14:59:59.999999Z"))
                 createVerification(promiseId, Instant.parse("2026-12-15T15:00:00Z"))
 
-                val home = home(userId)
-                calendarDay(home, "2026-12-15") shouldBe listOf(1, 1, 1)
-                calendarDay(home, "2026-12-16") shouldBe listOf(1, 1, 1)
-                home.path("todayVerificationCount").asInt() shouldBe 1
+                val response = calendar(userId, "2026-12-14", "2026-12-17")
+                calendarDay(response, "2026-12-15") shouldBe listOf(1, 0, 1)
+                calendarDay(response, "2026-12-16") shouldBe listOf(1, 0, 1)
+                calendarDay(response, "2026-12-17") shouldBe listOf(1, 1, 0)
             }
 
-            test("일요일에서 월요일로 넘어가는 회원 시간대의 자정에 이번 주가 바뀐다") {
-                val userId = createUser()
-                val promiseId = createPromise(joinGroup(createGroup(), userId), monday.minusDays(7), monday.plusDays(20))
+            test("회원이 시간대를 바꿔도 저장된 인증 날짜는 이동하지 않는다") {
+                clock.reset(Instant.parse("2026-12-12T14:30:00Z"))
+                val userId = createUser(seoul)
+                val promiseId = createPromise(joinGroup(createGroup(), userId), LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 20))
+                createVerification(promiseId, Instant.parse("2026-12-11T16:00:00Z"))
 
-                // 서울의 일요일 마지막 순간이다. 지난주 일요일의 마지막 인증은 빼고 이번 주 월요일 0시 인증부터 센다.
-                clock.reset(Instant.parse("2026-12-20T14:59:59.999999Z"))
-                createVerification(promiseId, Instant.parse("2026-12-13T14:59:59.999999Z"))
-                createVerification(promiseId, Instant.parse("2026-12-13T15:00:00Z"))
-                createVerification(promiseId)
+                transaction.executeWithoutResult {
+                    entityManager.find(User::class.java, userId).updateTimeZone(ZoneId.of("America/Los_Angeles"))
+                }
 
-                val sundayHome = home(userId)
-                sundayHome.path("today").asString() shouldBe "2026-12-20"
-                calendarDay(sundayHome, "2026-12-14") shouldBe listOf(1, 1, 1)
-                calendarDay(sundayHome, "2026-12-20") shouldBe listOf(1, 1, 1)
-                sundayHome.path("todayVerificationCount").asInt() shouldBe 1
-
-                // 1마이크로초 뒤 월요일 0시가 되면 새 주의 빈 캘린더로 바뀐다. 28회 중 3회인 누적 달성률은 그대로다.
-                clock.advance(Duration.ofNanos(1_000))
-                val mondayHome = home(userId)
-                mondayHome.path("today").asString() shouldBe "2026-12-21"
-                mondayHome.path("calendar").first().path("date").asString() shouldBe "2026-12-21"
-                calendarDay(mondayHome, "2026-12-21") shouldBe listOf(0, 0, 1)
-                mondayHome.path("todayVerificationCount").asInt() shouldBe 0
-                mondayHome.path("weeklyAverageAchievementRate").asInt() shouldBe 11
-            }
-
-            test("같은 시각이라도 회원마다 자기 시간대의 오늘과 이번 주를 받는다") {
-                val seoulUserId = createUser()
-                val losAngelesUserId = createUser(ZoneId.of("America/Los_Angeles"))
-                val promiseId = createPromise(joinGroup(createGroup(), losAngelesUserId), monday.minusDays(7), monday.plusDays(6))
-
-                // 로스앤젤레스는 아직 화요일 저녁이다. 인증도 그곳의 자정인 UTC 08:00을 기준으로 지난주 일요일, 월요일, 화요일로 나뉜다.
-                createVerification(promiseId, Instant.parse("2026-12-14T07:59:59.999999Z"))
-                createVerification(promiseId, Instant.parse("2026-12-15T07:59:59.999999Z"))
-                createVerification(promiseId, Instant.parse("2026-12-15T08:00:00Z"))
-
-                home(seoulUserId).path("today").asString() shouldBe "2026-12-16"
-                val home = home(losAngelesUserId)
-                home.path("today").asString() shouldBe "2026-12-15"
-                calendarDay(home, "2026-12-14") shouldBe listOf(1, 1, 1)
-                calendarDay(home, "2026-12-15") shouldBe listOf(1, 1, 1)
-                home.path("todayVerificationCount").asInt() shouldBe 1
-            }
-
-            test("일광 절약 시간이 시작되는 23시간짜리 하루도 회원 시간대의 자정으로 나눈다") {
-                val userId = createUser(ZoneId.of("America/New_York"))
-                val promiseId = createPromise(joinGroup(createGroup(), userId), LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 15))
-
-                // 뉴욕은 2026-03-08 일요일 02시에 한 시간을 건너뛴다. 그날은 UTC 05:00부터 다음 날 UTC 04:00 전까지다.
-                clock.reset(Instant.parse("2026-03-09T03:59:59.999999Z"))
-                createVerification(promiseId, Instant.parse("2026-03-08T04:59:59.999999Z"))
-                createVerification(promiseId, Instant.parse("2026-03-08T05:00:00Z"))
-                createVerification(promiseId)
-
-                val sundayHome = home(userId)
-                sundayHome.path("today").asString() shouldBe "2026-03-08"
-                calendarDay(sundayHome, "2026-03-07") shouldBe listOf(1, 1, 1)
-                calendarDay(sundayHome, "2026-03-08") shouldBe listOf(2, 1, 1)
-                sundayHome.path("todayVerificationCount").asInt() shouldBe 2
-
-                // 하루를 24시간으로 계산하면 한 시간 늦게 넘어간다. 실제 자정인 UTC 04:00에 다음 주 월요일이 된다.
-                clock.advance(Duration.ofNanos(1_000))
-                val mondayHome = home(userId)
-                mondayHome.path("today").asString() shouldBe "2026-03-09"
-                mondayHome.path("todayVerificationCount").asInt() shouldBe 0
-            }
-
-            test("일광 절약 시간이 끝나는 25시간짜리 하루도 회원 시간대의 자정으로 나눈다") {
-                val userId = createUser(ZoneId.of("America/New_York"))
-                val promiseId = createPromise(joinGroup(createGroup(), userId), LocalDate.of(2026, 10, 26), LocalDate.of(2026, 11, 8))
-
-                // 뉴욕은 2026-11-01 일요일 01시대를 두 번 지난다. 그날은 UTC 04:00부터 다음 날 UTC 05:00 전까지다.
-                clock.reset(Instant.parse("2026-11-02T04:59:59.999999Z"))
-                createVerification(promiseId, Instant.parse("2026-11-01T03:59:59.999999Z"))
-                createVerification(promiseId, Instant.parse("2026-11-01T04:00:00Z"))
-                createVerification(promiseId)
-
-                // 하루를 24시간으로 계산하면 마지막 한 시간의 인증이 월요일로 넘어간다.
-                val sundayHome = home(userId)
-                sundayHome.path("today").asString() shouldBe "2026-11-01"
-                calendarDay(sundayHome, "2026-10-31") shouldBe listOf(1, 1, 1)
-                calendarDay(sundayHome, "2026-11-01") shouldBe listOf(2, 1, 1)
-                sundayHome.path("todayVerificationCount").asInt() shouldBe 2
-
-                clock.advance(Duration.ofNanos(1_000))
-                home(userId).path("today").asString() shouldBe "2026-11-02"
+                // 서울 기준 12-12 0시 1분에 올린 인증은 로스앤젤레스로 옮겨도 12-12에 남는다.
+                calendarDay(calendar(userId, "2026-12-11", "2026-12-12"), "2026-12-12") shouldBe listOf(1, 0, 1)
             }
 
             test("종료된 모임, 나간 모임, 삭제된 공약과 인증, 다른 회원의 공약은 모든 집계에서 뺀다") {
@@ -260,11 +371,10 @@ class HomeControllerTest(
                 val friendId = createUser()
                 val groupId = createGroup()
                 val groupMemberId = joinGroup(groupId, userId)
-                val visiblePromise = createPromise(groupMemberId, monday, monday.plusDays(6))
-                createVerification(visiblePromise)
-                softDelete(Verification::class.java, createVerification(visiblePromise))
+                createVerification(createPromise(groupMemberId, monday, monday.plusDays(6)))
+                val promiseWithDeletedVerification = createPromise(groupMemberId, monday, monday.plusDays(6))
+                softDelete(Verification::class.java, createVerification(promiseWithDeletedVerification))
 
-                // 아래 공약에는 모두 오늘 인증이 한 건씩 남아 있지만 홈에는 반영하지 않는다.
                 val deletedPromise = createPromise(groupMemberId, monday, monday.plusDays(6))
                 createVerification(deletedPromise)
                 softDelete(Promise::class.java, deletedPromise)
@@ -279,56 +389,49 @@ class HomeControllerTest(
                 createVerification(createPromise(joinGroup(deletedGroupId, userId), monday, monday.plusDays(6)))
                 softDelete(Group::class.java, deletedGroupId)
 
-                // 남은 공약은 목표 7회 중 삭제하지 않은 인증 1회만 세어 14%다.
-                val home = home(userId)
-                home.path("todayVerificationCount").asInt() shouldBe 1
-                home.path("weeklyAverageAchievementRate").asInt() shouldBe 14
-                calendarDay(home, "2026-12-16") shouldBe listOf(1, 1, 1)
-                calendarDay(home, "2026-12-17") shouldBe listOf(0, 0, 1)
+                // 남은 공약은 둘이며 하나만 오늘 인증했다.
+                calendarDay(calendar(userId, "2026-12-16", "2026-12-16"), "2026-12-16") shouldBe listOf(2, 1, 1)
             }
 
-            test("회원이 시간대를 바꿔도 저장된 인증 날짜와 캘린더의 기록은 이동하지 않는다") {
-                clock.reset(Instant.parse("2026-12-12T14:30:00Z"))
-                val userId = createUser(seoul)
-                val groupMemberId = joinGroup(createGroup(), userId)
-                val promiseId = createPromise(groupMemberId, LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 20))
-                createVerification(promiseId, Instant.parse("2026-12-11T16:00:00Z"))
+            test("기간은 시작일과 종료일을 포함해 31일까지 조회한다") {
+                val userId = createUser()
 
-                transaction.executeWithoutResult {
-                    entityManager.find(User::class.java, userId).updateTimeZone(ZoneId.of("America/Los_Angeles"))
+                val response = calendar(userId, "2026-12-01", "2026-12-31")
+                response.path("days").size() shouldBe 31
+                response.path("days").first().path("date").asString() shouldBe "2026-12-01"
+                response.path("days").last().path("date").asString() shouldBe "2026-12-31"
+                calendar(userId, "2026-12-16", "2026-12-16").path("days").size() shouldBe 1
+            }
+
+            test("기간이 31일을 넘거나 종료일이 시작일보다 빠르거나 날짜가 없거나 형식이 틀리면 400으로 응답한다") {
+                val userId = createUser()
+                val invalidQueries = listOf(
+                    "startDate=2026-12-01&endDate=2027-01-01",
+                    "startDate=2026-12-16&endDate=2026-12-15",
+                    "startDate=2026-12-01",
+                    "endDate=2026-12-01",
+                    "",
+                    "startDate=2026-12-01&endDate=tomorrow",
+                    "startDate=1000-01-01&endDate=9999-12-31",
+                )
+
+                for (query in invalidQueries) {
+                    val response = request("/api/v1/home/calendar?$query", userId)
+                    response.status shouldBe 400
+                    jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "INVALID_INPUT"
                 }
-
-                val response = home(userId)
-                response.path("today").asString() shouldBe "2026-12-12"
-                response.path("todayVerificationCount").asInt() shouldBe 1
-                calendarDay(response, "2026-12-12") shouldBe listOf(1, 1, 1)
-                calendarDay(response, "2026-12-11") shouldBe listOf(0, 0, 1)
             }
 
-            test("주간 요약은 공약 수와 무관하게 SQL 세 번으로 읽는다") {
+            test("공약과 인증이 늘어도 SQL 세 번으로 읽는다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
-                repeat(10) {
-                    createVerification(createPromise(groupMemberId, LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 20)))
-                }
+                repeat(10) { createVerification(createPromise(groupMemberId, LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 20))) }
 
-                val statistics = entityManager.entityManagerFactory.unwrap(SessionFactory::class.java).statistics
-                statistics.isStatisticsEnabled = true
-                try {
-                    statistics.clear()
-                    data("/api/v1/home/weekly-summary", userId).path("calendar").size() shouldBe 7
-                    statistics.prepareStatementCount shouldBe 3L
-                } finally {
-                    statistics.isStatisticsEnabled = false
-                }
+                statementCount { calendar(userId, "2026-12-14", "2026-12-20").path("days").size() shouldBe 7 } shouldBe 3L
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
-                request("/api/v1/home/weekly-summary", null).status shouldBe 401
-
-                val response = request("/api/v1/home/weekly-summary", "0000000000000")
-                response.status shouldBe 401
-                jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "UNAUTHORIZED"
+                assertUnauthorized("/api/v1/home/calendar?startDate=2026-12-14&endDate=2026-12-20")
             }
         }
 
@@ -399,6 +502,22 @@ class HomeControllerTest(
         }
     }
 
+    private fun onboarding(
+        userId: String,
+    ): JsonNode {
+        return data("/api/v1/home/onboarding", userId)
+    }
+
+    private fun assertUnauthorized(
+        path: String,
+    ) {
+        request(path, null).status shouldBe 401
+
+        val response = request(path, "0000000000000")
+        response.status shouldBe 401
+        jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "UNAUTHORIZED"
+    }
+
     private fun request(
         path: String,
         userId: String?,
@@ -421,26 +540,50 @@ class HomeControllerTest(
         return jsonMapper.readTree(response.contentAsByteArray).path("data")
     }
 
-    private fun home(
+    private fun todayVerification(
         userId: String,
     ): JsonNode {
-        return data("/api/v1/home/weekly-summary", userId)
+        return data("/api/v1/home/today-verification", userId)
     }
 
-    private fun onboarding(
+    private fun weeklyAchievement(
         userId: String,
+        date: String? = null,
     ): JsonNode {
-        return data("/api/v1/home/onboarding", userId)
+        return data("/api/v1/home/weekly-achievement" + (date?.let { "?date=$it" } ?: ""), userId)
     }
 
-    // 캘린더에서 해당 날짜의 인증 수, 인증한 공약 수, 그날이 기간에 드는 공약 수를 차례로 읽는다.
+    private fun calendar(
+        userId: String,
+        startDate: String,
+        endDate: String,
+    ): JsonNode {
+        return data("/api/v1/home/calendar?startDate=$startDate&endDate=$endDate", userId)
+    }
+
+    // 캘린더에서 해당 날짜의 전체, 인증 전, 완료 공약 수를 차례로 읽는다.
     private fun calendarDay(
-        home: JsonNode,
+        calendar: JsonNode,
         date: String,
     ): List<Int> {
-        val day = home.path("calendar").single { it.path("date").asString() == date }
+        val day = calendar.path("days").single { it.path("date").asString() == date }
 
-        return listOf("verificationCount", "verifiedPromiseCount", "ongoingPromiseCount").map { day.path(it).asInt() }
+        return listOf("totalPromiseCount", "pendingPromiseCount", "completedPromiseCount").map { day.path(it).asInt() }
+    }
+
+    private fun statementCount(
+        block: () -> Unit,
+    ): Long {
+        val statistics = entityManager.entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+        statistics.isStatisticsEnabled = true
+        try {
+            statistics.clear()
+            block()
+
+            return statistics.prepareStatementCount
+        } finally {
+            statistics.isStatisticsEnabled = false
+        }
     }
 
     private fun createUser(
