@@ -160,7 +160,8 @@ class PromiseFacade(
         userService.getById(userId)
         val promiseDetail = promiseService.getPromiseDetail(userId, promiseId)
 
-        // 연속 인증의 오늘은 조회한 회원이 아닌 공약 작성자의 시간대로 정한다. 지난 인증의 날짜는 인증할 때 저장한 값을 읽는다.
+        // 인증은 공약 작성자만 남기므로 "오늘"도 작성자의 시간대로 정한다. 같은 모임의 친구가 봐도 작성자가 보는 값과 같다.
+        // 지난 인증의 날짜는 인증할 때 작성자 시간대로 저장해 둔 값을 읽어서, 같은 기준으로 날짜를 비교한다.
         val today = requestedAt.atZone(promiseDetail.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
         val verificationStatistics = promiseService.getVerificationStatistics(promiseId, promiseDetail.promise.dailyTargetCount, today)
 
