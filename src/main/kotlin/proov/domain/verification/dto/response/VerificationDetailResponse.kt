@@ -18,8 +18,12 @@ class VerificationDetailResponse private constructor(
     @field:Schema(description = "요청한 회원이 인증 작성자인지 여부")
     val isMine: Boolean,
 
+    @field:Schema(description = "인증 내용. 사진만 선택한 공약의 인증은 null")
     val content: String?,
+
+    @field:Schema(description = "인증 사진. 사진이 없는 인증은 null")
     val image: ImageResponse?,
+
     val recordedAtUtc: Instant,
 
     @field:Schema(description = "인증한 순간 작성자의 시간대로 정해 저장한 날짜")
