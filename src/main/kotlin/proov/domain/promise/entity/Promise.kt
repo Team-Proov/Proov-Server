@@ -276,8 +276,8 @@ class Promise private constructor(
         revisionCount++
     }
 
-    // 모임 목록과 상세에서 사용하는 공통 계산에 현재 공약 설정을 넘긴다.
-    fun targetVerificationCount(): Long {
+    // 수정을 거친 현재 기간과 인증 주기로 계산한 공약 전체 기간의 목표 인증 횟수다.
+    fun currentTargetVerificationCount(): Long {
         return targetVerificationCount(startsOn, endsOn, weeklyTargetDays, dailyTargetCount)
     }
 }

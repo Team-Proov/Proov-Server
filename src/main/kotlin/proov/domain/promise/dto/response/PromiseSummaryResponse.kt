@@ -34,7 +34,7 @@ class PromiseSummaryResponse private constructor(
             viewerUserId: String,
         ): PromiseSummaryResponse {
             val promise = promiseDetail.promise
-            val targetVerificationCount = promise.targetVerificationCount()
+            val targetVerificationCount = promise.currentTargetVerificationCount()
 
             return PromiseSummaryResponse(
                 promiseId = promise.id,

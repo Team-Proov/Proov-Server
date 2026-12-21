@@ -30,16 +30,16 @@ import proov.domain.promise.enums.VerificationMethod
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
-import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
-import java.time.temporal.TemporalAdjusters
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -678,7 +678,7 @@ class PromiseControllerTest(
                 val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
                 for (kind in listOf("summary", "info")) {
                     for ((userId, id) in listOf(outsider.id to promiseId, owner.id to "missing-promise")) {
-                        val response = mockMvc.perform(get(promiseDetailPath(id, kind)).with(jwt().jwt { it.subject(userId) })).andReturn().response
+                        val response = call(HttpMethod.GET, promiseDetailPath(id, kind), userId)
                         response.status shouldBe 404
                         jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "PROMISE_NOT_FOUND"
                     }
@@ -687,8 +687,8 @@ class PromiseControllerTest(
 
             test("로그인하지 않았거나 JWT의 회원이 없으면 401로 응답한다") {
                 for (kind in listOf("summary", "info")) {
-                    mockMvc.perform(get(promiseDetailPath("missing", kind))).andReturn().response.status shouldBe 401
-                    mockMvc.perform(get(promiseDetailPath("missing", kind)).with(jwt().jwt { it.subject("missing-user") })).andReturn().response.status shouldBe 401
+                    call(HttpMethod.GET, promiseDetailPath("missing", kind), null).status shouldBe 401
+                    call(HttpMethod.GET, promiseDetailPath("missing", kind), "missing-user").status shouldBe 401
                 }
             }
 
@@ -698,9 +698,9 @@ class PromiseControllerTest(
                 val groupId = createDetailGroup(owner, friend)
                 val promiseId = createDetailPromise(groupId, owner.id)
                 transaction.executeWithoutResult { entityManager.remove(findDetailGroupMember(groupId, friend.id)) }
-                mockMvc.perform(get(promiseDetailPath(promiseId, "summary")).with(jwt().jwt { it.subject(friend.id) })).andReturn().response.status shouldBe 404
+                call(HttpMethod.GET, promiseDetailPath(promiseId, "summary"), friend.id).status shouldBe 404
                 transaction.executeWithoutResult { entityManager.remove(entityManager.find(Promise::class.java, promiseId)) }
-                mockMvc.perform(get(promiseDetailPath(promiseId, "info")).with(jwt().jwt { it.subject(owner.id) })).andReturn().response.status shouldBe 404
+                call(HttpMethod.GET, promiseDetailPath(promiseId, "info"), owner.id).status shouldBe 404
             }
 
             test("수정 전 인증도 누적하고 부분 주차의 목표와 현재 연속 인증 일수를 계산한다") {
@@ -916,7 +916,7 @@ class PromiseControllerTest(
         promiseId: String,
         kind: String,
     ): JsonNode {
-        val response = mockMvc.perform(get(promiseDetailPath(promiseId, kind)).with(jwt().jwt { it.subject(userId) })).andReturn().response
+        val response = call(HttpMethod.GET, promiseDetailPath(promiseId, kind), userId)
         response.status shouldBe 200
 
         return jsonMapper.readTree(response.contentAsByteArray).path("data")
