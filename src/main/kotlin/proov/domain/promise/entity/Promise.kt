@@ -5,17 +5,13 @@ import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
 import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
-import jakarta.persistence.Enumerated
 import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.Table
 import jakarta.persistence.Version
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
-import kotlin.math.roundToInt
 import org.hibernate.annotations.SQLDelete
 import org.hibernate.jdbc.Expectation
 import proov.domain.promise.enums.VerificationMethod
@@ -24,6 +20,10 @@ import proov.global.common.validation.DisplayNamePolicy
 import proov.global.common.validation.ValidDisplayName
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 
 // 생성과 수정 규칙을 우회하지 않도록 팩터리로 생성한다. JPA 기본 생성자는 kotlin-jpa가 만든다.
 @Entity
@@ -276,8 +276,8 @@ class Promise private constructor(
         revisionCount++
     }
 
-    // 모임 목록과 상세에서 사용하는 공통 계산에 현재 공약 설정을 넘긴다.
-    fun targetVerificationCount(): Long {
+    // 수정을 거친 현재 기간과 인증 주기로 계산한 공약 전체 기간의 목표 인증 횟수다.
+    fun currentTargetVerificationCount(): Long {
         return targetVerificationCount(startsOn, endsOn, weeklyTargetDays, dailyTargetCount)
     }
 }
