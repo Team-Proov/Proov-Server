@@ -21,7 +21,7 @@ class PromiseSummaryResponse private constructor(
     @field:Schema(description = "공약 전체 기간의 목표 인증 수")
     val targetVerificationCount: Long,
 
-    @field:Schema(description = "누적 인증 수 / 전체 목표 수를 반올림한 정수 백분율. 최대 100")
+    @field:Schema(description = "달성률에 넣는 인증 수 / 전체 목표 수를 반올림한 정수 백분율. 하루는 하루 목표 횟수까지, 한 주(월~일)는 그 주 목표까지만 세므로 verificationCount보다 적게 셀 수 있다. 최대 100")
     val achievementRate: Int,
 
     @field:Schema(description = "공약 작성자의 시간대 날짜 기준 오늘 또는 어제까지 이어진 연속 인증 일수")
@@ -48,7 +48,10 @@ class PromiseSummaryResponse private constructor(
                 isMine = isMine,
                 verificationCount = verificationStatistics.verificationCount,
                 targetVerificationCount = targetVerificationCount,
-                achievementRate = Promise.achievementRate(verificationStatistics.verificationCount, targetVerificationCount),
+                achievementRate = Promise.achievementRate(
+                    verificationStatistics.achievedVerificationCount,
+                    targetVerificationCount,
+                ),
                 currentStreakDays = verificationStatistics.currentStreakDays,
                 remainingRevisionCount = if (isMine) Promise.MAX_REVISIONS - promise.revisionCount else null,
             )
