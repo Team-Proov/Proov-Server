@@ -6,6 +6,7 @@ import jakarta.validation.Valid
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.multipart.MultipartHttpServletRequest
 import proov.domain.s3.dto.request.IssueImageUploadUrlRequest
+import proov.domain.s3.dto.response.ImageUploadCompletedResponse
 import proov.domain.s3.dto.response.ImageUploadResponse
 import proov.domain.s3.dto.response.ImageUploadUrlResponse
 import proov.domain.s3.facade.S3Facade
@@ -50,7 +52,7 @@ class S3Controller(
 
     @Operation(
         summary = "사진 업로드 주소 발급 API",
-        description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 S3에 직접 올릴 주소를 발급합니다. 앱은 expiresAt 전에 uploadUrl로 파일 바이트를 PUT하고, uploadHeaders의 헤더를 같은 값으로 보냅니다. 형식이나 크기가 발급 요청과 다르면 S3가 업로드를 거절합니다. 파일이 서버를 거치지 않으므로 요청 본문 한도가 있는 Lambda(dev) 환경에서도 10MB까지 올릴 수 있습니다.",
+        description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 S3에 직접 올릴 주소를 발급합니다. 앱은 expiresAt 전에 uploadUrl로 파일 바이트를 PUT하고, uploadHeaders의 헤더를 같은 값으로 보냅니다. 형식이나 크기가 발급 요청과 다르면 S3가 업로드를 거절합니다. PUT을 마친 뒤에는 POST /api/v1/s3/images/{imageId}/complete로 업로드 완료를 확인받아야 imageId를 프로필, 모임, 인증 API에 전달할 수 있습니다. 파일이 서버를 거치지 않으므로 요청 본문 한도가 있는 Lambda(dev) 환경에서도 10MB까지 올릴 수 있습니다.",
     )
     @PostMapping("/upload-url")
     fun issueImageUploadUrl(
@@ -60,5 +62,17 @@ class S3Controller(
         val issueImageUploadUrlCommand = request.toCommand()
 
         return ApiResponse.created(s3Facade.issueImageUploadUrl(userId, issueImageUploadUrlCommand))
+    }
+
+    @Operation(
+        summary = "사진 업로드 완료 확인 API",
+        description = "업로드 주소로 PUT을 마친 뒤 호출합니다. 서버가 S3에서 객체를 확인하면 그 사진 ID를 프로필, 모임, 인증 API에 전달할 수 있습니다. 같은 요청을 다시 보내도 200으로 응답합니다. 서버로 직접 올린 사진은 이미 완료 상태이므로 호출하지 않아도 됩니다.",
+    )
+    @PostMapping("/{imageId}/complete")
+    fun completeImageUpload(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable imageId: String,
+    ): ResponseEntity<ApiResponse<ImageUploadCompletedResponse>> {
+        return ApiResponse.ok(s3Facade.completeImageUpload(userId, imageId))
     }
 }

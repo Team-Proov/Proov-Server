@@ -6,6 +6,12 @@ import org.springframework.context.annotation.Primary
 import software.amazon.awssdk.core.exception.SdkClientException
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse
+import software.amazon.awssdk.services.s3.model.DeletedObject
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.PutObjectResponse
 import java.util.concurrent.ConcurrentHashMap
@@ -48,13 +54,41 @@ class FakeS3Client : S3Client {
         putObjectRequest: PutObjectRequest,
         requestBody: RequestBody,
     ): PutObjectResponse {
-        if (unavailable) {
-            throw SdkClientException.create("S3 unavailable")
-        }
+        failIfUnavailable()
         val content = requestBody.contentStreamProvider().newStream().use { it.readAllBytes() }
-        objects[putObjectRequest.bucket() + "/" + putObjectRequest.key()] = FakeS3Object(content, putObjectRequest.contentType())
+        put(putObjectRequest.bucket(), putObjectRequest.key(), content, putObjectRequest.contentType())
 
         return PutObjectResponse.builder().build()
+    }
+
+    override fun headObject(
+        headObjectRequest: HeadObjectRequest,
+    ): HeadObjectResponse {
+        failIfUnavailable()
+        val stored = find(headObjectRequest.bucket(), headObjectRequest.key())
+            ?: throw NoSuchKeyException.builder().message("Not Found").build()
+
+        return HeadObjectResponse.builder().contentLength(stored.content.size.toLong()).contentType(stored.contentType).build()
+    }
+
+    override fun deleteObjects(
+        deleteObjectsRequest: DeleteObjectsRequest,
+    ): DeleteObjectsResponse {
+        failIfUnavailable()
+        val keys = deleteObjectsRequest.delete().objects().map { it.key() }
+        keys.forEach { objects.remove(deleteObjectsRequest.bucket() + "/" + it) }
+
+        return DeleteObjectsResponse.builder().deleted(keys.map { DeletedObject.builder().key(it).build() }).build()
+    }
+
+    // 앱이 업로드 주소로 직접 올린 객체를 흉내 낸다.
+    fun put(
+        bucket: String,
+        key: String,
+        content: ByteArray,
+        contentType: String,
+    ) {
+        objects["$bucket/$key"] = FakeS3Object(content, contentType)
     }
 
     fun find(
@@ -72,6 +106,12 @@ class FakeS3Client : S3Client {
     fun reset() {
         objects.clear()
         unavailable = false
+    }
+
+    private fun failIfUnavailable() {
+        if (unavailable) {
+            throw SdkClientException.create("S3 unavailable")
+        }
     }
 }
 

@@ -6,6 +6,7 @@ import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManager
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.web.servlet.MockMvc
@@ -28,9 +29,10 @@ class ImageStorageUnconfiguredTest(
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val transaction: TransactionTemplate,
     @Autowired private val entityManager: EntityManager,
+    @Autowired private val database: JdbcTemplate,
 ) : IntegrationSpec() {
     init {
-        test("버킷을 설정하지 않은 서버도 기동하며 사진 업로드와 주소 발급만 503 IMAGE_STORAGE_UNAVAILABLE로 응답한다") {
+        test("버킷을 설정하지 않은 서버도 기동하며 사진 업로드와 주소 발급만 503 IMAGE_STORAGE_UNAVAILABLE로 응답하고 사진 기록을 남기지 않는다") {
             val userId = transaction.execute {
                 val user = User.create(SocialProvider.KAKAO, "image-user", "사진회원")
                 entityManager.persist(user)
@@ -51,6 +53,7 @@ class ImageStorageUnconfiguredTest(
                 response.status shouldBe 503
                 jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "IMAGE_STORAGE_UNAVAILABLE"
             }
+            database.queryForObject("select count(*) from images", Long::class.java) shouldBe 0L
             mockMvc.perform(get("/api/v1/users/me").with(jwt().jwt { it.subject(userId) })).andReturn().response.status shouldBe 200
         }
     }
