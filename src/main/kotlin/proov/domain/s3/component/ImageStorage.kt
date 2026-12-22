@@ -1,5 +1,6 @@
 package proov.domain.s3.component
 
+import org.slf4j.LoggerFactory
 import org.springframework.core.io.InputStreamSource
 import org.springframework.stereotype.Component
 import proov.domain.s3.dto.PresignedImageUpload
@@ -31,6 +32,8 @@ class ImageStorage(
     private val s3Presigner: S3Presigner,
     private val properties: S3Properties,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     // 서버가 받은 사진을 비공개 버킷에 저장한다. 저장에 실패하면 앱이 재시도할 수 있는 저장소 오류로 알린다.
     fun upload(
         objectKey: String,
@@ -147,14 +150,33 @@ class ImageStorage(
             .delete(Delete.builder().objects(objectIdentifiers).build())
             .build()
 
-        return try {
-            s3Client.deleteObjects(deleteObjectsRequest).deleted().map { it.key() }.toSet()
+        val deleteObjectsResponse = try {
+            s3Client.deleteObjects(deleteObjectsRequest)
         } catch (exception: SdkException) {
             throw CustomException(
                 ErrorCode.IMAGE_STORAGE_UNAVAILABLE,
                 cause = exception,
             )
         }
+
+        // 권한이나 객체 잠금 때문에 일부 키만 실패해도 S3는 200으로 응답하고 키별 오류를 따로 담는다.
+        // 실패한 사진은 반환값에서 빠져 다음 주기에 다시 시도한다. 원인을 알 수 있게 회원 ID가 든 키 대신 오류 코드별 건수만 남긴다.
+        val deleteErrors = deleteObjectsResponse.errors()
+        if (deleteErrors.isNotEmpty()) {
+            val errorCountsByCode = deleteErrors.groupingBy { it.code() }.eachCount()
+            log.warn(
+                "사진 {}건의 S3 삭제에 실패해 다음 주기에 다시 시도합니다. 오류 코드별 건수: {}",
+                deleteErrors.size,
+                errorCountsByCode,
+            )
+        }
+
+        return deleteObjectsResponse.deleted().map { it.key() }.toSet()
+    }
+
+    // 버킷을 설정하지 않은 환경이면 503 오류를 던진다. 서비스가 사진 기록을 저장하기 전에 확인해 쓰지 못할 기록을 남기지 않는다.
+    fun checkAvailable() {
+        requireBucket()
     }
 
     // 버킷을 설정하지 않은 환경에서는 S3를 호출하거나 쓸 수 없는 주소를 만들지 않는다.

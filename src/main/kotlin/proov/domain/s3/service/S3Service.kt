@@ -8,7 +8,6 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.s3.component.ImageStorage
 import proov.domain.s3.dto.command.IssueImageUploadUrlCommand
 import proov.domain.s3.dto.response.ImageResponse
-import proov.domain.s3.dto.response.ImageUploadUrlResponse
 import proov.domain.s3.entity.Image
 import proov.domain.s3.enums.ImageContentType
 import proov.domain.s3.enums.ImageStatus
@@ -23,7 +22,8 @@ import java.time.Instant
 
 // 사진 기록의 업로드 예약과 완료 확정, 다른 도메인의 사진 연결과 조회, 정리 작업의 DB 구간을 맡는다.
 // 서버가 받아 저장하는 방식과 앱이 직접 올리는 방식이 같은 기록과 객체 키 규칙을 쓴다.
-// 연결과 분리는 DB만 확인하며 S3를 호출하지 않는다. 정리 작업의 S3 삭제는 두 트랜잭션 사이에서 스케줄러가 호출한다.
+// 연결과 분리는 DB만 확인하며 S3를 호출하지 않는다. 업로드 전송과 주소 서명은 예약이 커밋된 뒤 파사드가,
+// 정리 작업의 S3 삭제는 두 트랜잭션 사이에서 스케줄러가 호출한다.
 @Service
 class S3Service(
     private val imageRepository: ImageRepository,
@@ -32,6 +32,7 @@ class S3Service(
     private val clock: Clock,
 ) {
     // S3로 보내기 전에 대기 상태의 기록을 먼저 커밋한다. 전송이나 응답이 중간에 끊겨도 정리 작업이 객체를 찾아 지울 수 있다.
+    // 버킷을 설정하지 않은 환경에서는 요청마다 쓰지 못할 기록이 쌓이지 않도록 저장하기 전에 거절한다.
     @Transactional
     fun reserveImage(
         userId: String,
@@ -39,17 +40,21 @@ class S3Service(
         sizeBytes: Long,
         requestedAt: Instant,
     ): Image {
+        imageStorage.checkAvailable()
+
         return imageRepository.save(
             Image.create(userId, contentType, sizeBytes, requestedAt),
         )
     }
 
+    // 앱이 직접 올릴 사진의 형식과 크기를 확인하고 대기 상태의 기록을 저장한다. 업로드 주소 발급 API의 파사드가 쓴다.
+    // 업로드 주소 서명은 이 트랜잭션이 커밋된 뒤 파사드가 트랜잭션 밖에서 한다.
     @Transactional
-    fun issueImageUploadUrl(
+    fun reserveImageForUploadUrl(
         userId: String,
         command: IssueImageUploadUrlCommand,
         requestedAt: Instant,
-    ): ImageUploadUrlResponse {
+    ): Image {
         // 사진이 아닌 파일과 10MB를 넘는 파일은 앱이 안내 문구를 구분하도록 서로 다른 코드로 거절한다.
         // 두 조건이 겹치면 형식 안내를 우선한다.
         val contentType = ImageContentType.fromMimeType(command.contentType)
@@ -58,13 +63,8 @@ class S3Service(
             throw CustomException(ErrorCode.IMAGE_SIZE_EXCEEDED)
         }
 
-        // 저장하며 받은 ID가 사진 ID이자 객체 키의 일부다. 서명은 네트워크 호출이 없어 같은 트랜잭션에서 끝낸다.
-        // 서명에 실패하면 예약한 기록도 함께 롤백된다.
-        val image = reserveImage(userId, contentType, command.contentLength, requestedAt)
-        val imageKey = image.objectKey()
-        val presignedUpload = imageStorage.presignUpload(imageKey, contentType, command.contentLength, requestedAt)
-
-        return ImageUploadUrlResponse.of(image.id, presignedUpload)
+        // 저장하며 받은 ID가 사진 ID이자 객체 키의 일부다.
+        return reserveImage(userId, contentType, command.contentLength, requestedAt)
     }
 
     // 잠금 없이 읽어 S3에서 확인할 대상을 얻는다. 없는 사진, 다른 회원의 사진, 정리 대상은 존재를 구분하지 않고 같은 404로 응답한다.
@@ -210,9 +210,17 @@ class S3Service(
     ): List<Image> {
         val issuedBefore = now.minus(Image.UNATTACHED_RETENTION)
         imageRepository.discardUnattachedIssuedBefore(issuedBefore, now, ImageStatus.DISCARDED)
+
+        // 업로드 주소가 아직 유효한 사진을 지우면 앱이 같은 주소로 다시 올린 객체가 기록 없이 남아 아무도 지우지 못한다.
+        // 발급 후 주소 유효 시간이 지난 사진만 고르고, 나머지는 다음 주기에 지운다.
+        val uploadUrlExpiredIssuedBefore = now.minus(properties.uploadUrlTtl)
         val batchLimit = Limit.of(properties.cleanupBatchSize)
 
-        return imageRepository.findByStatusOrderById(ImageStatus.DISCARDED, batchLimit)
+        return imageRepository.findByStatusAndIssuedAtLessThanEqualOrderById(
+            ImageStatus.DISCARDED,
+            uploadUrlExpiredIssuedBefore,
+            batchLimit,
+        )
     }
 
     // S3 객체를 지운 사진의 행만 지운다. 다른 서버가 같은 행을 먼저 지웠어도 결과는 같다.

@@ -1,7 +1,6 @@
 package proov.domain.s3.facade
 
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.multipart.MultipartFile
 import proov.domain.s3.component.ImageFileValidator
 import proov.domain.s3.component.ImageStorage
@@ -17,7 +16,7 @@ import proov.global.exception.ErrorCode
 import java.time.Clock
 import java.time.temporal.ChronoUnit
 
-// 회원 확인, 사진 기록과 S3 호출을 연결한다. S3로 요청을 보내는 구간은 DB 트랜잭션과 행 잠금 밖에 둔다.
+// 회원 확인, 사진 기록과 S3 호출을 연결한다. S3로 요청을 보내거나 주소에 서명하는 구간은 DB 트랜잭션과 행 잠금 밖에 둔다.
 @Component
 class S3Facade(
     private val userService: UserService,
@@ -49,8 +48,8 @@ class S3Facade(
         return ImageUploadResponse.of(image.id, contentType, file.size)
     }
 
-    // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여한다. 서명은 S3로 요청을 보내지 않는다.
-    @Transactional
+    // 기록 예약을 먼저 커밋하고 업로드 주소 서명은 트랜잭션 밖에서 한다. 서명 자체는 S3로 요청을 보내지 않지만
+    // SDK 기본 자격증명 체인은 처음 쓸 때 실행 환경의 자격증명을 네트워크로 받아올 수 있어 DB 커넥션을 잡은 채 기다리지 않는다.
     fun issueImageUploadUrl(
         userId: String,
         command: IssueImageUploadUrlCommand,
@@ -61,7 +60,12 @@ class S3Facade(
         // 탈퇴했거나 없는 회원의 토큰으로는 업로드 주소를 만들지 않는다.
         userService.getById(userId)
 
-        return s3Service.issueImageUploadUrl(userId, command, requestedAt)
+        // 서명이 실패하면 대기 상태의 기록만 남고, 보존 기한이 지나면 정리 작업이 지운다.
+        val image = s3Service.reserveImageForUploadUrl(userId, command, requestedAt)
+        val imageKey = image.objectKey()
+        val presignedUpload = imageStorage.presignUpload(imageKey, image.contentType, image.sizeBytes, requestedAt)
+
+        return ImageUploadUrlResponse.of(image.id, presignedUpload)
     }
 
     // 앱이 S3에 PUT을 마친 뒤 호출한다. 다른 도메인이 자기 트랜잭션 안에서 사진을 연결할 때 S3를 부르지 않도록 여기서 미리 확인해 둔다.
@@ -75,7 +79,7 @@ class S3Facade(
         // 이미 확인이 끝난 사진의 재요청은 S3를 다시 부르지 않고 같은 응답을 준다.
         val image = s3Service.getOwnImage(userId, imageId, requestedAt)
         if (image.status == ImageStatus.UPLOADED) {
-            return ImageUploadCompletedResponse(image.id)
+            return ImageUploadCompletedResponse.of(image.id)
         }
 
         // 트랜잭션과 행 잠금 없이 S3에 묻는다. 객체가 없으면 앱이 업로드를 끝내지 않은 것이다.
@@ -89,6 +93,6 @@ class S3Facade(
             throw CustomException(ErrorCode.IMAGE_UPLOAD_INVALID)
         }
 
-        return ImageUploadCompletedResponse(image.id)
+        return ImageUploadCompletedResponse.of(image.id)
     }
 }

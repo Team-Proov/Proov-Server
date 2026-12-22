@@ -24,8 +24,10 @@ interface ImageRepository : JpaRepository<Image, String> {
         targetIds: Collection<String>,
     ): List<Image>
 
-    fun findByStatusOrderById(
+    // 주어진 상태에서 발급 시각이 기준 이하인 사진을 ID 순서로 limit개까지 읽는다. 정리 작업이 업로드 주소가 만료된 사진만 고를 때 쓴다.
+    fun findByStatusAndIssuedAtLessThanEqualOrderById(
         status: ImageStatus,
+        issuedAt: Instant,
         limit: Limit,
     ): List<Image>
 
