@@ -71,9 +71,10 @@ class PromiseRepositoryCustomImpl(
         return findGroupIdByPromiseIdAndViewerId(promiseId, viewerId) != null
     }
 
-    // 조회 기간과 무관하게 진행 중인 모임에 만든 공약이 하나라도 있는지 확인한다.
+    // 기간이 끝난 공약에는 더 인증할 수 없으므로 세지 않는다. 시작일은 보지 않아 아직 시작하지 않은 공약도 만든 공약으로 센다.
     override fun existsInOngoingGroupByAuthorId(
         authorId: String,
+        today: LocalDate,
     ): Boolean {
         return queryFactory.selectOne()
             .from(promise)
@@ -82,6 +83,7 @@ class PromiseRepositoryCustomImpl(
             .where(
                 groupMember.userId.eq(authorId),
                 group.endedAt.isNull,
+                promise.endsOn.goe(today),
             )
             .fetchFirst() != null
     }

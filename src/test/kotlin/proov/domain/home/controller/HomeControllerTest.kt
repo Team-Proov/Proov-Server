@@ -317,6 +317,23 @@ class HomeControllerTest(
                 response.path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
             }
 
+            test("기간이 끝난 공약만 남으면 공약 만들기 단계로 돌아가고 오늘 끝나는 공약은 회원 시간대의 자정까지 인증 단계로 센다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+
+                // 어제 끝난 공약에는 더 인증할 수 없으므로 새 공약을 만들도록 안내한다.
+                createPromise(groupMemberId, today.minusDays(7), today.minusDays(1))
+                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+
+                createPromise(groupMemberId, today.minusDays(2), today)
+                clock.reset(Instant.parse("2026-12-16T14:59:59.999999Z"))
+                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
+
+                // 서울의 자정이 지나 오늘 끝나는 공약도 끝나면 다시 공약 만들기 단계다.
+                clock.advance(Duration.ofNanos(1_000))
+                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+            }
+
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
                 request("/api/v1/home/onboarding", null).status shouldBe 401
 

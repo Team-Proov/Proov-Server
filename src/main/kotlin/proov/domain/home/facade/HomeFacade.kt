@@ -52,12 +52,14 @@ class HomeFacade(
         userId: String,
     ): OnboardingResponse {
         val user = userService.getById(userId)
+        // 기간이 끝난 공약에는 인증할 수 없으므로 회원 시간대의 오늘까지 기간이 남은 공약만 만든 공약으로 센다.
+        val today = user.todayAt(clock.instant())
 
         // 첫 인증으로 온보딩을 마친 회원에게는 이후 모임을 나가거나 공약이 끝나도 다시 안내하지 않는다.
         val nextOnboardingStep = when {
             user.onboardingCompleted -> null
             !groupService.hasOngoingGroup(userId) -> OnboardingStep.JOIN_OR_CREATE_GROUP
-            !promiseService.hasPromiseInOngoingGroup(userId) -> OnboardingStep.CREATE_FIRST_PROMISE
+            !promiseService.hasPromiseInOngoingGroup(userId, today) -> OnboardingStep.CREATE_FIRST_PROMISE
             else -> OnboardingStep.MAKE_FIRST_VERIFICATION
         }
 
