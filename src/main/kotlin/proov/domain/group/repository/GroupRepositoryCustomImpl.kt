@@ -21,6 +21,8 @@ import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.enums.GroupStatus
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
+import proov.domain.promise.dto.projection.QPromiseDailyVerificationCountProjection
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.user.entity.QUser
 import proov.domain.user.entity.QUser.Companion.user
@@ -143,6 +145,27 @@ class GroupRepositoryCustomImpl(
             .where(
                 groupMember.groupId.eq(groupId),
                 groupMember.userId.eq(viewerUserId),
+            )
+            .fetch()
+    }
+
+    // (promise_id, author_local_date) 인덱스로 공약별 인증만 읽어 날짜마다 센다. 한 행이 공약 하나의 하루다.
+    override fun findDailyVerificationCounts(
+        promiseIds: List<String>,
+    ): List<PromiseDailyVerificationCountProjection> {
+        return queryFactory
+            .select(
+                QPromiseDailyVerificationCountProjection(
+                    verification.promiseId,
+                    verification.authorLocalDate,
+                    verification.id.count(),
+                ),
+            )
+            .from(verification)
+            .where(verification.promiseId.`in`(promiseIds))
+            .groupBy(
+                verification.promiseId,
+                verification.authorLocalDate,
             )
             .fetch()
     }
