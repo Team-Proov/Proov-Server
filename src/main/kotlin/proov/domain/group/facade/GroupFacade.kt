@@ -3,7 +3,6 @@ package proov.domain.group.facade
 import proov.domain.promise.service.PromiseService
 import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import java.time.Clock
-import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
@@ -23,6 +22,7 @@ import proov.domain.user.service.UserService
 import proov.global.common.time.TimeZones
 import proov.global.exception.ErrorCode
 import proov.global.exception.CustomException
+import java.time.temporal.ChronoUnit
 
 // 회원 정책 확인과 모임 처리를 연결한다. 회원 관련 조건이 늘어나도 모임 서비스가 회원 저장소를 직접 다루지 않는다.
 @Component
