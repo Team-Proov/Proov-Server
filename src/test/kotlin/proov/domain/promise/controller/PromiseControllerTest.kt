@@ -722,6 +722,17 @@ class PromiseControllerTest(
                 detail.path("targetVerificationCount").asLong() shouldBe 10L
                 detail.path("achievementRate").asInt() shouldBe 40
                 detail.path("currentStreakDays").asInt() shouldBe 2
+
+                // 하루 목표를 1회로 줄여도 수정 전에 올린 인증 4회는 그대로 세고, 목표와 달성률만 새 설정으로 다시 계산한다.
+                transaction.executeWithoutResult {
+                    val promise = entityManager.find(Promise::class.java, promiseId)
+                    promise.revise(promise.title, 2, 1, start, start.plusDays(9), detailReferenceDate)
+                }
+                val revised = getPromiseDetail(owner.id, promiseId)
+                revised.path("verificationCount").asLong() shouldBe 4L
+                revised.path("targetVerificationCount").asLong() shouldBe 5L
+                revised.path("achievementRate").asInt() shouldBe 80
+                revised.path("remainingRevisionCount").asInt() shouldBe 2
             }
 
             test("연속 인증 일수의 오늘은 조회한 회원이 아닌 작성자의 시간대로 정하고 같은 날은 한 번만 센다") {
@@ -760,6 +771,8 @@ class PromiseControllerTest(
             }
 
             test("시간대를 정하지 않은 작성자는 서울 자정으로 날짜를 나눈다") {
+                // 서울은 12일 0시 30분이고 UTC는 아직 11일이다. 서버가 UTC로 오늘을 정하면 연속 일수와 오늘 인증 수가 달라진다.
+                clock.reset(Instant.parse("2026-12-11T15:30:00Z"))
                 val owner = account("owner")
                 val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
                 val seoulMidnight = detailReferenceDate.atStartOfDay(detailTimeZone).toInstant()
