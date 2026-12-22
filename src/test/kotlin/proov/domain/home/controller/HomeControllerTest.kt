@@ -165,14 +165,14 @@ class HomeControllerTest(
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
 
-                // 지난주 일요일에 끝난 공약은 100%를 채웠어도, 다음 주 월요일에 시작하는 공약은 0%여도 평균에 넣지 않는다.
+                // 지난주 일요일에 끝난 공약은 7일 모두 인증해 100%를 채웠어도, 다음 주 월요일에 시작하는 공약은 0%여도 평균에 넣지 않는다.
                 val endedLastWeek = createPromise(groupMemberId, monday.minusDays(7), monday.minusDays(1))
-                repeat(7) { createVerification(endedLastWeek, noon(monday.minusDays(4))) }
+                createDailyVerifications(endedLastWeek, monday.minusDays(7), 7)
                 createPromise(groupMemberId, monday.plusDays(7), monday.plusDays(13))
 
-                // 이번 주 월요일에 끝나는 공약은 목표 7회 중 4회로 57%, 이번 주 일요일에 시작하는 공약은 0%다.
+                // 이번 주 월요일에 끝나는 공약은 지난주 화요일부터 금요일까지 하루 한 번씩 인증해 목표 7회 중 4회로 57%, 이번 주 일요일에 시작하는 공약은 0%다.
                 val endsOnMonday = createPromise(groupMemberId, monday.minusDays(6), monday)
-                repeat(4) { createVerification(endsOnMonday, noon(monday.minusDays(4))) }
+                createDailyVerifications(endsOnMonday, monday.minusDays(6), 4)
                 createPromise(groupMemberId, monday.plusDays(6), monday.plusDays(12))
 
                 // (57 + 0) / 2 = 28.5를 반올림한다.
@@ -185,17 +185,50 @@ class HomeControllerTest(
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
 
-                // 주 3일 하루 2회로 2주를 진행하면 목표는 12회다. 지난주 3회와 이번 주 2회를 합친 5회는 42%다.
+                // 주 3일 하루 2회로 2주를 진행하면 목표는 12회다. 지난주 월~수요일에 하루 1회씩 3회와 이번 주 월요일 2회를 합친 5회는 5 / 12로 42%다.
                 val twoWeeks = createPromise(groupMemberId, monday.minusDays(7), monday.plusDays(6), weeklyTargetDays = 3, dailyTargetCount = 2)
-                repeat(3) { createVerification(twoWeeks, noon(monday.minusDays(5))) }
+                createDailyVerifications(twoWeeks, monday.minusDays(7), 3)
                 repeat(2) { createVerification(twoWeeks, noon(monday)) }
 
-                // 3일 동안 하루 1회가 목표인 공약은 4회를 인증해도 100%다.
+                // 3일 동안 하루 1회가 목표인 공약은 매일 2회씩 6회를 인증해도 하루 목표 1회씩만 넣어 3 / 3으로 100%다.
                 val overAchieved = createPromise(groupMemberId, monday, monday.plusDays(2))
-                repeat(4) { createVerification(overAchieved, noon(monday)) }
+                repeat(2) { createDailyVerifications(overAchieved, monday, 3) }
 
-                // 42%와 100%의 평균이다.
+                // (42 + 100) / 2 = 71이다.
                 weeklyAchievement(userId).path("averageAchievementRate").asInt() shouldBe 71
+            }
+
+            test("첫날 전체 목표만큼 인증해도 하루 목표 횟수까지만 달성률에 넣는다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+
+                // 이번 주 월요일부터 4주 동안 주 3일, 하루 1회가 목표라 전체 목표는 3 × 4 = 12회다.
+                // 첫날 12회를 인증해도 하루 목표 1회만 넣어 1 / 12를 반올림한 8%다. 상한이 없으면 100%가 된다.
+                val promiseId = createPromise(groupMemberId, monday, monday.plusDays(27), weeklyTargetDays = 3)
+                repeat(12) { createVerification(promiseId, noon(monday)) }
+
+                weeklyAchievement(userId).path("averageAchievementRate").asInt() shouldBe 8
+            }
+
+            test("한 주는 월요일부터 일요일까지로 나누고 그 주 목표까지만 달성률에 넣는다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+
+                // 지난주 수요일(12-09)부터 4주 동안 주 3일, 하루 1회 공약이다.
+                // 수요일부터 5일이 걸친 첫 주와 이틀만 걸친 마지막 주를 포함해 목표는 3 + 3 + 3 + 3 + 2 = 14회다.
+                val lastWednesday = monday.minusDays(5)
+                val promiseId = createPromise(
+                    groupMemberId,
+                    lastWednesday,
+                    lastWednesday.plusDays(27),
+                    weeklyTargetDays = 3,
+                )
+
+                // 수요일부터 일요일까지 5일과 이번 주 월요일, 화요일에 인증하면 첫 주는 주간 목표 3회만, 이번 주는 2회를 넣어 5 / 14로 36%다.
+                // 시작일부터 7일씩 묶으면 3 / 14로 21%, 일요일부터 한 주로 묶으면 6 / 14로 43%가 된다.
+                createDailyVerifications(promiseId, lastWednesday, 7)
+
+                weeklyAchievement(userId).path("averageAchievementRate").asInt() shouldBe 36
             }
 
             test("일요일에서 월요일로 넘어가는 회원 시간대의 자정에 이번 주가 바뀐다") {
@@ -247,12 +280,19 @@ class HomeControllerTest(
                 response.path("averageAchievementRate").asInt() shouldBe 14
             }
 
-            test("공약 수와 상관없이 SQL 두 번으로 읽는다") {
+            test("공약 수와 상관없이 SQL 세 번으로 읽고 공약이 없으면 날짜별 인증 수를 읽지 않는다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
                 repeat(10) { createVerification(createPromise(groupMemberId, monday, monday.plusDays(6))) }
 
-                statementCount { weeklyAchievement(userId).path("promiseCount").asInt() shouldBe 10 } shouldBe 2L
+                // 회원, 공약, 달성률 상한에 쓰는 날짜별 인증 수를 한 번씩 읽는다.
+                statementCount { weeklyAchievement(userId).path("promiseCount").asInt() shouldBe 10 } shouldBe 3L
+
+                // 공약이 없으면 회원과 공약만 읽는다.
+                val userWithoutPromiseId = createUser()
+                statementCount {
+                    weeklyAchievement(userWithoutPromiseId).path("promiseCount").asInt() shouldBe 0
+                } shouldBe 2L
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
@@ -390,6 +430,18 @@ class HomeControllerTest(
             entityManager.persist(verification)
 
             verification.id
+        }
+    }
+
+    // 첫날부터 하루에 한 번씩 이어서 인증한다. 같은 날 인증은 하루 목표까지만 달성률에 넣으므로 진행을 쌓을 때는 날짜를 나눈다.
+    private fun createDailyVerifications(
+        promiseId: String,
+        firstDay: LocalDate,
+        days: Int,
+    ) {
+        repeat(days) { day ->
+            val verifiedAt = noon(firstDay.plusDays(day.toLong()))
+            createVerification(promiseId, verifiedAt)
         }
     }
 
