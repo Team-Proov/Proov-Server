@@ -145,6 +145,20 @@ class GroupController(
     }
 
     @Operation(
+        summary = "모임 종료 API",
+        description = "모임장이 모임을 종료합니다. 이미 종료된 모임에 다시 요청해도 200이며 최초 종료 시각을 유지합니다. 참여와 공약, 인증은 기록 조회를 위해 그대로 둡니다.",
+    )
+    @PostMapping("/{groupId}/end")
+    fun endGroup(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        groupFacade.endGroup(userId, groupId)
+
+        return ApiResponse.ok()
+    }
+
+    @Operation(
         summary = "모임 나가기 미리보기 API",
         description = "모임장이 아닌 참여자가 나가기를 확인하기 전에, 모임 이름과, 나가면 사라질 내 공약과 인증 수, 받은 응원과 보낸 응원 수를 반환합니다. 이 조회로 기록을 바꾸지 않습니다.",
     )
