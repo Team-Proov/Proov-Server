@@ -17,7 +17,7 @@ class PromiseCardResponse private constructor(
     val startsOn: LocalDate,
     val endsOn: LocalDate,
 
-    @field:Schema(description = "누적 인증 횟수를 전체 목표 인증 횟수로 나눠 반올림한 정수 백분율. 최대 100")
+    @field:Schema(description = "누적 인증 횟수를 전체 목표 인증 횟수로 나눠 반올림한 정수 백분율. 하루는 하루 목표 횟수까지, 한 주(월~일)는 그 주 목표까지만 센다. 최대 100")
     val achievementRate: Int,
 ) {
     companion object {

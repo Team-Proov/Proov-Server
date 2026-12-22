@@ -116,7 +116,7 @@ class GroupRepositoryCustomImpl(
     }
 
     // 친구 공약 카드를 응원 버튼 상태까지 한 번에 읽는다.
-    // 직접 응원은 (보낸 사람, 공약, 날짜)가 유니크해 조인해도 인증 수가 늘지 않는다.
+    // 조회한 회원이 오늘 보낸 직접 응원을 조인해 공약마다 세므로 공약 단위로 묶는다.
     override fun findFriendPromiseCards(
         groupId: String,
         viewerUserId: String,
@@ -133,6 +133,7 @@ class GroupRepositoryCustomImpl(
                 groupMember.groupId.eq(groupId),
                 groupMember.userId.ne(viewerUserId),
             )
+            .groupBy(promise.id, groupMember.groupId, user.nickname)
             .fetch()
     }
 
@@ -234,13 +235,11 @@ class GroupRepositoryCustomImpl(
             .groupBy(group.id, viewerMember.id)
     }
 
-    // 공약마다 작성자와 인증 수를 묶어 최신 생성순으로 읽는 공통 부분이다.
+    // 공약과 작성자를 최신 생성순으로 읽는 공통 부분이다. 달성률에 넣는 인증 수는 GroupService가 날짜별로 따로 읽는다.
     private fun promiseAchievementQuery(): JPQLQuery<*> {
         return queryFactory.from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(user).on(user.id.eq(groupMember.userId))
-            .leftJoin(verification).on(verification.promiseId.eq(promise.id))
-            .groupBy(promise.id, groupMember.groupId, user.nickname)
             .orderBy(
                 promise.id.desc(),
             )
@@ -259,7 +258,6 @@ class GroupRepositoryCustomImpl(
             promise.startsOn,
             promise.endsOn,
             user.nickname,
-            verification.id.count(),
             cheeredToday,
         )
     }
