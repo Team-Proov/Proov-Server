@@ -56,10 +56,14 @@ dependencies {
 	implementation("io.hypersistence:hypersistence-utils-hibernate-73:3.16.0")
 	implementation("tools.jackson.module:jackson-module-kotlin")
 	implementation("org.jetbrains.kotlin:kotlin-reflect")
+	// Kotlin에서 `private val log = KotlinLogging.logger {}` 한 줄로 로거를 만들고 구조화 필드를 함께 남긴다.
+	implementation("io.github.oshai:kotlin-logging-jvm:8.0.7")
 	implementation("io.github.openfeign.querydsl:querydsl-jpa:7.7")
 	// Kotlin 엔티티의 Q 타입은 KSP로만 생성한다. kapt나 Java APT를 중복 등록하지 않는다.
 	ksp("io.github.openfeign.querydsl:querydsl-ksp-codegen:7.7")
 	runtimeOnly("org.postgresql:postgresql")
+	// Prometheus가 긁어 가는 /actuator/prometheus 경로를 만든다. 버전은 Spring Boot가 관리한다.
+	runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 	testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-security-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")

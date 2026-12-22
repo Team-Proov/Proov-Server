@@ -27,6 +27,10 @@ spring:
     locale-resolver: fixed
 
 proov:
+  monitoring:
+    # Prometheus가 /actuator/prometheus를 긁어 갈 때 쓰는 Basic 인증 계정이다. 비밀번호를 비워 두면 이 경로는 누구에게도 열리지 않는다.
+    metrics-username: ${METRICS_USERNAME:prometheus}
+    metrics-password: ${METRICS_PASSWORD:}
   auth:
     login-attempt:
       ttl: ${LOGIN_ATTEMPT_TTL:5m}
@@ -49,7 +53,20 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
+  metrics:
+    tags:
+      # 여러 서비스의 지표가 한 Prometheus에 모여도 구분되도록 모든 지표에 붙인다.
+      application: ${spring.application.name}
+    distribution:
+      # p95, p99 지연 시간을 Prometheus에서 계산할 수 있게 HTTP 요청 시간을 구간별 히스토그램으로 내보낸다.
+      # 구간 수가 곧 시계열 수라 API 응답 시간으로 의미 있는 5ms~10s 범위만 남긴다.
+      percentiles-histogram:
+        http.server.requests: true
+      minimum-expected-value:
+        http.server.requests: 5ms
+      maximum-expected-value:
+        http.server.requests: 10s
   otlp:
     metrics:
       export:
@@ -62,3 +79,7 @@ management:
 logging:
   level:
     org.springframework.web.servlet.PageNotFound: off
+    # DB 제약 오류의 상세 메시지와 SQL 바인딩값에는 닉네임, 소셜 ID, 토큰 해시 같은 저장값이 들어간다.
+    # 오류는 공통 예외 처리기가 한 번 기록하므로 Hibernate의 두 로그는 끈다. 바인딩값은 local 프로필에서만 다시 켠다.
+    org.hibernate.orm.jdbc.error: off
+    org.hibernate.orm.jdbc.bind: off
