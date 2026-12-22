@@ -9,7 +9,6 @@ import com.querydsl.core.types.dsl.BooleanExpression
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
 import com.querydsl.jpa.JPQLQueryFactory
-import com.querydsl.jpa.JPQLSubQuery
 import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
 import proov.domain.promise.dto.projection.QPromiseDailyVerificationCountProjection
@@ -35,7 +34,7 @@ class PromiseRepositoryCustomImpl(
         periodEndsOn: LocalDate,
     ): List<PromiseVerificationCountProjection> {
         return queryFactory
-            .select(QPromiseVerificationCountProjection(promise, group.id, group.name, verificationCountQuery()))
+            .select(QPromiseVerificationCountProjection(promise, group.id, group.name))
             .from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
@@ -226,13 +225,5 @@ class PromiseRepositoryCustomImpl(
             .exists()
 
         return cheer.senderUserId.eq(userId).and(isOtherGroupMemberPromise)
-    }
-
-    // 공약 행마다 전체 기간에 올린 인증 수를 센다. 달성률은 이번 주가 아닌 누적 인증으로 계산하기 때문이다.
-    private fun verificationCountQuery(): JPQLSubQuery<Long> {
-        return JPAExpressions
-            .select(verification.id.count())
-            .from(verification)
-            .where(verification.promiseId.eq(promise.id))
     }
 }

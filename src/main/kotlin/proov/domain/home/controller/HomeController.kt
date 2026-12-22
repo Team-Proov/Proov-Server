@@ -34,7 +34,7 @@ class HomeController(
 
     @Operation(
         summary = "홈 주간 달성률 조회 API",
-        description = "회원 시간대의 이번 주(월요일~일요일) 날짜와 그 주에 기간이 걸치는 내 공약들의 평균 달성률을 반환합니다. 각 달성률은 누적 인증으로 계산하며 종료된 모임과 나간 모임의 공약은 포함하지 않습니다.",
+        description = "회원 시간대의 이번 주(월요일~일요일) 날짜와 그 주에 기간이 걸치는 내 공약들의 평균 달성률을 반환합니다. 각 달성률은 누적 인증으로 계산하되 하루는 하루 목표 횟수까지, 한 주(월~일)는 그 주 목표까지만 세며 종료된 모임과 나간 모임의 공약은 포함하지 않습니다.",
     )
     @GetMapping("/weekly-achievement")
     fun getWeeklyAchievement(

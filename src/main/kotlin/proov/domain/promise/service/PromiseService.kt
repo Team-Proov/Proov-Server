@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
 import proov.domain.promise.entity.Promise
+import proov.domain.promise.policy.PromiseAchievementPolicy
 import proov.domain.promise.repository.PromiseRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -100,11 +101,18 @@ class PromiseService(
     }
 
     // 회원이 진행 중인 모임에서 작성한 공약 가운데 조회 기간과 겹치는 공약을 누적 인증 수와 함께 읽는다.
+    // 누적 인증 수는 달성률에 넣는 수라 하루 목표와 주간 목표까지만 센다. 홈 화면의 달성률에서 쓴다.
     fun getUserPromisesWithVerificationCount(
         userId: String,
         period: ClosedRange<LocalDate>,
     ): List<PromiseVerificationCountProjection> {
-        return promiseRepository.findUserPromisesWithVerificationCount(userId, period.start, period.endInclusive)
+        val userPromises = promiseRepository.findUserPromisesWithVerificationCount(
+            userId,
+            period.start,
+            period.endInclusive,
+        )
+
+        return withAchievedVerificationCounts(userPromises)
     }
 
     fun getGroupIdForPromiseAuthor(
@@ -157,5 +165,33 @@ class PromiseService(
         groupMember: GroupMember,
     ): GroupMemberRecordCountsProjection {
         return promiseRepository.countGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId)
+    }
+
+    // 같은 날 여러 번 인증해도 달성률에는 하루 목표와 주간 목표까지만 넣는다. 공약들의 날짜별 인증 수를 한 번에 읽어 상한을 적용한 수를 채운다.
+    // 공약이 없으면 조회를 보내지 않는다.
+    private fun withAchievedVerificationCounts(
+        userPromises: List<PromiseVerificationCountProjection>,
+    ): List<PromiseVerificationCountProjection> {
+        if (userPromises.isEmpty()) {
+            return userPromises
+        }
+
+        val promiseIds = userPromises.map { it.promise.id }
+        val dailyCountsByPromise = promiseRepository.findDailyVerificationCounts(promiseIds).groupBy { it.promiseId }
+
+        return userPromises.map { userPromise ->
+            val promise = userPromise.promise
+            val verificationCountsByDate = dailyCountsByPromise[promise.id].orEmpty()
+                .associate { it.authorLocalDate to it.verificationCount }
+            val achievedVerificationCount = PromiseAchievementPolicy.achievedVerificationCount(
+                promise.startsOn,
+                promise.endsOn,
+                promise.weeklyTargetDays,
+                promise.dailyTargetCount,
+                verificationCountsByDate,
+            )
+
+            userPromise.copy(achievedVerificationCount = achievedVerificationCount)
+        }
     }
 }
