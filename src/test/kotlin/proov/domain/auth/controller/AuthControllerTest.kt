@@ -54,6 +54,7 @@ import proov.domain.auth.entity.LoginAttempt
 import proov.domain.auth.entity.RefreshToken
 import proov.domain.auth.repository.LoginAttemptRepository
 import proov.domain.auth.repository.RefreshTokenRepository
+import proov.domain.auth.scheduler.LoginAttemptScheduler
 import proov.domain.auth.scheduler.RefreshTokenScheduler
 import proov.domain.auth.service.RefreshTokenService
 import proov.domain.user.dto.request.SignUpRequest
@@ -87,6 +88,7 @@ class AuthControllerTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val refreshTokenScheduler: RefreshTokenScheduler,
+    @Autowired private val loginAttemptScheduler: LoginAttemptScheduler,
     @Autowired private val refreshTokenService: RefreshTokenService,
     @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
@@ -1068,6 +1070,66 @@ class AuthControllerTest(
             }
         }
 
+        context("만료된 로그인 시도 정리") {
+            test("만료된 로그인 시도만 만료가 이른 순서로 한 번에 설정한 행 수까지 지운다") {
+                // 테스트 설정의 배치 크기는 2다. 1분 간격으로 네 번 발급해 만료 시각을 5, 6, 7, 8분으로 만든다.
+                val startedAt = Instant.parse("2026-01-01T00:00:00Z")
+                val loginTokenHashes = (0L..3L).map { minutes ->
+                    clock.reset(startedAt.plus(Duration.ofMinutes(minutes)))
+                    RandomTokenGenerator.hash(startLogin().path("loginToken").asString())
+                }
+
+                // 7분에는 세 번째 시도가 막 만료됐고 네 번째 시도는 아직 유효하다.
+                clock.reset(startedAt.plus(Duration.ofMinutes(7)))
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.findAll().map { it.loginTokenHash }
+                    .shouldContainExactlyInAnyOrder(loginTokenHashes[2], loginTokenHashes[3])
+
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.findAll().map { it.loginTokenHash } shouldBe listOf(loginTokenHashes[3])
+
+                // 만료된 행이 없으면 유효한 시도를 건드리지 않는다.
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 1L
+            }
+
+            test("사용한 로그인 시도도 만료 전에는 지우지 않고 만료 뒤에 지운다") {
+                userRepository.saveAndFlush(userFixture())
+                val request = loginRequestWithAttempt()
+                login(request).status shouldBe 200
+
+                // 남겼는지는 행 수로 확인한다. 같은 요청의 재전송은 행이 지워졌어도 같은 401이라 남긴 근거가 되지 않고,
+                // 정리 작업 뒤에도 재전송이 거절되는지만 보여 준다.
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 1L
+                assertError(login(request), ErrorCode.LOGIN_ATTEMPT_INVALID)
+
+                clock.advance(Duration.ofMinutes(5))
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 0L
+            }
+
+            test("만료 시각보다 1마이크로초라도 이르면 남기고 만료 시각이 되면 지운다") {
+                // PostgreSQL이 저장하는 마이크로초 단위까지 만료 시각을 정해 경계를 확인한다.
+                clock.reset(Instant.parse("2026-01-01T00:00:00.123456Z"))
+                startLogin()
+                val expiresAt = Instant.parse("2026-01-01T00:05:00.123456Z")
+                loginAttemptRepository.findAll().single().expiresAt shouldBe expiresAt
+
+                clock.reset(expiresAt.minus(1, ChronoUnit.MICROS))
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 1L
+
+                // 로그인 조회는 나노초까지 비교해 이 시각의 시도를 아직 받아 준다. 정리 기준 시각을 올림하지 않고 내림해야 지우지 않는다.
+                clock.reset(expiresAt.minusNanos(1))
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 1L
+
+                clock.reset(expiresAt)
+                loginAttemptScheduler.deleteExpiredAttempts()
+                loginAttemptRepository.count() shouldBe 0L
+            }
+        }
     }
 
     private fun login(
