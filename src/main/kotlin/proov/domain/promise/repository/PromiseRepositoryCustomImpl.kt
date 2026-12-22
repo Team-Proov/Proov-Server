@@ -10,7 +10,9 @@ import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
 import com.querydsl.jpa.JPQLQueryFactory
 import com.querydsl.jpa.JPQLSubQuery
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
+import proov.domain.promise.dto.projection.QPromiseDailyVerificationCountProjection
 import proov.domain.promise.dto.projection.QPromiseVerificationCountProjection
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
@@ -44,6 +46,27 @@ class PromiseRepositoryCustomImpl(
                 promise.endsOn.goe(periodStartsOn),
             )
             .orderBy(groupMember.id.desc(), promise.id.desc())
+            .fetch()
+    }
+
+    // (promise_id, author_local_date) 인덱스로 공약별 인증만 읽어 날짜마다 센다. 한 행이 공약 하나의 하루다.
+    override fun findDailyVerificationCounts(
+        promiseIds: List<String>,
+    ): List<PromiseDailyVerificationCountProjection> {
+        return queryFactory
+            .select(
+                QPromiseDailyVerificationCountProjection(
+                    verification.promiseId,
+                    verification.authorLocalDate,
+                    verification.id.count(),
+                ),
+            )
+            .from(verification)
+            .where(verification.promiseId.`in`(promiseIds))
+            .groupBy(
+                verification.promiseId,
+                verification.authorLocalDate,
+            )
             .fetch()
     }
 

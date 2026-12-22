@@ -1,6 +1,7 @@
 package proov.domain.promise.repository
 
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
 import java.time.Instant
@@ -14,6 +15,11 @@ interface PromiseRepositoryCustom {
         periodStartsOn: LocalDate,
         periodEndsOn: LocalDate,
     ): List<PromiseVerificationCountProjection>
+
+    // 여러 공약의 인증을 공약과 작성자 날짜별 개수로 읽는다. 달성률에 하루 목표와 주간 목표 상한을 적용하는 데 쓴다.
+    fun findDailyVerificationCounts(
+        promiseIds: List<String>,
+    ): List<PromiseDailyVerificationCountProjection>
 
     fun findGroupIdByPromiseIdAndViewerId(
         promiseId: String,
