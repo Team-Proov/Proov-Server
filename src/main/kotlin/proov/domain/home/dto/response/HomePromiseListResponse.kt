@@ -42,7 +42,7 @@ class HomePromiseListResponse private constructor(
         @field:Schema(description = "조회 기간에 채워야 하는 인증 수. 하루 목표 횟수 × 조회 기간과 공약 기간이 겹치는 날짜 수")
         val targetCount: Int,
 
-        @field:Schema(description = "누적 인증 수 / 전체 목표 수를 반올림한 정수 백분율. 최대 100")
+        @field:Schema(description = "누적 인증 수 / 전체 목표 수를 반올림한 정수 백분율. 최대 100. 누적 인증 수는 하루는 하루 목표 횟수까지, 한 주(월~일)는 그 주 목표까지만 센다")
         val achievementRate: Int,
 
         @field:Schema(description = "조회 기간의 인증 수가 그 기간의 목표 수 이상인지 여부. false면 인증 전, true면 완료 탭에 표시")
