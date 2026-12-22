@@ -713,7 +713,11 @@ class PromiseControllerTest(
                 val owner = account("owner")
                 val start = LocalDate.of(2026, 12, 5)
                 val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, start, start.plusDays(9), 2, 2)
-                for (days in listOf(1L, 1L, 2L, 4L)) {
+
+                // 토요일 시작이라 주는 5~6일, 7~13일, 14일로 나뉘어 목표는 (2 + 2 + 1)일 × 2회 = 10회다.
+                // 첫 주의 5, 6일과 이번 주의 10, 11일에 한 번씩 인증해 하루·주간 목표를 넘지 않으므로 4회를 모두 달성률에 넣어 4 / 10으로 40%다.
+                // 같은 날 두 번 인증하면 아래 수정 뒤 하루 목표 1회까지만 넣으므로, 수정 전 인증이 그대로 쌓이는지 보려고 날을 나눈다.
+                for (days in listOf(1L, 2L, 6L, 7L)) {
                     createDetailVerification(promiseId, detailReferenceDate.minusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant())
                 }
 
@@ -724,6 +728,7 @@ class PromiseControllerTest(
                 detail.path("currentStreakDays").asInt() shouldBe 2
 
                 // 하루 목표를 1회로 줄여도 수정 전에 올린 인증 4회는 그대로 세고, 목표와 달성률만 새 설정으로 다시 계산한다.
+                // 목표는 (2 + 2 + 1)일 × 1회 = 5회다. 새 설정의 상한(하루 1회, 주 2일)으로 세도 두 주에 이틀씩 한 번이라 4회를 모두 넣어 4 / 5로 80%다.
                 transaction.executeWithoutResult {
                     val promise = entityManager.find(Promise::class.java, promiseId)
                     promise.revise(promise.title, 2, 1, start, start.plusDays(9), detailReferenceDate)
@@ -815,8 +820,19 @@ class PromiseControllerTest(
 
             test("목표 초과 인증을 누적하되 달성률은 100을 넘기지 않고 삭제한 인증은 제외한다") {
                 val owner = account("owner")
-                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, detailReferenceDate, detailReferenceDate.plusDays(2))
-                repeat(4) { createDetailVerification(promiseId, clock.instant()) }
+                val groupId = createDetailGroup(owner)
+
+                // 10일부터 오늘인 12일까지 사흘 동안 매일 1회가 목표라 목표는 3회다.
+                val start = detailReferenceDate.minusDays(2)
+                val promiseId = createDetailPromise(groupId, owner.id, start, detailReferenceDate)
+
+                // 10일과 11일에 한 번씩, 오늘 두 번 인증해 누적 4회로 목표 3회를 넘긴다.
+                // 오늘 두 번째 인증은 하루 목표 1회를 넘어 달성률에 넣지 않으므로 3 / 3으로 100%다. 같은 날에만 4회 인증하면 1 / 3으로 33%가 된다.
+                for (days in listOf(2L, 1L)) {
+                    val recordedAtUtc = detailReferenceDate.minusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant()
+                    createDetailVerification(promiseId, recordedAtUtc)
+                }
+                repeat(2) { createDetailVerification(promiseId, clock.instant()) }
                 val removedId = createDetailVerification(promiseId, clock.instant())
                 transaction.executeWithoutResult { entityManager.remove(entityManager.find(Verification::class.java, removedId)) }
 
@@ -824,7 +840,52 @@ class PromiseControllerTest(
                 detail.path("verificationCount").asLong() shouldBe 4L
                 detail.path("targetVerificationCount").asLong() shouldBe 3L
                 detail.path("achievementRate").asInt() shouldBe 100
-                detail.path("currentStreakDays").asInt() shouldBe 1
+
+                // 10일부터 오늘까지 사흘 연속 인증했다.
+                detail.path("currentStreakDays").asInt() shouldBe 3
+            }
+
+            test("같은 날 여러 번 인증해도 하루 목표까지만, 한 주(월~일)에는 그 주 목표까지만 달성률에 넣고 누적 인증 횟수는 모두 센다") {
+                val owner = account("owner")
+                val groupId = createDetailGroup(owner)
+
+                // 11월 30일 월요일부터 4주 동안 주 3일, 하루 2회가 목표라 전체 목표는 4주 × 3일 × 2회 = 24회다.
+                val start = LocalDate.of(2026, 11, 30)
+                val end = start.plusDays(27)
+                val promiseId = createDetailPromise(groupId, owner.id, start, end, 3, 2)
+
+                // 첫날 5회 인증해도 하루 목표 2회까지만 넣어 2 / 24로 8%다. 상한이 없으면 5 / 24로 21%가 된다.
+                val firstDayNoon = start.atTime(12, 0).atZone(detailTimeZone).toInstant()
+                repeat(5) { createDetailVerification(promiseId, firstDayNoon) }
+                val firstDay = getPromiseSummary(owner.id, promiseId)
+                firstDay.path("verificationCount").asLong() shouldBe 5L
+                firstDay.path("targetVerificationCount").asLong() shouldBe 24L
+                firstDay.path("achievementRate").asInt() shouldBe 8
+
+                // 다음 주 월요일부터 목요일까지 나흘 동안 하루 목표인 2회씩 8회를 인증해도 그 주 목표 3일 × 2회 = 6회까지만 넣는다.
+                // 2 + 6 = 8회라 8 / 24로 33%다. 상한이 없으면 13 / 24로 54%, 주간 상한이 없으면 10 / 24로 42%가 된다.
+                for (days in 7L..10L) {
+                    val recordedAtUtc = start.plusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant()
+                    repeat(2) { createDetailVerification(promiseId, recordedAtUtc) }
+                }
+                val summary = getPromiseSummary(owner.id, promiseId)
+                summary.path("verificationCount").asLong() shouldBe 13L
+                summary.path("achievementRate").asInt() shouldBe 33
+
+                // 11월 25일 수요일부터 4주 동안 주 3일, 하루 1회인 공약이다. 수요일부터 5일이 걸친 첫 주와 이틀만 걸친 마지막 주를 포함해 목표는 3 + 3 + 3 + 3 + 2 = 14회다.
+                // 수요일부터 다음 주 화요일까지 7일 동안 하루 1회씩 인증하면 첫 주는 주간 목표 3회만, 다음 주는 2회를 넣어 5 / 14로 36%다.
+                // 시작일부터 7일씩 묶으면 3 / 14로 21%, 일요일부터 한 주로 묶으면 6 / 14로 43%가 된다.
+                val midweekStart = LocalDate.of(2026, 11, 25)
+                val midweekEnd = midweekStart.plusDays(27)
+                val midweekPromiseId = createDetailPromise(groupId, owner.id, midweekStart, midweekEnd, 3, 1)
+                for (days in 0L..6L) {
+                    val recordedAtUtc = midweekStart.plusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant()
+                    createDetailVerification(midweekPromiseId, recordedAtUtc)
+                }
+                val midweekSummary = getPromiseSummary(owner.id, midweekPromiseId)
+                midweekSummary.path("targetVerificationCount").asLong() shouldBe 14L
+                midweekSummary.path("verificationCount").asLong() shouldBe 7L
+                midweekSummary.path("achievementRate").asInt() shouldBe 36
             }
         }
 
