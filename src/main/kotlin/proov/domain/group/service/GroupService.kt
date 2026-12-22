@@ -1,8 +1,8 @@
 package proov.domain.group.service
 
-import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.dto.GroupJoinResult
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
@@ -10,11 +10,9 @@ import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
+import proov.domain.group.dto.projection.InviteCodeInfoProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
-import proov.domain.group.dto.response.GroupJoinRejectedResponse
-import proov.domain.group.dto.response.InviteCodeInfoResponse
-import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupMemberRole
@@ -24,6 +22,7 @@ import proov.domain.group.repository.GroupRepository
 import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
+import java.time.Instant
 import java.time.LocalDate
 
 // TODO: 회원탈퇴 API에서 모임 참여 정리와 모임장이 소유한 모임의 종료 처리를 연동한다.
@@ -50,11 +49,12 @@ class GroupService(
         return GroupCreatedResponse.from(group)
     }
 
+    // 입장을 판정하고 가능하면 참여를 저장한다. 거절이면 사유와 모임 카드 정보를 돌려주고, 오류 응답은 GroupFacade.joinGroup이 만든다.
     @Transactional
     fun join(
         userId: String,
         command: JoinGroupCommand,
-    ): JoinedGroupResponse {
+    ): GroupJoinResult {
         // 입장 버튼을 눌렀을 때만 참여를 저장하며, 이전 조회 결과가 아닌 현재 상태를 다시 확인한다.
         // 해당 모임 1행에만 쓰기 잠금을 잡는다. 다른 입장과 정원 변경, 코드 교체, 종료가 같은 행에서 차례를 기다린다.
         // 현재 상태 확인부터 참여 저장까지 잠금을 유지하고 커밋이나 롤백 시 해제한다.
@@ -64,7 +64,7 @@ class GroupService(
 
         // 입장 성공 뒤 응답을 놓친 재요청은 기존 모임 ID를 반환한다. 코드 변경, 만석, 종료 뒤에도 중복 저장하지 않는다.
         if (groupMemberRepository.existsByGroupIdAndUserId(group.id, userId)) {
-            return JoinedGroupResponse(group.id)
+            return GroupJoinResult.Joined(group.id)
         }
 
         val inviteCodeInfo = groupRepository.findInviteCodeInfoById(group.id, userId, GroupMemberRole.OWNER)
@@ -78,16 +78,16 @@ class GroupService(
             else -> null
         }
 
-        // 입장 거절 세 경우 모두 기존 공통 예외 처리에 같은 카드 정보를 전달한다. 새 초대 코드는 공개하지 않는다.
+        // 입장 거절 세 경우 모두 같은 카드 정보를 넘긴다. 새 초대 코드는 응답에 담지 않는다.
         if (joinErrorCode != null) {
-            throw CustomException(joinErrorCode, data = GroupJoinRejectedResponse(InviteCodeInfoResponse.from(inviteCodeInfo)))
+            return GroupJoinResult.Rejected(joinErrorCode, inviteCodeInfo)
         }
 
         groupMemberRepository.save(
             GroupMember.create(group.id, userId),
         )
 
-        return JoinedGroupResponse(group.id)
+        return GroupJoinResult.Joined(group.id)
     }
 
     @Transactional
@@ -155,7 +155,7 @@ class GroupService(
     fun getInviteCodeInfo(
         userId: String,
         command: GetInviteCodeInfoCommand,
-    ): InviteCodeInfoResponse {
+    ): InviteCodeInfoProjection {
         // 코드로 모임 정보와 인원, 내 참여 여부를 읽는다. 실제 입장 시에는 상태를 다시 검사한다.
         val inviteCodeInfo = groupRepository.findInviteCodeInfoByCode(command.inviteCode, userId, GroupMemberRole.OWNER)
             ?: throw CustomException(ErrorCode.INVITE_CODE_NOT_FOUND)
@@ -165,7 +165,7 @@ class GroupService(
             throw CustomException(ErrorCode.INVITE_CODE_NOT_FOUND)
         }
 
-        return InviteCodeInfoResponse.from(inviteCodeInfo)
+        return inviteCodeInfo
     }
 
     fun getGroupMemberId(

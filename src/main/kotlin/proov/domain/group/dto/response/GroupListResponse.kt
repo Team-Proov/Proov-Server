@@ -3,6 +3,7 @@ package proov.domain.group.dto.response
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
+import proov.domain.s3.dto.response.ImageResponse
 import java.time.Instant
 
 class GroupListResponse private constructor(
@@ -12,10 +13,20 @@ class GroupListResponse private constructor(
         fun from(
             summaries: List<JoinedGroupSummaryProjection>,
             promises: List<GroupPromiseAchievementProjection>,
+            coverImages: Map<String, ImageResponse>,
         ): GroupListResponse {
             val promisesByGroup = promises.groupBy { it.groupId }
 
-            return GroupListResponse(summaries.map { GroupSummary.from(it, promisesByGroup[it.groupId].orEmpty()) })
+            // 대표 이미지가 없는 모임은 coverImages에 없어 null이 된다.
+            val groups = summaries.map { summary ->
+                GroupSummary.from(
+                    summary,
+                    promisesByGroup[summary.groupId].orEmpty(),
+                    coverImages[summary.groupId],
+                )
+            }
+
+            return GroupListResponse(groups)
         }
     }
 
@@ -36,11 +47,15 @@ class GroupListResponse private constructor(
 
         @field:Schema(description = "모임 종료 일시. 진행 중인 모임은 null")
         val endedAt: Instant?,
+
+        @field:Schema(description = "모임 대표 이미지. 기본 이미지면 null")
+        val coverImage: ImageResponse?,
     ) {
         companion object {
             fun from(
                 groupSummary: JoinedGroupSummaryProjection,
                 promises: List<GroupPromiseAchievementProjection>,
+                coverImage: ImageResponse?,
             ): GroupSummary {
                 // 종료된 모임은 공약을 읽지 않았으므로 0%로 보이지 않게 값을 비운다.
                 val averageAchievementRate = if (groupSummary.endedAt == null) {
@@ -56,6 +71,7 @@ class GroupListResponse private constructor(
                     currentMemberCount = groupSummary.currentMemberCount,
                     averageAchievementRate = averageAchievementRate,
                     endedAt = groupSummary.endedAt,
+                    coverImage = coverImage,
                 )
             }
         }

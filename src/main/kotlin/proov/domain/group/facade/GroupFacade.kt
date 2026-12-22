@@ -5,12 +5,14 @@ import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import java.time.Clock
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.dto.GroupJoinResult
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
+import proov.domain.group.dto.response.GroupJoinRejectedResponse
 import proov.domain.group.dto.response.GroupListResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
@@ -18,6 +20,9 @@ import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
+import proov.domain.s3.dto.response.ImageResponse
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
 import proov.global.common.time.TimeZones
 import proov.global.exception.ErrorCode
@@ -30,6 +35,7 @@ class GroupFacade(
     private val groupService: GroupService,
     private val promiseService: PromiseService,
     private val clock: Clock,
+    private val s3Service: S3Service,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
     @Transactional
@@ -39,14 +45,24 @@ class GroupFacade(
     ): GroupCreatedResponse {
         userService.getById(userId)
 
-        return groupService.create(userId, command)
+        val createdGroup = groupService.create(userId, command)
+
+        // 대표 이미지를 고른 경우 모임 저장과 같은 트랜잭션에서 연결한다. 쓸 수 없는 사진이면 모임과 참여, 코드 이력도 함께 롤백된다.
+        if (command.coverImageId != null) {
+            s3Service.attachImage(userId, command.coverImageId, ImageTargetType.GROUP_COVER, createdGroup.groupId)
+        }
+
+        return createdGroup
     }
 
     fun getInviteCodeInfo(
         userId: String,
         command: GetInviteCodeInfoCommand,
     ): InviteCodeInfoResponse {
-        return groupService.getInviteCodeInfo(userId, command)
+        val inviteCodeInfo = groupService.getInviteCodeInfo(userId, command)
+        val coverImage = getCoverImage(inviteCodeInfo.targetGroup.id)
+
+        return InviteCodeInfoResponse.from(inviteCodeInfo, coverImage)
     }
 
     // 회원 확인부터 입장 판정과 참여 저장까지 한 트랜잭션으로 묶고, 모임 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -57,7 +73,20 @@ class GroupFacade(
     ): JoinedGroupResponse {
         userService.getById(userId)
 
-        return groupService.join(userId, command)
+        // 거절이면 판정 때 읽은 모임 카드에 대표 이미지를 붙여 오류 응답의 data로 내려준다. 앱은 이 값으로 카드를 갱신한다.
+        return when (val joinResult = groupService.join(userId, command)) {
+            is GroupJoinResult.Joined -> JoinedGroupResponse(joinResult.groupId)
+            is GroupJoinResult.Rejected -> {
+                val inviteCodeInfo = joinResult.inviteCodeInfo
+                val coverImage = getCoverImage(inviteCodeInfo.targetGroup.id)
+                val groupInfo = InviteCodeInfoResponse.from(inviteCodeInfo, coverImage)
+
+                throw CustomException(
+                    joinResult.errorCode,
+                    data = GroupJoinRejectedResponse(groupInfo),
+                )
+            }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -75,7 +104,11 @@ class GroupFacade(
             GroupStatus.ENDED -> emptyList()
         }
 
-        return GroupListResponse.from(groupSummaries, promiseAchievements)
+        // 대표 이미지는 모임 수와 관계없이 한 번에 읽는다. 기본 이미지를 쓰는 모임은 결과에 없다.
+        val groupIds = groupSummaries.map { it.groupId }
+        val coverImages = getImages(ImageTargetType.GROUP_COVER, groupIds)
+
+        return GroupListResponse.from(groupSummaries, promiseAchievements, coverImages)
     }
 
     @Transactional(readOnly = true)
@@ -91,7 +124,12 @@ class GroupFacade(
         // 화면 상단의 평균 달성률과 탭의 공약 개수에만 쓴다. 공약 카드는 탭별 목록 API가 반환한다.
         val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements)
+        // 사진은 대상 종류별로 한 번씩 읽어 참여자가 늘어도 조회 횟수가 같다.
+        val coverImage = getCoverImage(groupId)
+        val memberUserIds = memberProfiles.map { it.userId }
+        val profileImages = getImages(ImageTargetType.PROFILE, memberUserIds)
+
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, coverImage, profileImages)
     }
 
     @Transactional(readOnly = true)
@@ -122,7 +160,11 @@ class GroupFacade(
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
-        return GroupVerificationListResponse.from(verificationPage)
+        // 이 페이지 인증의 사진을 한 번에 읽는다. 사진이 없는 인증은 결과에 없다.
+        val verificationIds = verificationPage.items.map { it.verificationId }
+        val images = getImages(ImageTargetType.VERIFICATION, verificationIds)
+
+        return GroupVerificationListResponse.from(verificationPage, images)
     }
 
     // 모임 한 행을 잠근 채 권한과 종료 여부를 확인하고 코드를 바꾼다. 같은 행에서 기다린 입장은 새 코드로 판정한다.
@@ -159,5 +201,22 @@ class GroupFacade(
 
         // 모임 이름은 모임 도메인에서, 사라질 공약과 인증, 응원 수는 공약 도메인에서 읽어 합친다.
         return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
+    }
+
+    // 모임 한 곳의 대표 이미지를 읽는다. 기본 이미지를 쓰는 모임은 null이다.
+    private fun getCoverImage(
+        groupId: String,
+    ): ImageResponse? {
+        val groupIds = listOf(groupId)
+
+        return getImages(ImageTargetType.GROUP_COVER, groupIds)[groupId]
+    }
+
+    // 여기서 다루는 대상은 사진을 한 장만 가지므로 대상 ID마다 첫 장을 쓴다.
+    private fun getImages(
+        targetType: ImageTargetType,
+        targetIds: List<String>,
+    ): Map<String, ImageResponse> {
+        return s3Service.getImagesByTargets(targetType, targetIds).mapValues { it.value.first() }
     }
 }
