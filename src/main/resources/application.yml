@@ -25,6 +25,11 @@ spring:
   web:
     locale: ko_KR
     locale-resolver: fixed
+  servlet:
+    multipart:
+      # 사진 한 장의 상한과 같다. 요청 전체에는 multipart 경계와 헤더 몫의 여유를 둔다.
+      max-file-size: 10000000B
+      max-request-size: 11MB
 
 proov:
   auth:
@@ -44,6 +49,10 @@ proov:
       client-ids: ${KAKAO_CLIENT_IDS:}
     google:
       client-ids: ${GOOGLE_CLIENT_IDS:}
+  s3:
+    bucket: ${S3_BUCKET:}
+    region: ${S3_REGION:ap-northeast-2}
+    upload-url-ttl: ${S3_UPLOAD_URL_TTL:10m}
 
 management:
   endpoints:

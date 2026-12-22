@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.multipart.MaxUploadSizeExceededException
+import org.springframework.web.multipart.MultipartException
 import tools.jackson.databind.json.JsonMapper
 
 @WebMvcTest(controllers = [ExceptionProbeController::class])
@@ -78,6 +80,20 @@ class GlobalExceptionHandlerTest(
             body.path("status").asInt() shouldBe HttpStatus.CONFLICT.value()
             body.path("code").asString() shouldBe "CONFLICT"
         }
+
+        test("multipart 한도를 넘어 컨트롤러에 닿지 못한 요청도 사진 크기 초과와 같은 413으로 응답한다") {
+            val response = mockMvc.get("/exception-probe-upload-limit").andReturn().response
+
+            response.status shouldBe HttpStatus.PAYLOAD_TOO_LARGE.value()
+            jsonMapper.readTree(response.contentAsString).path("code").asString() shouldBe "IMAGE_SIZE_EXCEEDED"
+        }
+
+        test("경계가 없거나 잘려 읽을 수 없는 multipart 본문은 서버 오류가 아닌 400 INVALID_INPUT으로 응답한다") {
+            val response = mockMvc.get("/exception-probe-multipart").andReturn().response
+
+            response.status shouldBe HttpStatus.BAD_REQUEST.value()
+            jsonMapper.readTree(response.contentAsString).path("code").asString() shouldBe "INVALID_INPUT"
+        }
     }
 })
 
@@ -104,5 +120,15 @@ class ExceptionProbeController {
     @GetMapping("/exception-probe-custom")
     fun custom(): Nothing {
         return throw CustomException(ErrorCode.CONFLICT)
+    }
+
+    @GetMapping("/exception-probe-upload-limit")
+    fun uploadLimit(): Nothing {
+        return throw MaxUploadSizeExceededException(10_000_000)
+    }
+
+    @GetMapping("/exception-probe-multipart")
+    fun multipart(): Nothing {
+        return throw MultipartException("Failed to parse multipart servlet request")
     }
 }
