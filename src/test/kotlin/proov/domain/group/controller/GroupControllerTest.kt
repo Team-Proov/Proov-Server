@@ -1023,6 +1023,21 @@ class GroupControllerTest(
                 groupCard.path("ownerNickname").isNull shouldBe true
                 groupCard.path("currentMemberCount").asLong() shouldBe 1L
                 groupDetail(viewerUserId, group.groupId).path("members").texts("memberNickname") shouldBe listOf("조회 회원")
+                groupDetail(viewerUserId, group.groupId).path("ownerNickname").isNull shouldBe true
+            }
+
+            test("종료 모임 목록은 공약과 인증을 읽지 않고 달성률을 null로 준다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId, "종료된 모임")
+                createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
+                endGroup(group.groupId, clock.instant())
+
+                // 회원 확인과 모임 요약만 읽는다.
+                countStatements { requestGroups(viewerUserId, "ENDED") } shouldBe 2L
+
+                val groupCard = groupCards(viewerUserId, "ENDED").single()
+                groupCard.has("averageAchievementRate") shouldBe true
+                groupCard.path("averageAchievementRate").isNull shouldBe true
             }
 
             test("status 값이 올바르지 않으면 400으로 응답한다") {
@@ -1070,6 +1085,7 @@ class GroupControllerTest(
                 detail.properties().map { it.key }.toSet() shouldBe setOf(
                     "groupId",
                     "groupName",
+                    "ownerNickname",
                     "maxMemberCount",
                     "currentMemberCount",
                     "averageAchievementRate",
@@ -1083,6 +1099,7 @@ class GroupControllerTest(
                 detail.has("inviteCode") shouldBe false
                 detail.path("maxMemberCount").asInt() shouldBe 10
                 detail.path("currentMemberCount").asLong() shouldBe 2L
+                detail.path("ownerNickname").asString() shouldBe "성실한 모임장"
                 detail.path("averageAchievementRate").asInt() shouldBe 0
                 detail.path("endedAt").isNull shouldBe true
                 detail.path("myRole").asString() shouldBe "MEMBER"
