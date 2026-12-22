@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.multipart.MaxUploadSizeExceededException
+import org.springframework.web.multipart.MultipartException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import java.sql.SQLException
 import java.sql.SQLNonTransientConnectionException
@@ -138,6 +139,15 @@ class GlobalExceptionHandler {
         exception: MaxUploadSizeExceededException,
     ): ResponseEntity<ErrorResponse> {
         return respond(exception, ErrorCode.IMAGE_SIZE_EXCEEDED)
+    }
+
+    // multipart 본문을 읽을 수 없음 (400). 경계가 없거나 본문이 잘린 요청은 서버 오류가 아니라 입력 오류로 응답한다.
+    // 한도 초과도 이 예외의 하위 타입이지만 더 구체적인 위 처리기가 먼저 받는다.
+    @ExceptionHandler(MultipartException::class)
+    fun handleMultipartException(
+        exception: MultipartException,
+    ): ResponseEntity<ErrorResponse> {
+        return respond(exception, ErrorCode.INVALID_INPUT)
     }
 
     // Accept 헤더가 JSON을 거부한 경우에는 오류 본문도 JSON으로 쓸 수 없다.
