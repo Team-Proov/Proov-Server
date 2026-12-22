@@ -12,9 +12,11 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.logging.logback.StructuredLogEncoder
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpHeaders
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
@@ -150,6 +152,23 @@ class ApiFailureLogTest(
                 ecsLog.path("proov").path("error").path("code").asString() shouldBe "INTERNAL_SERVER_ERROR"
                 ecsLog.path("proov").path("error").path("type").asString() shouldBe IllegalStateException::class.java.name
                 ecsLog.path("message").asString().shouldContain("Caused by: ${SQLException::class.java.name}")
+                ecsLine.shouldNotContain(SECRET_DETAIL)
+                ecsLine.shouldNotContain(SECRET_DATABASE_DETAIL)
+            }
+
+            test("DB 제약 위반으로 난 서버 오류는 SQLState와 제약 이름만 덧붙이고 DB 오류 메시지는 남기지 않는다") {
+                val logs = captureLogs(GlobalExceptionHandler::class.java) {
+                    getAsUser("/test/failures/$FAILURE_ID/constraint-violation").status shouldBe 500
+                }
+
+                val log = logs.single()
+                val fields = log.keyValuePairs.associate { it.key to it.value }
+                fields["proov.db.sql_state"] shouldBe UNIQUE_VIOLATION_SQL_STATE
+                fields["proov.db.constraint_name"] shouldBe PROBE_CONSTRAINT_NAME
+                val ecsLine = encodeAsEcs(log)
+                val ecsDatabase = jsonMapper.readTree(ecsLine).path("proov").path("db")
+                ecsDatabase.path("sql_state").asString() shouldBe UNIQUE_VIOLATION_SQL_STATE
+                ecsDatabase.path("constraint_name").asString() shouldBe PROBE_CONSTRAINT_NAME
                 ecsLine.shouldNotContain(SECRET_DETAIL)
                 ecsLine.shouldNotContain(SECRET_DATABASE_DETAIL)
             }
@@ -303,6 +322,8 @@ class ApiFailureLogTest(
 
 private const val SECRET_DETAIL = "detail-must-not-be-logged"
 private const val SECRET_DATABASE_DETAIL = "database-detail-must-not-be-logged"
+private const val UNIQUE_VIOLATION_SQL_STATE = "23505"
+private const val PROBE_CONSTRAINT_NAME = "uk_probe_value"
 
 // 운영 API를 건드리지 않고 경로 변수가 있는 경로에서 도메인 오류와 서버 오류를 일으킨다.
 @RestController
@@ -319,5 +340,20 @@ class ApiFailureProbeController {
         @PathVariable failureId: String,
     ): Nothing {
         throw IllegalStateException("$SECRET_DETAIL $failureId", SQLException(SECRET_DATABASE_DETAIL))
+    }
+
+    // Spring이 번역한 제약 위반 예외 안에 Hibernate 예외와 드라이버의 SQLException이 차례로 들어 있는 모양을 만든다.
+    @GetMapping("/test/failures/{failureId}/constraint-violation")
+    fun constraintViolation(
+        @PathVariable failureId: String,
+    ): Nothing {
+        val databaseError = SQLException(SECRET_DATABASE_DETAIL, UNIQUE_VIOLATION_SQL_STATE)
+        val constraintViolation = ConstraintViolationException(
+            SECRET_DATABASE_DETAIL,
+            databaseError,
+            PROBE_CONSTRAINT_NAME,
+        )
+
+        throw DataIntegrityViolationException("$SECRET_DETAIL $failureId", constraintViolation)
     }
 }

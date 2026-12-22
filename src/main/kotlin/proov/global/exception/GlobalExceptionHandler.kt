@@ -3,6 +3,7 @@ package proov.global.exception
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.github.oshai.kotlinlogging.Level
 import io.micrometer.core.instrument.Metrics
+import org.hibernate.exception.ConstraintViolationException
 import org.hibernate.exception.JDBCConnectionException
 import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.http.HttpHeaders
@@ -183,7 +184,7 @@ class GlobalExceptionHandler {
     }
 
     // 실패는 응답을 만드는 이 경계에서 한 번만 기록하고 센다. 예외 메시지에는 토큰, 요청 입력값, DB 오류 상세가 섞일 수 있어
-    // 오류 코드와 예외 타입, HTTP 메서드와 매핑 경로만 남긴다.
+    // 오류 코드와 예외 타입, HTTP 메서드와 매핑 경로만 남기고, DB가 원인인 서버 오류에는 SQLState와 제약 이름을 더한다.
     private fun recordFailure(
         exception: Exception,
         errorCode: BaseErrorCode,
@@ -216,6 +217,13 @@ class GlobalExceptionHandler {
                 summary
             }
 
+            // 서버 오류의 원인이 DB 오류이면 어떤 제약이나 상태에서 실패했는지 알 수 있게 진단 필드를 덧붙인다.
+            val databaseFields = if (level == Level.ERROR) {
+                databaseDiagnostics(exception)
+            } else {
+                emptyMap()
+            }
+
             // ECS가 예약한 error.* 이름을 쓰면 예외 객체를 함께 넘길 때 Spring Boot가 만드는 error 필드와 겹쳐
             // 그 로그 한 건이 출력되지 않는다. 직접 남기는 오류 필드는 proov.error 아래에 둔다.
             payload = mapOf(
@@ -225,7 +233,7 @@ class GlobalExceptionHandler {
                 "http.response.status_code" to statusCode,
                 "http.request.method" to method,
                 "http.route" to route,
-            )
+            ) + databaseFields
         }
 
         // 태그 값은 ErrorCode enum의 이름과 상태 코드에서만 온다. enum에 없는 프레임워크 상태는 한 값으로 묶어
@@ -245,6 +253,25 @@ class GlobalExceptionHandler {
                 val frames = cause.stackTrace.take(MAX_LOGGED_FRAMES).joinToString("") { "\n\tat $it" }
                 cause.javaClass.name + frames
             }
+    }
+
+    // 원인 체인의 SQLException에서 SQLState를, Hibernate 제약 위반 예외에서 제약 이름을 꺼낸다. 서버 오류 로그에서 쓴다.
+    // 둘 다 DB가 정한 코드와 스키마 이름이라 저장값이 섞이지 않는다. 저장값이 들어가는 DB 오류 메시지는 남기지 않는다.
+    private fun databaseDiagnostics(
+        exception: Throwable,
+    ): Map<String, String> {
+        val causes = generateSequence(exception) { it.cause }.toList()
+        val sqlState = causes.firstNotNullOfOrNull { (it as? SQLException)?.sqlState }
+        val constraintName = causes.firstNotNullOfOrNull { (it as? ConstraintViolationException)?.constraintName }
+
+        return buildMap {
+            if (sqlState != null) {
+                put("proov.db.sql_state", sqlState)
+            }
+            if (constraintName != null) {
+                put("proov.db.constraint_name", constraintName)
+            }
+        }
     }
 
     // 인증·트랜잭션 예외로 감싸져 있어도 실제 DB 연결 장애이면 재시도 가능한 503으로 구분한다.
