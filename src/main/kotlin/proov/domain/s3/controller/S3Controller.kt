@@ -34,7 +34,7 @@ class S3Controller(
 ) {
     @Operation(
         summary = "사진 업로드 API",
-        description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 multipart/form-data의 file 파트로 보내면 서버가 검증한 뒤 저장합니다. Lambda로 실행하는 dev 서버는 요청 본문 한도(약 6MB)가 있으므로 큰 사진은 업로드 주소 발급 API를 사용합니다.",
+        description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 multipart/form-data의 file 파트로 보내면 서버가 검증한 뒤 저장합니다. 파일 이름의 확장자는 .jpg, .jpeg, .png 중 하나, 파트의 Content-Type은 image/jpeg 또는 image/png여야 하며 둘 다 실제 파일 형식과 같아야 합니다. Lambda로 실행하는 dev 서버는 API Gateway와 Lambda가 바이너리 본문을 base64로 바꿔 전달하므로 약 4MB를 넘는 파일은 받을 수 없습니다. 큰 사진은 업로드 주소 발급 API를 사용합니다.",
     )
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun uploadImage(
@@ -52,7 +52,7 @@ class S3Controller(
 
     @Operation(
         summary = "사진 업로드 주소 발급 API",
-        description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 S3에 직접 올릴 주소를 발급합니다. 앱은 expiresAt 전에 uploadUrl로 파일 바이트를 PUT하고, uploadHeaders의 헤더를 같은 값으로 보냅니다. 형식이나 크기가 발급 요청과 다르면 S3가 업로드를 거절합니다. 파일이 서버를 거치지 않으므로 요청 본문 한도가 있는 Lambda(dev) 환경에서도 10MB까지 올릴 수 있습니다.",
+        description = "10MB 이하의 JPEG 또는 PNG 사진 한 장을 S3에 직접 올릴 주소를 발급합니다. 앱은 expiresAt 전에 uploadUrl로 파일 바이트를 PUT하고, uploadHeaders의 헤더를 같은 값으로 보냅니다. 형식이나 크기가 발급 요청과 다르면 S3가 업로드를 거절합니다. PUT을 마친 뒤에는 POST /api/v1/s3/images/{imageId}/complete로 업로드 완료를 확인받아야 imageId를 프로필, 모임, 인증 API에 전달할 수 있습니다. 파일이 서버를 거치지 않으므로 요청 본문 한도가 있는 Lambda(dev) 환경에서도 10MB까지 올릴 수 있습니다.",
     )
     @PostMapping("/upload-url")
     fun issueImageUploadUrl(

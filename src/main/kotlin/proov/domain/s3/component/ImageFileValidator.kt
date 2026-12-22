@@ -17,11 +17,29 @@ object ImageFileValidator {
     private const val MAX_SIDE_PIXELS = 16_384
     private const val MAX_PIXELS = 64_000_000L
 
+    // 점진적 JPEG는 스캔을 읽을 때마다 이미지 전체를 다시 계산하므로, 작은 파일에 스캔을 수천 개 넣으면
+    // 파일 크기에 비해 디코딩이 매우 오래 걸린다. 보통 점진적 JPEG의 스캔은 10개 안팎이라 100개를 넘으면 디코딩하지 않는다.
+    private const val MAX_JPEG_SCANS = 100
+
     // 손상 여부만 확인하므로 긴 변이 이 크기가 되도록 줄여 읽는다. 전체 해상도의 픽셀 버퍼를 만들지 않는다.
     private const val PREVIEW_SIDE_PIXELS = 512
 
     // 모든 PNG 파일의 마지막 12바이트인 IEND 청크다.
     private val PNG_END_CHUNK = HexFormat.of().parseHex("0000000049454e44ae426082")
+
+    // JPEG 마커는 FF 다음의 종류 바이트로 구분한다. 압축 데이터 안의 FF는 FF00으로 쓰고,
+    // 재시작 마커(RST0~RST7)는 압축 데이터 사이에 끼므로 세그먼트 경계로 보지 않는다.
+    private const val JPEG_MARKER_PREFIX = 0xFF
+    private const val JPEG_STUFFED_ZERO = 0x00
+    private val JPEG_RESTART_MARKERS = 0xD0..0xD7
+    private const val JPEG_START_OF_IMAGE = 0xD8
+    private const val JPEG_END_OF_IMAGE = 0xD9
+    private const val JPEG_START_OF_SCAN = 0xDA
+    private const val JPEG_TEMPORARY = 0x01
+
+    // 세그먼트 길이 값에는 길이 필드 자신의 2바이트가 포함된다.
+    private const val JPEG_LENGTH_FIELD_BYTES = 2
+    private const val END_OF_STREAM = -1
 
     fun validate(
         file: MultipartFile,
@@ -43,19 +61,23 @@ object ImageFileValidator {
             throw CustomException(ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
         }
 
-        // 이름과 헤더가 맞아도 중간에 잘렸거나 깨진 파일일 수 있어 실제로 디코딩해 본다.
+        // 이름과 헤더가 맞아도 내용의 형식이 다르거나 중간에 잘렸거나 깨진 파일일 수 있어 실제로 디코딩해 본다.
         try {
             file.inputStream.use { fileInput ->
                 MemoryCacheImageInputStream(fileInput).use { imageInput ->
-                    // PNG 디코더는 픽셀 데이터를 다 읽으면 마지막 청크가 잘려 있어도 성공하므로 파일 끝을 따로 확인한다.
-                    // JPEG는 기기가 끝 표시 뒤에 부가 데이터를 붙이기도 해서 디코더의 경고로만 판단한다.
-                    if (contentType == ImageContentType.PNG && !endsWithPngEndChunk(imageInput, file.size)) {
-                        throw CustomException(ErrorCode.IMAGE_FILE_DAMAGED)
-                    }
-                    validateImage(imageInput, formatName)
+                    validateImage(imageInput, contentType, formatName, file.size)
                 }
             }
+        } catch (exception: CustomException) {
+            throw exception
         } catch (exception: IOException) {
+            throw CustomException(
+                ErrorCode.IMAGE_FILE_DAMAGED,
+                cause = exception,
+            )
+        } catch (exception: RuntimeException) {
+            // 디코더는 손상된 입력에서 IOException 대신 IllegalArgumentException, ArrayIndexOutOfBoundsException 같은
+            // 확인되지 않은 예외를 던지기도 한다. 서버 오류가 아니라 손상된 사진으로 안내한다.
             throw CustomException(
                 ErrorCode.IMAGE_FILE_DAMAGED,
                 cause = exception,
@@ -82,15 +104,30 @@ object ImageFileValidator {
 
     private fun validateImage(
         imageInput: ImageInputStream,
+        contentType: ImageContentType,
         formatName: String,
+        fileSize: Long,
     ) {
         // 어떤 디코더도 읽지 못하면 사진이 아닌 파일이다.
         val reader = ImageIO.getImageReaders(imageInput).asSequence().firstOrNull()
             ?: throw CustomException(ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
         try {
-            // 확장자와 헤더는 JPEG인데 내용은 PNG인 것처럼 선언과 다르게 인식되는 파일은 받지 않는다.
+            // 확장자와 헤더는 PNG인데 내용은 JPEG인 것처럼 선언과 다르게 인식되는 파일은 받지 않는다.
+            // 형식별 구조 검사보다 먼저 확인해 다른 형식의 사진을 손상된 파일로 안내하지 않는다.
             if (reader.formatName.lowercase() != formatName) {
                 throw CustomException(ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
+            }
+
+            // 디코더가 확인하지 못하는 구조를 실제 형식에 맞춰 디코딩 전에 확인한다.
+            val isStructureValid = when (contentType) {
+                // PNG 디코더는 픽셀 데이터를 다 읽으면 마지막 청크가 잘려 있어도 성공하므로 파일 끝을 따로 확인한다.
+                ImageContentType.PNG -> endsWithPngEndChunk(imageInput, fileSize)
+
+                // JPEG는 기기가 끝 표시 뒤에 부가 데이터를 붙이기도 해서 잘림은 디코더의 경고로 판단하고, 스캔 수만 미리 센다.
+                ImageContentType.JPEG -> countJpegScans(imageInput) <= MAX_JPEG_SCANS
+            }
+            if (!isStructureValid) {
+                throw CustomException(ErrorCode.IMAGE_FILE_DAMAGED)
             }
 
             reader.setInput(imageInput, true, true)
@@ -113,5 +150,49 @@ object ImageFileValidator {
         } finally {
             reader.dispose()
         }
+    }
+
+    // 파일 처음부터 세그먼트 길이를 따라가며 EOI까지의 스캔(SOS) 수를 센다. 상한을 넘으면 더 읽지 않는다.
+    // 메타데이터 세그먼트 안의 썸네일과 EOI 뒤에 붙은 부가 데이터는 건너뛰므로 세지 않는다.
+    private fun countJpegScans(
+        imageInput: ImageInputStream,
+    ): Int {
+        var scanCount = 0
+        var marker = readNextJpegMarker(imageInput)
+        while (marker != END_OF_STREAM && marker != JPEG_END_OF_IMAGE && scanCount <= MAX_JPEG_SCANS) {
+            // SOI와 TEM은 길이 없이 마커만 있다. 다른 세그먼트는 길이만큼 건너뛰고, SOS 뒤의 압축 데이터는 다음 마커를 찾으며 지나간다.
+            // 길이 값이 잘못돼 음수가 되면 뒤로 돌아가 같은 마커를 다시 읽게 되므로 건너뛰지 않는다.
+            if (marker != JPEG_START_OF_IMAGE && marker != JPEG_TEMPORARY) {
+                val payloadLength = imageInput.readUnsignedShort() - JPEG_LENGTH_FIELD_BYTES
+                imageInput.skipBytes(maxOf(payloadLength, 0).toLong())
+            }
+            if (marker == JPEG_START_OF_SCAN) {
+                scanCount++
+            }
+            marker = readNextJpegMarker(imageInput)
+        }
+        imageInput.seek(0)
+
+        return scanCount
+    }
+
+    // 다음 마커의 종류 바이트를 반환한다. 압축 데이터의 FF00, 재시작 마커, 마커 앞의 채움 바이트 FF는 건너뛴다.
+    private fun readNextJpegMarker(
+        imageInput: ImageInputStream,
+    ): Int {
+        var previous = imageInput.read()
+        while (previous != END_OF_STREAM) {
+            val current = imageInput.read()
+            val isMarker = previous == JPEG_MARKER_PREFIX &&
+                current != JPEG_STUFFED_ZERO &&
+                current != JPEG_MARKER_PREFIX &&
+                current !in JPEG_RESTART_MARKERS
+            if (isMarker) {
+                return current
+            }
+            previous = current
+        }
+
+        return END_OF_STREAM
     }
 }

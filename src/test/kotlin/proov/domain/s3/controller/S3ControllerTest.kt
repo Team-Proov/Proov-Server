@@ -39,6 +39,7 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.Instant
+import java.util.HexFormat
 import java.util.zip.CRC32
 import javax.imageio.ImageIO
 
@@ -117,6 +118,40 @@ class S3ControllerTest(
                 fakeS3.objectCount() shouldBe 0
             }
 
+            test("PNG로 선언한 JPEG와 HEIC 파일은 PNG 끝 청크가 없어도 손상이 아닌 415 IMAGE_TYPE_NOT_SUPPORTED로 거절한다") {
+                val userId = createUser()
+                val heic = HexFormat.of().parseHex("000000186674797068656963000000006d69663168656963")
+                for (content in listOf(imageBytes("jpeg"), heic)) {
+                    val response = uploadImage(userId, MockMultipartFile("file", "image.png", "image/png", content))
+                    response.status shouldBe 415
+                    code(response) shouldBe "IMAGE_TYPE_NOT_SUPPORTED"
+                }
+                fakeS3.objectCount() shouldBe 0
+            }
+
+            test("JPEG 끝 표시(FFD9) 뒤에 기기가 붙인 부가 데이터가 있어도 저장하고 그 안의 스캔 표시는 세지 않는다") {
+                val userId = createUser()
+                val trailer = ByteArray(1_000) { index -> if (index % 2 == 0) 0xFF.toByte() else 0xDA.toByte() }
+                val image = imageBytes("jpeg", 64, 64) + trailer
+
+                val response = uploadImage(userId, MockMultipartFile("file", "image.jpg", "image/jpeg", image))
+
+                response.status shouldBe 201
+                data(response).path("sizeBytes").asLong() shouldBe image.size.toLong()
+            }
+
+            test("스캔이 100개인 점진적 JPEG는 저장하고 100개를 넘으면 디코딩하지 않고 400 IMAGE_FILE_DAMAGED로 거절한다") {
+                val userId = createUser()
+
+                val accepted = uploadImage(userId, MockMultipartFile("file", "image.jpg", "image/jpeg", progressiveJpeg(100)))
+                accepted.status shouldBe 201
+
+                val rejected = uploadImage(userId, MockMultipartFile("file", "image.jpg", "image/jpeg", progressiveJpeg(101)))
+                rejected.status shouldBe 400
+                code(rejected) shouldBe "IMAGE_FILE_DAMAGED"
+                fakeS3.objectCount() shouldBe 1
+            }
+
             test("중간에 잘린 사진은 400 IMAGE_FILE_DAMAGED로, 빈 파일은 400 INVALID_INPUT으로 거절한다") {
                 val userId = createUser()
                 val png = imageBytes("png")
@@ -161,6 +196,23 @@ class S3ControllerTest(
                     code(response) shouldBe "IMAGE_RESOLUTION_EXCEEDED"
                 }
                 fakeS3.objectCount() shouldBe 0
+            }
+
+            test("한 변 16,384px, 전체 6,400만 픽셀인 사진까지 저장하고 1px이라도 넘으면 413 IMAGE_RESOLUTION_EXCEEDED로 거절한다") {
+                val userId = createUser()
+                for ((width, height) in listOf(16_384 to 1, 8_000 to 8_000)) {
+                    val image = imageBytes("png", width, height, BufferedImage.TYPE_BYTE_BINARY)
+                    val response = uploadImage(userId, MockMultipartFile("file", "image.png", "image/png", image))
+                    response.status shouldBe 201
+                }
+
+                // 5,213 x 12,277은 6,400만보다 1픽셀 많다.
+                for ((width, height) in listOf(16_385 to 1, 5_213 to 12_277)) {
+                    val response = uploadImage(userId, MockMultipartFile("file", "image.png", "image/png", pngDeclaring(width, height)))
+                    response.status shouldBe 413
+                    code(response) shouldBe "IMAGE_RESOLUTION_EXCEEDED"
+                }
+                fakeS3.objectCount() shouldBe 2
             }
 
             test("사진을 두 장 보내거나 file이 아닌 이름으로 함께 보내면 저장하지 않고 400 INVALID_INPUT으로 거절한다") {
@@ -443,7 +495,7 @@ class S3ControllerTest(
                 fakeS3.objectCount() shouldBe 0
             }
 
-            test("대상에 연결된 사진은 기한이 지나도 남기고 분리된 사진은 기한 전에도 지운다") {
+            test("대상에 연결된 사진은 기한이 지나도 남기고 분리된 사진은 업로드 주소가 만료되면 24시간 기한 전에도 지운다") {
                 val userId = createUser()
                 val attachedId = uploadPng(userId)
                 val detachedId = uploadPng(userId)
@@ -455,6 +507,7 @@ class S3ControllerTest(
                     s3Service.detachAllImages(ImageTargetType.VERIFICATION, "0000000000001")
                 }
 
+                clock.advance(Duration.ofMinutes(10))
                 imageCleanupScheduler.deleteDiscardedImages()
                 database.queryForList("select id from images", String::class.java) shouldBe listOf(attachedId)
                 fakeS3.find(bucket, "images/$userId/$detachedId.png") shouldBe null
@@ -463,6 +516,24 @@ class S3ControllerTest(
                 imageCleanupScheduler.deleteDiscardedImages()
                 imageStatus(attachedId) shouldBe "UPLOADED"
                 fakeS3.find(bucket, "images/$userId/$attachedId.png") shouldNotBe null
+            }
+
+            test("정리 대상이어도 업로드 주소가 만료되기 전에는 지우지 않아 같은 주소로 다시 올린 객체가 기록 없이 남지 않는다") {
+                val userId = createUser()
+                val imageId = issueImage(userId, 1_000)
+                fakeS3.put(bucket, "images/$userId/$imageId.jpg", ByteArray(999), "image/jpeg")
+                completeUpload(userId, imageId).status shouldBe 400
+                imageStatus(imageId) shouldBe "DISCARDED"
+
+                clock.advance(Duration.ofMinutes(10).minusNanos(1_000))
+                imageCleanupScheduler.deleteDiscardedImages()
+                imageStatus(imageId) shouldBe "DISCARDED"
+                fakeS3.objectCount() shouldBe 1
+
+                clock.advance(Duration.ofNanos(1_000))
+                imageCleanupScheduler.deleteDiscardedImages()
+                imageCount() shouldBe 0L
+                fakeS3.objectCount() shouldBe 0
             }
 
             test("S3 삭제가 실패하면 기록을 남겨 두었다가 다음 주기에 다시 지운다") {
@@ -481,14 +552,10 @@ class S3ControllerTest(
                 fakeS3.objectCount() shouldBe 0
             }
 
-            test("한 번에 설정한 개수만 지우고 남은 사진은 다음 주기에 지운다") {
+            test("설정한 개수씩 나눠 지우고 배치가 가득 차면 같은 주기에 다음 배치를 이어서 지운다") {
                 val userId = createUser()
-                repeat(3) { uploadPng(userId) }
+                repeat(5) { uploadPng(userId) }
                 clock.advance(Duration.ofHours(24))
-
-                imageCleanupScheduler.deleteDiscardedImages()
-                imageCount() shouldBe 1L
-                fakeS3.objectCount() shouldBe 1
 
                 imageCleanupScheduler.deleteDiscardedImages()
                 imageCount() shouldBe 0L
@@ -591,13 +658,30 @@ class S3ControllerTest(
         }
     }
 
+    // 해상도가 큰 사진은 픽셀당 1비트인 흑백 형식(TYPE_BYTE_BINARY)으로 만들어 테스트 메모리와 파일 크기를 줄인다.
     private fun imageBytes(
         format: String,
         width: Int = 5,
         height: Int = 4,
+        imageType: Int = BufferedImage.TYPE_INT_RGB,
     ): ByteArray {
         val output = ByteArrayOutputStream()
-        ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), format, output)
+        ImageIO.write(BufferedImage(width, height, imageType), format, output)
+
+        return output.toByteArray()
+    }
+
+    // 8x8 흑백 점진적 JPEG를 직접 만든다. 디코더가 경고 없이 읽는 DC 첫 스캔을 반복해 스캔 수만 늘린다.
+    private fun progressiveJpeg(
+        scanCount: Int,
+    ): ByteArray {
+        val hex = HexFormat.of()
+        val output = ByteArrayOutputStream()
+        output.write(hex.parseHex(JPEG_PROGRESSIVE_HEADER))
+        repeat(scanCount) {
+            output.write(hex.parseHex(JPEG_DC_SCAN))
+        }
+        output.write(hex.parseHex(JPEG_END_OF_IMAGE))
 
         return output.toByteArray()
     }
@@ -645,5 +729,15 @@ class S3ControllerTest(
     companion object {
         private const val PNG_END_CHUNK_BYTES = 12
         private const val PNG_CHUNK_OVERHEAD_BYTES = 12
+
+        // SOI, 모든 값이 1인 양자화 표(DQT), 8x8 한 성분의 점진적 프레임(SOF2), 0 차이 하나만 가진 DC 허프만 표(DHT)다.
+        private val JPEG_PROGRESSIVE_HEADER = "ffd8" +
+            "ffdb004300" + "01".repeat(64) +
+            "ffc2000b080008000801011100" +
+            "ffc4001400" + "01" + "00".repeat(15) + "00"
+
+        // DC 첫 스캔(SOS, Ss=Se=Ah=Al=0)과 차이 0을 뜻하는 1비트 0에 채움 비트 1을 붙인 압축 데이터 한 바이트다.
+        private const val JPEG_DC_SCAN = "ffda0008010100000000" + "7f"
+        private const val JPEG_END_OF_IMAGE = "ffd9"
     }
 }
