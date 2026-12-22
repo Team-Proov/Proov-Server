@@ -392,15 +392,31 @@ class HomeControllerTest(
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
 
-                // 주 3일 하루 2회로 2주를 진행하면 목표는 12회다. 지난주 3회와 이번 주 2회를 합친 5회는 42%다.
+                // 주 3일 하루 2회로 2주를 진행하면 목표는 12회다. 지난주 월~수요일에 하루 1회씩 3회와 이번 주 월요일 2회를 합친 5회는 5 / 12로 42%다.
                 val twoWeeks = createPromise(groupMemberId, monday.minusDays(7), monday.plusDays(6), weeklyTargetDays = 3, dailyTargetCount = 2)
-                repeat(3) { createVerification(twoWeeks, noon(monday.minusDays(5))) }
+                createDailyVerifications(twoWeeks, monday.minusDays(7), 3)
                 repeat(2) { createVerification(twoWeeks, noon(monday)) }
+
+                // 3일 동안 하루 1회가 목표인 공약은 매일 2회씩 6회를 인증해도 하루 목표 1회씩만 넣어 3 / 3으로 100%다.
                 val overAchieved = createPromise(groupMemberId, monday, monday.plusDays(2))
-                repeat(4) { createVerification(overAchieved, noon(monday)) }
+                repeat(2) { createDailyVerifications(overAchieved, monday, 3) }
 
                 val achievementRates = promises(userId, "2026-12-16", "2026-12-16").path("promises").values().associate { it.path("promiseId").asString() to it.path("achievementRate").asInt() }
                 achievementRates shouldBe mapOf(twoWeeks to 42, overAchieved to 100)
+            }
+
+            test("카드의 인증 수와 완료 여부는 그날 인증을 모두 세고 달성률에는 하루 목표 횟수까지만 넣는다") {
+                val userId = createUser()
+                val promiseId = createPromise(joinGroup(createGroup(), userId), monday, monday.plusDays(6))
+                repeat(3) { createVerification(promiseId) }
+
+                // 하루 1회 목표에 오늘 3회 인증하면 카드에는 3회를 그대로 보여 주고 완료다.
+                // 달성률은 오늘 1회만 넣어 목표 7회 중 1회, 1 / 7을 반올림한 14%다. 상한이 없으면 3 / 7로 43%가 된다.
+                val card = promises(userId, "2026-12-16", "2026-12-16").path("promises").single()
+                card.path("verificationCount").asInt() shouldBe 3
+                card.path("targetCount").asInt() shouldBe 1
+                card.path("isCompleted").asBoolean() shouldBe true
+                card.path("achievementRate").asInt() shouldBe 14
             }
 
             test("인증은 회원 시간대의 자정으로 나눈 저장된 날짜로 센다") {
@@ -420,7 +436,10 @@ class HomeControllerTest(
                 val groupMemberId = joinGroup(groupId, userId)
                 val visiblePromise = createPromise(groupMemberId, monday, monday.plusDays(6))
                 createVerification(visiblePromise)
-                softDelete(Verification::class.java, createVerification(visiblePromise))
+
+                // 삭제할 인증은 어제 날짜로 만든다. 오늘 인증과 같은 날이면 하루 목표 1회 상한에 가려 달성률에서 빠졌는지 알 수 없다.
+                val deletedVerification = createVerification(visiblePromise, noon(today.minusDays(1)))
+                softDelete(Verification::class.java, deletedVerification)
 
                 val deletedPromise = createPromise(groupMemberId, monday, monday.plusDays(6))
                 createVerification(deletedPromise)
@@ -436,19 +455,21 @@ class HomeControllerTest(
                 createVerification(createPromise(joinGroup(deletedGroupId, userId), monday, monday.plusDays(6)))
                 softDelete(Group::class.java, deletedGroupId)
 
-                // 남은 공약은 목표 7회 중 삭제하지 않은 인증 1회만 세어 14%다.
-                val card = promises(userId, "2026-12-16", "2026-12-16").path("promises").single()
+                // 어제와 오늘을 조회한다. 남은 공약은 삭제하지 않은 인증 1회만 세어 인증 수가 1이고 목표 7회 중 1회라 1 / 7로 14%다.
+                // 삭제한 인증까지 세면 인증 수는 2, 달성률은 2 / 7로 29%가 된다.
+                val card = promises(userId, "2026-12-15", "2026-12-16").path("promises").single()
                 card.path("promiseId").asString() shouldBe visiblePromise
                 card.path("verificationCount").asInt() shouldBe 1
                 card.path("achievementRate").asInt() shouldBe 14
             }
 
-            test("공약 수와 무관하게 SQL 세 번으로 읽는다") {
+            test("공약 수와 무관하게 SQL 네 번으로 읽는다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
                 repeat(10) { createVerification(createPromise(groupMemberId, LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 20))) }
 
-                statementCount { promises(userId, "2026-12-14", "2026-12-20").path("promises").size() shouldBe 10 } shouldBe 3L
+                // 회원, 공약, 달성률 상한에 쓰는 날짜별 인증 수, 조회 기간의 인증 날짜를 한 번씩 읽는다.
+                statementCount { promises(userId, "2026-12-14", "2026-12-20").path("promises").size() shouldBe 10 } shouldBe 4L
             }
 
             test("기간이 31일을 넘거나 종료일이 시작일보다 빠르거나 날짜가 없거나 형식이 틀리면 400으로 응답한다") {
