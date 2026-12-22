@@ -76,7 +76,10 @@ class VerificationController(
         return ApiResponse.ok(verificationFacade.getMyVerifications(userId, getMyVerificationsCommand))
     }
 
-    @Operation(summary = "내 연속 인증 일수 조회 API")
+    @Operation(
+        summary = "내 연속 인증 일수 조회 API",
+        description = "마이페이지의 현재 연속 인증 일수(currentStreakDays)와 최고 기록(longestStreakDays)을 조회합니다. 현재 참여 중인 모임(종료된 모임 포함)에 남아 있는 내 모든 공약의 인증을 합쳐 세고, 같은 날 여러 번 인증해도 하루로 셉니다. 인증 날짜는 인증할 때의 날짜를 쓰고 오늘은 회원 시간대(없으면 한국 시간)로 정합니다. 오늘 아직 인증하지 않았으면 어제까지 이어진 일수를 현재 연속 일수로 반환하고, 어제와 오늘 모두 인증이 없으면 0입니다.",
+    )
     @GetMapping("/users/me/verification-streak")
     fun getVerificationStreak(
         @AuthenticationPrincipal(expression = "subject") userId: String,

@@ -35,6 +35,8 @@ interface VerificationRepositoryCustom {
         limitPerPromise: Int,
     ): List<VerificationProjection>
 
+    // 회원이 현재 참여 중인 모임(종료된 모임 포함)에 남아 있는 자기 공약의 인증을 읽어, 인증할 때 저장한 날짜만 중복 없이 반환한다.
+    // 날짜의 순서는 정하지 않으며 연속 일수를 세는 쪽이 정렬한다.
     fun findVerificationDatesByUserId(
         userId: String,
     ): List<LocalDate>
