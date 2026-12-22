@@ -15,7 +15,7 @@ data class PromiseVerificationCountProjection @QueryProjection constructor(
     fun achievementRate(): Int {
         return Promise.achievementRate(
             verificationCount,
-            promise.targetVerificationCount(),
+            promise.currentTargetVerificationCount(),
         )
     }
 
