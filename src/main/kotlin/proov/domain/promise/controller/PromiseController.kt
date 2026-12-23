@@ -64,7 +64,7 @@ class PromiseController(
 
     @Operation(
         summary = "모임의 친구 공약 목록 조회 API",
-        description = "모임 화면의 친구의 공약 탭에 표시할 공약을 최신 생성순으로 반환합니다. cheeredToday는 조회한 회원의 오늘 직접 응원 여부입니다.",
+        description = "모임 화면의 친구의 공약 탭에 표시할 공약을 최신 생성순으로 반환합니다. cheeredToday는 조회한 회원의 오늘 직접 응원 여부입니다. ended는 같은 오늘 기준으로 공약 종료일이 지났는지 여부이며, 끝난 공약에도 응원을 보낼 수 있습니다.",
     )
     @GetMapping("/groups/{groupId}/promises/friends")
     fun getFriendGroupPromises(
