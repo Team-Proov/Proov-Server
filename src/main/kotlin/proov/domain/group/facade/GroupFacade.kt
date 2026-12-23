@@ -65,17 +65,21 @@ class GroupFacade(
         userId: String,
         status: GroupStatus,
     ): GroupListResponse {
-        userService.getById(userId)
+        val requestedAt = clock.instant()
+        val user = userService.getById(userId)
+        // 내 공약 중 기간이 끝난 공약을 가르는 오늘은 요청한 회원 시간대의 날짜다. 모든 모임 카드에 같은 날짜를 쓴다.
+        val today = requestedAt.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
         // 먼저 현재 참여한 모임을 고른다. 참여 모임이 없으면 공약 조회도 보내지 않는다.
         val groupSummaries = groupService.getJoinedGroupSummaries(userId, status)
         // 종료된 모임 탭은 달성률을 보여 주지 않으므로 공약과 인증 수를 읽지 않는다.
+        // 내 공약 수도 이미 읽은 모임 공약에서 센다. 개수만을 위한 조회를 따로 보내지 않는다.
         val promiseAchievements = when (status) {
             GroupStatus.ONGOING -> groupService.getGroupPromiseAchievements(groupSummaries.map { it.groupId })
             GroupStatus.ENDED -> emptyList()
         }
 
-        return GroupListResponse.from(groupSummaries, promiseAchievements)
+        return GroupListResponse.from(groupSummaries, promiseAchievements, today)
     }
 
     @Transactional(readOnly = true)
