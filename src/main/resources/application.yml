@@ -37,6 +37,8 @@ proov:
     issuer: proov
     secret: ${JWT_SECRET}
     access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:30m}
+  user:
+    time-zone-change-interval: ${TIME_ZONE_CHANGE_INTERVAL:24h}
   oauth:
     apple:
       client-ids: ${APPLE_CLIENT_IDS:}

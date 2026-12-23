@@ -8,12 +8,16 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import org.hibernate.annotations.DynamicUpdate
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.entity.BaseEntity
+import proov.global.common.time.TimeZones
 import proov.global.common.validation.DisplayNamePolicy
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.text.Normalizer
+import java.time.Duration
+import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
@@ -25,6 +29,8 @@ import java.util.Locale
         UniqueConstraint(name = User.NICKNAME_UNIQUE_CONSTRAINT, columnNames = ["nickname_key"]),
     ],
 )
+// 첫 인증의 온보딩 완료처럼 잠그지 않고 읽은 회원을 고칠 때, 그사이 다른 요청이 바꾼 시간대를 옛 값으로 덮지 않도록 바뀐 컬럼만 저장한다.
+@DynamicUpdate
 class User(
     socialProvider: SocialProvider,
     socialId: String,
@@ -62,6 +68,11 @@ class User(
     // 로그인 제공자의 값이 아닌 회원별 날짜 계산 기준이다. 미설정 회원의 기본 시간대는 서비스에서 정한다.
     @Column(comment = "회원의 현지 시간대")
     var timeZone: ZoneId? = null
+        protected set
+
+    // 지난 날짜에 인증하려고 시간대를 오가는 것을 막는 기준이다. 가입할 때 정한 시간대는 변경이 아니므로 비워 둔다.
+    @Column(comment = "시간대를 마지막으로 바꾼 시각")
+    var timeZoneChangedAt: Instant? = null
         protected set
 
     companion object {
@@ -131,6 +142,26 @@ class User(
         timeZone: ZoneId,
     ) {
         this.timeZone = timeZone
+    }
+
+    // 가입한 뒤의 시간대 변경이다. 지금 날짜 계산에 쓰는 시간대와 다른 시간대 이름으로 바꿀 때 변경 시각을 남긴다.
+    // 시간대가 없던 회원이 이미 적용받던 기본 시간대를 저장하는 것은 변경으로 세지 않는다.
+    fun changeTimeZone(
+        timeZone: ZoneId,
+        changedAt: Instant,
+    ) {
+        if (timeZone != (this.timeZone ?: TimeZones.DEFAULT_USER_ZONE)) {
+            timeZoneChangedAt = changedAt
+        }
+
+        updateTimeZone(timeZone)
+    }
+
+    // 시간대를 다시 바꿀 수 있는 시각이다. 가입 후 바꾼 적이 없으면 제한이 없어 null이다.
+    fun getNextTimeZoneChangeableAt(
+        changeInterval: Duration,
+    ): Instant? {
+        return timeZoneChangedAt?.plus(changeInterval)
     }
 
     fun completeOnboarding() {
