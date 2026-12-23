@@ -1436,6 +1436,70 @@ class GroupControllerTest(
                 friendPromises(viewerUserId, group.groupId).cheeredTodayByPromiseId() shouldBe mapOf(promiseId to false)
             }
 
+            test("종료일이 오늘보다 앞선 공약만 ended가 true이고 오늘 끝나는 공약과 시작 전 공약은 false다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                val endedPromiseId = createPromise(friendGroupMemberId, "어제 끝난 공약", startsOn = today.minusDays(7), endsOn = today.minusDays(1))
+                val endingTodayPromiseId = createPromise(friendGroupMemberId, "오늘 끝나는 공약", startsOn = today.minusDays(6), endsOn = today)
+                val upcomingPromiseId = createPromise(friendGroupMemberId, "내일 시작하는 공약", startsOn = today.plusDays(1))
+
+                val friendPromises = friendPromises(viewerUserId, group.groupId)
+
+                friendPromises.endedByPromiseId() shouldBe mapOf(
+                    endedPromiseId to true,
+                    endingTodayPromiseId to false,
+                    upcomingPromiseId to false,
+                )
+                // 종료 여부는 친구 탭에만 cheeredToday 옆에 붙고 공통 카드 필드는 그대로다.
+                friendPromises.first().properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId",
+                    "promiseTitle",
+                    "authorNickname",
+                    "weeklyTargetDays",
+                    "dailyTargetCount",
+                    "startsOn",
+                    "endsOn",
+                    "achievementRate",
+                    "cheeredToday",
+                    "ended",
+                )
+            }
+
+            test("ended는 cheeredToday와 같은 조회 회원 시간대의 자정에 바뀐다") {
+                val viewerUserId = createUser("조회 회원", ZoneId.of("America/Los_Angeles"))
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                val promiseId = createPromise(friendGroupMemberId, "오늘 끝나는 공약", startsOn = today.minusDays(6), endsOn = today)
+
+                // 로스앤젤레스의 12월 12일 23:59:59다. 작성자의 서울과 UTC는 이미 13일이지만 조회한 회원에게는 종료일 당일이다.
+                clock.reset(Instant.parse("2026-12-13T07:59:59Z"))
+                sendPromiseCheer(viewerUserId, promiseId)
+                val beforeMidnightPromises = friendPromises(viewerUserId, group.groupId)
+                beforeMidnightPromises.endedByPromiseId() shouldBe mapOf(promiseId to false)
+                beforeMidnightPromises.cheeredTodayByPromiseId() shouldBe mapOf(promiseId to true)
+
+                // 로스앤젤레스의 13일 자정부터 끝난 공약이고, 같은 날짜 기준이라 전날 응원도 오늘 응원으로 보지 않는다.
+                clock.reset(Instant.parse("2026-12-13T08:00:00Z"))
+                val afterMidnightPromises = friendPromises(viewerUserId, group.groupId)
+                afterMidnightPromises.endedByPromiseId() shouldBe mapOf(promiseId to true)
+                afterMidnightPromises.cheeredTodayByPromiseId() shouldBe mapOf(promiseId to false)
+            }
+
+            test("끝난 친구 공약에도 직접 응원을 보낼 수 있고 목록에는 cheeredToday와 ended가 모두 true다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                val endedPromiseId = createPromise(friendGroupMemberId, "어제 끝난 공약", startsOn = today.minusDays(7), endsOn = today.minusDays(1))
+
+                // 끝난 공약에도 응원을 허용하는 정책이라 응원 API가 거절하지 않고 201로 저장한다.
+                sendPromiseCheer(viewerUserId, endedPromiseId)
+                val friendPromises = friendPromises(viewerUserId, group.groupId)
+
+                friendPromises.cheeredTodayByPromiseId() shouldBe mapOf(endedPromiseId to true)
+                friendPromises.endedByPromiseId() shouldBe mapOf(endedPromiseId to true)
+            }
+
             test("로그인하지 않았거나 없는 회원, 참여하지 않은 모임의 요청은 거절한다") {
                 val group = createGroup(createUser("모임장"))
                 val path = "/api/v1/groups/${group.groupId}/promises/friends"
@@ -2132,6 +2196,11 @@ class GroupControllerTest(
     // 공약 카드 배열의 응원 버튼 상태를 공약 ID별로 모은다.
     private fun JsonNode.cheeredTodayByPromiseId(): Map<String, Boolean> {
         return values().associate { it.path("promiseId").asString() to it.path("cheeredToday").asBoolean() }
+    }
+
+    // 공약 카드 배열의 공약 종료 여부를 공약 ID별로 모은다.
+    private fun JsonNode.endedByPromiseId(): Map<String, Boolean> {
+        return values().associate { it.path("promiseId").asString() to it.path("ended").asBoolean() }
     }
 
     private fun myPromises(
