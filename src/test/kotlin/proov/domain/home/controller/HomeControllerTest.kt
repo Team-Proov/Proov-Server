@@ -304,10 +304,43 @@ class HomeControllerTest(
             test("모임과 공약이 없는 신규 회원은 조회한 기간과 빈 목록을 받는다") {
                 val response = promises(createUser(), "2026-12-16", "2026-12-16")
 
-                response.properties().map { it.key }.toSet() shouldBe setOf("startDate", "endDate", "promises")
+                response.properties().map { it.key }.toSet() shouldBe setOf("startDate", "endDate", "days", "promises")
                 response.path("startDate").asString() shouldBe "2026-12-16"
                 response.path("endDate").asString() shouldBe "2026-12-16"
                 response.path("promises").isEmpty shouldBe true
+                response.path("days").single().properties().map { it.key }.toSet() shouldBe setOf("date", "verificationCount")
+                dayCounts(response) shouldBe mapOf("2026-12-16" to 0)
+            }
+
+            test("날짜마다 모든 공약에 그날 올린 인증 수를 합쳐 센다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+                val twiceADay = createPromise(groupMemberId, monday, monday.plusDays(6), dailyTargetCount = 2)
+                val tuesdayToThursday = createPromise(groupMemberId, monday.plusDays(1), monday.plusDays(3))
+
+                // 월요일은 한 번, 화요일은 두 공약에 두 번과 한 번, 수요일은 하루 1회 목표를 넘겨 세 번 인증한다.
+                createVerification(twiceADay, noon(monday))
+                repeat(2) { createVerification(twiceADay, noon(monday.plusDays(1))) }
+                createVerification(tuesdayToThursday, noon(monday.plusDays(1)))
+                repeat(3) { createVerification(tuesdayToThursday) }
+
+                // 공약 시작 전인 일요일과 인증이 없는 목요일, 금요일도 빠지지 않는다.
+                val response = promises(userId, "2026-12-13", "2026-12-18")
+                response.path("days").values().map { it.path("date").asString() } shouldBe listOf("2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18")
+                dayCounts(response) shouldBe mapOf(
+                    "2026-12-13" to 0,
+                    "2026-12-14" to 1,
+                    "2026-12-15" to 3,
+                    "2026-12-16" to 3,
+                    "2026-12-17" to 0,
+                    "2026-12-18" to 0,
+                )
+            }
+
+            test("날짜별 인증 수는 달이 바뀌는 31일 기간도 하루도 빠뜨리지 않는다") {
+                val days = promises(createUser(), "2026-12-15", "2027-01-14").path("days").values().map { it.path("date").asString() }
+
+                days shouldBe (0L..30L).map { LocalDate.of(2026, 12, 15).plusDays(it).toString() }
             }
 
             test("조회 기간에 기간이 걸치는 공약을 모두 담고 시작일과 종료일 당일도 포함한다") {
@@ -427,6 +460,7 @@ class HomeControllerTest(
 
                 promises(userId, "2026-12-14", "2026-12-14").path("promises").single().path("verificationCount").asInt() shouldBe 1
                 promises(userId, "2026-12-15", "2026-12-15").path("promises").single().path("verificationCount").asInt() shouldBe 1
+                dayCounts(promises(userId, "2026-12-14", "2026-12-15")) shouldBe mapOf("2026-12-14" to 1, "2026-12-15" to 1)
             }
 
             test("종료된 모임, 나간 모임, 삭제된 공약과 인증, 다른 회원의 공약은 뺀다") {
@@ -457,7 +491,9 @@ class HomeControllerTest(
 
                 // 어제와 오늘을 조회한다. 남은 공약은 삭제하지 않은 인증 1회만 세어 인증 수가 1이고 목표 7회 중 1회라 1 / 7로 14%다.
                 // 삭제한 인증까지 세면 인증 수는 2, 달성률은 2 / 7로 29%가 된다.
-                val card = promises(userId, "2026-12-15", "2026-12-16").path("promises").single()
+                val response = promises(userId, "2026-12-15", "2026-12-16")
+                dayCounts(response) shouldBe mapOf("2026-12-15" to 0, "2026-12-16" to 1)
+                val card = response.path("promises").single()
                 card.path("promiseId").asString() shouldBe visiblePromise
                 card.path("verificationCount").asInt() shouldBe 1
                 card.path("achievementRate").asInt() shouldBe 14
@@ -501,6 +537,13 @@ class HomeControllerTest(
         endDate: String,
     ): JsonNode {
         return data("/api/v1/home/promises?startDate=$startDate&endDate=$endDate", userId)
+    }
+
+    // 날짜마다 인증 수를 꺼낸다.
+    private fun dayCounts(
+        response: JsonNode,
+    ): Map<String, Int> {
+        return response.path("days").values().associate { it.path("date").asString() to it.path("verificationCount").asInt() }
     }
 
     private fun assertUnauthorized(
