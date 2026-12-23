@@ -6,10 +6,13 @@ import java.time.temporal.ChronoUnit
 import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
 import proov.domain.verification.dto.projection.VerificationLocalDateProjection
 
-// 홈의 내 공약 카드 목록이다. 조회 기간에 기간이 걸치는 공약을 모두 담고, 인증 전과 완료는 카드마다 내려 앱이 탭을 나눈다.
+// 홈의 내 공약 카드 목록과 캘린더에 쓰는 날짜별 인증 수다. 조회 기간에 기간이 걸치는 공약을 모두 담고, 인증 전과 완료는 카드마다 내려 앱이 탭을 나눈다.
 class HomePromiseListResponse private constructor(
     val startDate: LocalDate,
     val endDate: LocalDate,
+
+    @field:Schema(description = "시작일부터 종료일까지 날짜순으로 하루도 빠지지 않는 날짜별 인증 수. 인증이 없는 날은 0")
+    val days: List<DayItem>,
 
     @field:Schema(description = "조회 기간에 기간이 걸치는 내 공약 전체. 공약을 만든 순서의 내림차순(최근에 만든 공약이 먼저)")
     val promises: List<PromiseItem>,
@@ -21,9 +24,35 @@ class HomePromiseListResponse private constructor(
             periodVerifications: List<VerificationLocalDateProjection>,
         ): HomePromiseListResponse {
             val countsByPromise = periodVerifications.groupingBy { it.promiseId }.eachCount()
+
+            // 카드와 같은 인증을 날짜별로 세므로 날짜별 인증 수의 합은 카드 인증 수의 합과 같다.
+            val countsByDate = periodVerifications.groupingBy { it.authorLocalDate }.eachCount()
+            val days = period.start.datesUntil(period.endInclusive.plusDays(1))
+                .map { date ->
+                    val verificationCount = countsByDate[date] ?: 0
+                    DayItem.of(date, verificationCount)
+                }
+                .toList()
             val promises = periodPromises.map { PromiseItem.from(it, period, countsByPromise[it.promise.id] ?: 0) }
 
-            return HomePromiseListResponse(period.start, period.endInclusive, promises)
+            return HomePromiseListResponse(period.start, period.endInclusive, days, promises)
+        }
+    }
+
+    // 캘린더의 하루 한 칸이다.
+    class DayItem private constructor(
+        val date: LocalDate,
+
+        @field:Schema(description = "그날 올린 인증 수. 한 공약에 두 번 올리면 2")
+        val verificationCount: Int,
+    ) {
+        companion object {
+            fun of(
+                date: LocalDate,
+                verificationCount: Int,
+            ): DayItem {
+                return DayItem(date, verificationCount)
+            }
         }
     }
 

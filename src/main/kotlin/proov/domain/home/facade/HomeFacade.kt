@@ -44,7 +44,7 @@ class HomeFacade(
         return HomeWeeklyAchievementResponse.from(thisWeek, promiseService.getUserPromisesWithVerificationCount(userId, thisWeek))
     }
 
-    // 조회 기간은 앱이 정해 보낸다. 공약 카드마다 그 기간의 인증 수와 완료 여부를 함께 계산해 내려준다.
+    // 조회 기간은 앱이 정해 보낸다. 공약 카드마다 그 기간의 인증 수와 완료 여부를, 날짜마다 캘린더에 쓰는 인증 수를 함께 계산해 내려준다.
     @Transactional(readOnly = true)
     fun getPromises(
         userId: String,
