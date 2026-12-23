@@ -10,12 +10,15 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.mockk.clearMocks
 import io.mockk.every
 import java.sql.SQLException
+import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.time.ZoneId
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
@@ -168,6 +171,13 @@ class UserControllerTest(
                     ),
                     ErrorCode.INVALID_INPUT,
                 )
+            }
+
+            test("IANA 이름이 아닌 시간대로는 가입할 수 없다") {
+                val signUpRequest = signUpRequestFixture(loginRequestWithAttempt(), timeZone = "+09:00")
+
+                assertError(signUp(signUpRequest), ErrorCode.INVALID_INPUT)
+                userRepository.count() shouldBe 0L
             }
 
             test("서명이 다른 소셜 ID 토큰은 거절한다") {
@@ -754,22 +764,114 @@ class UserControllerTest(
                 }
             }
 
-            test("닉네임 수정은 기존 시간대를 변경하지 않으며 시간대만 보내는 요청은 거절한다") {
+            test("보낸 항목만 바꾸고 보내지 않은 닉네임과 시간대는 그대로 둔다") {
                 val accessToken = signUpAndGetAccessToken("zoned-account", "내 이름")
-                val user = userRepository.findAll().single()
-                user.updateTimeZone(ZoneId.of("America/New_York"))
-                userRepository.saveAndFlush(user)
+                userRepository.findAll().single().timeZone shouldBe null
 
-                updateNickname(accessToken, "바뀐 이름").status shouldBe 200
+                // 시간대만 보내면 닉네임은 그대로다.
+                val zoned = updateProfile(accessToken, mapOf("timeZone" to "America/New_York"))
+                zoned.status shouldBe 200
+                data(zoned).path("nickname").asString() shouldBe "내 이름"
                 userRepository.findAll().single().timeZone shouldBe ZoneId.of("America/New_York")
-                assertError(
-                    mockMvc.patch("/api/v1/users/me") {
-                        header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
-                        contentType = MediaType.APPLICATION_JSON
-                        content = jsonMapper.writeValueAsString(mapOf("timeZone" to "Europe/Rome"))
-                    }.andReturn().response,
-                    ErrorCode.INVALID_INPUT,
+
+                // 닉네임만 보내면 저장된 시간대는 그대로다.
+                updateNickname(accessToken, "바뀐 이름").status shouldBe 200
+                val user = userRepository.findAll().single()
+                user.nickname shouldBe "바뀐 이름"
+                user.timeZone shouldBe ZoneId.of("America/New_York")
+            }
+
+            test("바꿀 항목이 없거나 IANA 이름이 아닌 시간대는 거절하고 기존 값을 유지한다") {
+                val accessToken = signUpAndGetAccessToken("invalid-zone-account", "내 이름")
+
+                for (timeZone in listOf("", " ", "+09:00", "UTC+9", "Asia/Nowhere", "asia/seoul", "a".repeat(300))) {
+                    assertError(updateProfile(accessToken, mapOf("timeZone" to timeZone)), ErrorCode.INVALID_INPUT)
+                    assertError(updateProfile(accessToken, mapOf("nickname" to "새 이름", "timeZone" to timeZone)), ErrorCode.INVALID_INPUT)
+                }
+                assertError(updateProfile(accessToken, emptyMap()), ErrorCode.INVALID_INPUT)
+
+                val user = userRepository.findAll().single()
+                user.nickname shouldBe "내 이름"
+                user.timeZone shouldBe null
+            }
+
+            test("시간대를 바꾼 뒤 24시간이 되기 전의 변경은 다시 바꿀 수 있는 시각과 함께 거절하고 24시간이 되면 허용한다") {
+                val changedAt = Instant.parse("2026-12-20T03:00:00.123456Z")
+                val nextChangeableAt = changedAt.plus(Duration.ofHours(24))
+                signUpAndGetAccessToken("interval-account", "내 이름")
+                clock.reset(changedAt)
+                updateMyProfile(mapOf("timeZone" to "America/Los_Angeles")).status shouldBe 200
+
+                clock.reset(nextChangeableAt.minus(1, ChronoUnit.MICROS))
+                val rejected = updateMyProfile(mapOf("nickname" to "바뀐 이름", "timeZone" to "Asia/Seoul"))
+                rejected.status shouldBe 409
+                val body = jsonMapper.readTree(rejected.contentAsString)
+                body.path("code").asString() shouldBe "TIME_ZONE_CHANGE_TOO_SOON"
+                Instant.parse(body.path("data").path("nextChangeableAt").asString()) shouldBe nextChangeableAt
+
+                // 함께 보낸 닉네임도 바꾸지 않는다.
+                val user = userRepository.findAll().single()
+                user.nickname shouldBe "내 이름"
+                user.timeZone shouldBe ZoneId.of("America/Los_Angeles")
+
+                clock.reset(nextChangeableAt)
+                updateMyProfile(mapOf("timeZone" to "Asia/Seoul")).status shouldBe 200
+                userRepository.findAll().single().timeZone shouldBe ZoneId.of("Asia/Seoul")
+            }
+
+            test("같은 시간대를 다시 보내도 성공하고 변경 간격을 다시 세지 않는다") {
+                val changedAt = Instant.parse("2026-12-20T03:00:00Z")
+                signUpAndGetAccessToken("resend-account", "내 이름")
+                clock.reset(changedAt)
+                updateMyProfile(mapOf("timeZone" to "Europe/Rome")).status shouldBe 200
+
+                clock.advance(Duration.ofHours(23))
+                updateMyProfile(mapOf("timeZone" to "Europe/Rome")).status shouldBe 200
+                userRepository.findAll().single().timeZoneChangedAt shouldBe changedAt
+
+                clock.advance(Duration.ofHours(1))
+                updateMyProfile(mapOf("timeZone" to "Asia/Seoul")).status shouldBe 200
+            }
+
+            test("가입할 때 보낸 시간대와 기본 시간대를 처음 저장하는 것은 변경으로 세지 않아 바로 바꿀 수 있다") {
+                val signUpRequest = signUpRequestFixture(loginRequestWithAttempt(socialId = "zoned-signup"), "가입 시간대", "Europe/Rome")
+                signUp(signUpRequest).status shouldBe 201
+                val zonedUser = userRepository.findAll().single()
+                zonedUser.timeZone shouldBe ZoneId.of("Europe/Rome")
+                zonedUser.timeZoneChangedAt shouldBe null
+                updateMyProfile(mapOf("timeZone" to "America/New_York"), zonedUser.id).status shouldBe 200
+
+                signUp(request("unzoned-signup", "시간대 없음")).status shouldBe 201
+                val unzonedUserId = userRepository.findAll().single { it.id != zonedUser.id }.id
+                updateMyProfile(mapOf("timeZone" to "Asia/Seoul"), unzonedUserId).status shouldBe 200
+                updateMyProfile(mapOf("timeZone" to "America/New_York"), unzonedUserId).status shouldBe 200
+            }
+
+            test("닉네임이 중복되어 실패하면 함께 보낸 시간대도 저장하지 않는다") {
+                signUpAndGetAccessToken("other-account", "사용 중")
+                val accessToken = signUpAndGetAccessToken("rollback-account", "내 이름")
+
+                assertError(updateProfile(accessToken, mapOf("nickname" to "사용 중", "timeZone" to "Europe/Rome")), ErrorCode.NICKNAME_TAKEN)
+
+                val user = userRepository.findAll().single { it.nickname == "내 이름" }
+                user.timeZone shouldBe null
+                user.timeZoneChangedAt shouldBe null
+            }
+
+            test("서로 다른 시간대로 동시에 바꾸면 하나만 저장한다") {
+                val accessToken = signUpAndGetAccessToken("concurrent-zone-account", "내 이름")
+
+                val statuses = parallelStatuses(
+                    { updateProfile(accessToken, mapOf("timeZone" to "Europe/Rome")) },
+                    { updateProfile(accessToken, mapOf("timeZone" to "America/New_York")) },
                 )
+                statuses shouldContainExactlyInAnyOrder listOf(200, 409)
+
+                // 200을 받은 요청의 시간대만 남고, 그 변경 시각이 다음 변경의 기준이 된다.
+                val savedTimeZone = if (statuses.first() == 200) "Europe/Rome" else "America/New_York"
+                val user = userRepository.findAll().single()
+                user.timeZone shouldBe ZoneId.of(savedTimeZone)
+                user.timeZoneChangedAt shouldNotBe null
             }
         }
 
@@ -998,10 +1100,29 @@ class UserControllerTest(
         accessToken: String,
         nickname: String,
     ): MockHttpServletResponse {
+        return updateProfile(accessToken, mapOf("nickname" to nickname))
+    }
+
+    private fun updateProfile(
+        accessToken: String,
+        body: Map<String, String>,
+    ): MockHttpServletResponse {
         return mockMvc.patch("/api/v1/users/me") {
             header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
             contentType = MediaType.APPLICATION_JSON
-            content = jsonMapper.writeValueAsString(mapOf("nickname" to nickname))
+            content = jsonMapper.writeValueAsString(body)
+        }.andReturn().response
+    }
+
+    // 시계를 토큰 만료 뒤로 옮기는 테스트에서 쓴다. 회원을 지정하지 않으면 가입한 한 명으로 요청한다.
+    private fun updateMyProfile(
+        body: Map<String, String>,
+        userId: String = userRepository.findAll().single().id,
+    ): MockHttpServletResponse {
+        return mockMvc.patch("/api/v1/users/me") {
+            with(jwt().jwt { it.subject(userId) })
+            contentType = MediaType.APPLICATION_JSON
+            content = jsonMapper.writeValueAsString(body)
         }.andReturn().response
     }
 

@@ -370,7 +370,7 @@ class AuthControllerTest(
                     paths.has("/api/v1/auth/signup") shouldBe false
                     paths.has("/api/v1/users/me/nickname/availability") shouldBe false
                     schemas.path("UpdateProfileRequest").path("properties").properties().map { it.key }
-                        .shouldContainExactlyInAnyOrder("nickname")
+                        .shouldContainExactlyInAnyOrder("nickname", "timeZone")
                     schemas.path("UserProfileResponse").path("properties").properties().map { it.key }
                         .shouldContainExactlyInAnyOrder("id", "nickname")
                     schema.path("required").toList().map { it.asString() }

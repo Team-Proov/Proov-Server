@@ -3,6 +3,7 @@ package proov.domain.verification.controller
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import jakarta.persistence.EntityManager
 import jakarta.persistence.EntityManagerFactory
 import jakarta.persistence.LockModeType
@@ -16,6 +17,7 @@ import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
@@ -186,6 +188,21 @@ class VerificationControllerTest(
                 )
             }
 
+            test("시간대 변경이 거절되면 다음 인증도 기존 시간대의 날짜로 저장한다") {
+                clock.reset(Instant.parse("2026-12-12T15:00:00Z"))
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today.minusDays(1))
+
+                // 서울은 13일 0시지만 로스앤젤레스는 아직 12일 아침이다.
+                updateTimeZone(owner.id, "America/Los_Angeles").status shouldBe 200
+                data(register(owner.id, promiseId)).path("authorLocalDate").asString() shouldBe "2026-12-12"
+
+                val rejected = updateTimeZone(owner.id, "Asia/Seoul")
+                rejected.status shouldBe 409
+                code(rejected) shouldBe "TIME_ZONE_CHANGE_TOO_SOON"
+                data(register(owner.id, promiseId)).path("authorLocalDate").asString() shouldBe "2026-12-12"
+            }
+
             test("글 인증을 허용하지 않은 공약은 인증 방식 불일치로 거절한다") {
                 val owner = user("owner")
                 val groupId = group(owner)
@@ -350,6 +367,32 @@ class VerificationControllerTest(
                     code(endedGroupRequest.get(10, TimeUnit.SECONDS)) shouldBe "GROUP_ENDED"
                     storedVerificationCount() shouldBe 0L
                     onboardingCompleted(owner.id) shouldBe false
+                } finally {
+                    executor.shutdownNow()
+                }
+            }
+
+            test("첫 인증이 모임 잠금을 기다리는 사이 바꾼 시간대를 온보딩 완료 저장이 옛 값으로 덮지 않는다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+                val promiseId = promise(groupId, owner.id)
+                val executor = Executors.newFixedThreadPool(2)
+                try {
+                    // 인증은 회원을 잠그지 않고 읽은 뒤 모임 잠금을 기다린다. 그사이 시간대 변경이 먼저 커밋된다.
+                    val waitingRequest = transaction.execute {
+                        entityManager.find(Group::class.java, groupId, LockModeType.PESSIMISTIC_WRITE)
+                        val response = executor.submit(Callable { register(owner.id, promiseId) })
+                        awaitGroupLockWaiter()
+                        val timeZoneChange = executor.submit(Callable { updateTimeZone(owner.id, "America/Los_Angeles") })
+                        timeZoneChange.get(10, TimeUnit.SECONDS).status shouldBe 200
+                        response
+                    }
+                    waitingRequest.get(10, TimeUnit.SECONDS).status shouldBe 201
+
+                    onboardingCompleted(owner.id) shouldBe true
+                    val storedTimeZone = database.queryForMap("select time_zone, time_zone_changed_at from users where id = ?", owner.id)
+                    storedTimeZone["time_zone"] shouldBe "America/Los_Angeles"
+                    storedTimeZone["time_zone_changed_at"] shouldNotBe null
                 } finally {
                     executor.shutdownNow()
                 }
@@ -1058,6 +1101,16 @@ class VerificationControllerTest(
             Thread.sleep(20)
         }
         error("인증 등록 요청이 모임 행의 잠금을 기다리지 않았습니다.")
+    }
+
+    private fun updateTimeZone(
+        userId: String,
+        timeZone: String,
+    ): MockHttpServletResponse {
+        val request = patch("/api/v1/users/me").with(jwt().jwt { it.subject(userId) })
+            .contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(mapOf("timeZone" to timeZone)))
+
+        return mockMvc.perform(request).andReturn().response
     }
 
     private fun user(
