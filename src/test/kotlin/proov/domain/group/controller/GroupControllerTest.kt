@@ -955,6 +955,8 @@ class GroupControllerTest(
                     "ownerNickname",
                     "currentMemberCount",
                     "averageAchievementRate",
+                    "myPromiseCount",
+                    "myOngoingPromiseCount",
                     "endedAt",
                 )
                 groupCard.path("groupId").asString() shouldBe group.groupId
@@ -962,6 +964,10 @@ class GroupControllerTest(
                 groupCard.path("ownerNickname").asString() shouldBe "성실한 모임장"
                 groupCard.path("currentMemberCount").asLong() shouldBe 3L
                 groupCard.path("averageAchievementRate").asInt() shouldBe 0
+                groupCard.path("myPromiseCount").isInt shouldBe true
+                groupCard.path("myPromiseCount").asInt() shouldBe 0
+                groupCard.path("myOngoingPromiseCount").isInt shouldBe true
+                groupCard.path("myOngoingPromiseCount").asInt() shouldBe 0
                 groupCard.path("endedAt").isNull shouldBe true
                 groupCards(ownerUserId).single() shouldBe groupCard
             }
@@ -982,6 +988,74 @@ class GroupControllerTest(
                 val groupCards = groupCards(viewerUserId)
                 groupCards.texts("groupName") shouldBe listOf("공약이 없는 모임", "공약이 있는 모임")
                 groupCards.numbers("averageAchievementRate") shouldBe listOf(0, 63)
+            }
+
+            test("내 공약 수는 지금 참여한 모임에서 내가 만든 공약만 세고 친구 공약과 삭제한 공약은 세지 않는다") {
+                val viewerUserId = createUser("조회 회원")
+                val ownerUserId = createUser("다른 모임장")
+                val myGroup = createGroup(viewerUserId, "내 공약 모임")
+                val friendGroupMemberId = joinGroup(myGroup.groupId, createUser("함께하는 친구"))
+                createPromise(myGroup.ownerGroupMemberId, "책 읽기")
+                createPromise(myGroup.ownerGroupMemberId, "물 마시기")
+                softDelete(Promise::class.java, createPromise(myGroup.ownerGroupMemberId, "삭제한 공약"))
+                repeat(3) { createPromise(friendGroupMemberId, "아침 달리기 $it") }
+
+                // 친구 공약만 있는 모임은 내 공약 수가 0이다.
+                val friendGroup = createGroup(ownerUserId, "친구 공약 모임")
+                joinGroup(friendGroup.groupId, viewerUserId)
+                createPromise(friendGroup.ownerGroupMemberId, "모임장 공약")
+
+                // 나간 모임은 내 공약이 남아 있어도 목록에 나오지 않는다.
+                val leftGroup = createGroup(ownerUserId, "나간 모임")
+                val leftGroupMemberId = joinGroup(leftGroup.groupId, viewerUserId)
+                createPromise(leftGroupMemberId, "나가기 전 공약")
+                softDelete(GroupMember::class.java, leftGroupMemberId)
+
+                val groupCards = groupCards(viewerUserId)
+                groupCards.texts("groupName") shouldBe listOf("친구 공약 모임", "내 공약 모임")
+                groupCards.numbers("myPromiseCount") shouldBe listOf(0, 2)
+                groupCards.numbers("myOngoingPromiseCount") shouldBe listOf(0, 2)
+            }
+
+            test("진행 중인 내 공약 수는 기간이 끝난 공약만 빼고 오늘 끝나는 공약과 시작 전 공약은 센다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId, "공약 모임")
+
+                // 시간대가 없는 회원의 오늘은 서울 기준 12월 12일이다. 어제 끝난 공약만 진행 중인 공약에서 빠진다.
+                createPromise(group.ownerGroupMemberId, "어제 끝난 공약", startsOn = today.minusDays(6), endsOn = today.minusDays(1))
+                createPromise(group.ownerGroupMemberId, "오늘 끝나는 공약", startsOn = today.minusDays(2), endsOn = today)
+                createPromise(group.ownerGroupMemberId, "진행 중인 공약")
+                createPromise(group.ownerGroupMemberId, "내일 시작하는 공약", startsOn = today.plusDays(1))
+
+                val groupCard = groupCards(viewerUserId).single()
+                groupCard.path("myPromiseCount").asInt() shouldBe 4
+                groupCard.path("myOngoingPromiseCount").asInt() shouldBe 3
+            }
+
+            test("진행 중인 내 공약 수는 요청한 회원 시간대의 자정에 기간이 끝난 공약을 뺀다") {
+                // 서울의 12월 12일 자정은 UTC로 12월 11일 15:00이고, 이때 로스앤젤레스는 아직 12월 11일 07:00이다.
+                val seoulMidnight = Instant.parse("2026-12-11T15:00:00Z")
+                clock.reset(seoulMidnight.minusSeconds(1))
+                val easternUserId = createUser("동쪽 회원")
+                val westernUserId = createUser("서쪽 회원", ZoneId.of("America/Los_Angeles"))
+                val group = createGroup(easternUserId)
+                val westernGroupMemberId = joinGroup(group.groupId, westernUserId)
+                val endsOn = LocalDate.of(2026, 12, 11)
+                createPromise(group.ownerGroupMemberId, "책 읽기", startsOn = endsOn.minusDays(2), endsOn = endsOn)
+                createPromise(westernGroupMemberId, "아침 달리기", startsOn = endsOn.minusDays(2), endsOn = endsOn)
+
+                // 서울 자정 1초 전에는 종료일 당일이라 진행 중으로 센다.
+                groupCards(easternUserId).single().path("myOngoingPromiseCount").asInt() shouldBe 1
+
+                clock.reset(seoulMidnight)
+                val easternGroupCard = groupCards(easternUserId).single()
+                easternGroupCard.path("myPromiseCount").asInt() shouldBe 1
+                easternGroupCard.path("myOngoingPromiseCount").asInt() shouldBe 0
+
+                // 같은 시각에도 로스앤젤레스 회원에게는 아직 종료일 당일이다.
+                val westernGroupCard = groupCards(westernUserId).single()
+                westernGroupCard.path("myPromiseCount").asInt() shouldBe 1
+                westernGroupCard.path("myOngoingPromiseCount").asInt() shouldBe 1
             }
 
             test("참여 중인 모임이 없으면 빈 목록을 반환한다") {
@@ -1026,7 +1100,7 @@ class GroupControllerTest(
                 groupDetail(viewerUserId, group.groupId).path("ownerNickname").isNull shouldBe true
             }
 
-            test("종료 모임 목록은 공약과 인증을 읽지 않고 달성률을 null로 준다") {
+            test("종료 모임 목록은 공약과 인증을 읽지 않고 달성률과 내 공약 수를 null로 준다") {
                 val viewerUserId = createUser("조회 회원")
                 val group = createGroup(viewerUserId, "종료된 모임")
                 createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
@@ -1038,6 +1112,12 @@ class GroupControllerTest(
                 val groupCard = groupCards(viewerUserId, "ENDED").single()
                 groupCard.has("averageAchievementRate") shouldBe true
                 groupCard.path("averageAchievementRate").isNull shouldBe true
+
+                // 공약을 읽지 않았으므로 내 공약이 있어도 0개로 보이지 않게 비운다.
+                for (fieldName in listOf("myPromiseCount", "myOngoingPromiseCount")) {
+                    groupCard.has(fieldName) shouldBe true
+                    groupCard.path(fieldName).isNull shouldBe true
+                }
             }
 
             test("status 값이 올바르지 않으면 400으로 응답한다") {
