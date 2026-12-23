@@ -331,18 +331,41 @@ class HomeControllerTest(
                 afterLeaving.path("nextOnboardingStep").isNull shouldBe true
             }
 
-            test("온보딩 단계는 진행 중인 모임과 그 안의 내 공약만으로 판단한다") {
+            test("모임에 한 번이라도 들어간 회원은 모임을 나가거나 내보내지거나 모임이 끝나도 모임 단계로 돌아가지 않는다") {
+                val leftUserId = createUser()
+                val endedUserId = createUser()
+                val friendId = createUser()
+
+                // 친구의 참여는 내 참여 이력이 아니므로 모임에 들어간 적 없는 회원은 모임 단계부터 안내한다.
+                val groupId = createGroup()
+                joinGroup(groupId, friendId)
+                onboarding(leftUserId).path("nextOnboardingStep").asString() shouldBe "JOIN_OR_CREATE_GROUP"
+
+                // 공약을 만든 모임에서 나가거나 내보내져 참여가 지워져도 모임 단계는 마친 것으로 보고 공약 만들기 단계를 안내한다.
+                val leftGroupMemberId = joinGroup(groupId, leftUserId)
+                createPromise(leftGroupMemberId, monday, monday.plusDays(6))
+                softDelete(GroupMember::class.java, leftGroupMemberId)
+                onboarding(leftUserId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+
+                // 들어간 모임이 끝나 진행 중인 모임이 없어도 모임 단계로 돌아가지 않고 공약 만들기 단계를 안내한다.
+                val endedGroupId = createGroup()
+                createPromise(joinGroup(endedGroupId, endedUserId), monday, monday.plusDays(6))
+                endGroup(endedGroupId)
+                onboarding(endedUserId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+            }
+
+            test("공약 단계는 진행 중인 모임에 남은 내 공약만으로 판단한다") {
                 val userId = createUser()
                 val friendId = createUser()
 
-                // 종료된 모임과 이미 나간 모임에 공약이 있어도 진행 중인 모임이 없으면 모임 단계부터 안내한다.
+                // 종료된 모임과 이미 나간 모임에 남은 공약은 만든 공약으로 세지 않는다. 모임에는 들어간 적이 있으므로 공약 만들기 단계를 안내한다.
                 val endedGroupId = createGroup()
                 createPromise(joinGroup(endedGroupId, userId), monday, monday.plusDays(6))
                 endGroup(endedGroupId)
                 val leftGroupMemberId = joinGroup(createGroup(), userId)
                 createPromise(leftGroupMemberId, monday, monday.plusDays(6))
                 softDelete(GroupMember::class.java, leftGroupMemberId)
-                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_OR_CREATE_GROUP"
+                onboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
 
                 // 친구의 공약과 삭제한 내 공약은 내가 만든 공약으로 세지 않는다.
                 val groupId = createGroup()

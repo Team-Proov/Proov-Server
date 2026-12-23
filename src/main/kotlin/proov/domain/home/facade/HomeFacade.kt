@@ -46,7 +46,7 @@ class HomeFacade(
         return HomeWeeklyAchievementResponse.from(thisWeek, promiseService.getUserPromisesWithVerificationCount(userId, thisWeek))
     }
 
-    // 홈 온보딩 상태 조회 API에서 쓴다. 회원의 온보딩 완료 여부와 모임, 공약 상태로 이어서 안내할 단계를 정한다.
+    // 홈 온보딩 상태 조회 API에서 쓴다. 회원의 온보딩 완료 여부, 모임 참여 이력과 공약 상태로 이어서 안내할 단계를 정한다.
     @Transactional(readOnly = true)
     fun getOnboarding(
         userId: String,
@@ -56,9 +56,11 @@ class HomeFacade(
         val today = user.todayAt(clock.instant())
 
         // 첫 인증으로 온보딩을 마친 회원에게는 이후 모임을 나가거나 공약이 끝나도 다시 안내하지 않는다.
+        // 모임 단계도 모임을 한 번이라도 만들거나 들어가면 마친 것으로 본다. 이후 모임을 나가거나 내보내지거나
+        // 모임이 끝나 진행 중인 모임이 없어도 모임 단계로 되돌리지 않고 공약 만들기 단계부터 안내한다.
         val nextOnboardingStep = when {
             user.onboardingCompleted -> null
-            !groupService.hasOngoingGroup(userId) -> OnboardingStep.JOIN_OR_CREATE_GROUP
+            !groupService.hasEverJoinedGroup(userId) -> OnboardingStep.JOIN_OR_CREATE_GROUP
             !promiseService.hasPromiseInOngoingGroup(userId, today) -> OnboardingStep.CREATE_FIRST_PROMISE
             else -> OnboardingStep.MAKE_FIRST_VERIFICATION
         }
