@@ -83,7 +83,7 @@ class GroupController(
 
     @Operation(
         summary = "내 모임 목록 조회 API",
-        description = "현재 참여 중인 모임을 모두 반환합니다. ONGOING은 참여 최신순, ENDED는 종료 최신순이며 기본값은 ONGOING입니다.",
+        description = "현재 참여 중인 모임을 모두 반환합니다. ONGOING은 참여 최신순, ENDED는 종료 최신순이며 기본값은 ONGOING입니다. ONGOING의 모임 카드에는 기간이 끝난 공약까지 센 내 공약 수 myPromiseCount와, 요청한 회원 시간대의 오늘 기준으로 기간이 끝나지 않은 내 공약 수 myOngoingPromiseCount를 함께 담습니다. 공약 만들기의 모임 선택 화면은 '진행 중인 공약만'을 켜고 끌 때 다시 요청하지 않고 두 값 중 하나를 표시합니다. ENDED는 공약을 읽지 않으므로 두 값이 null입니다.",
     )
     @GetMapping
     fun getMyGroups(
