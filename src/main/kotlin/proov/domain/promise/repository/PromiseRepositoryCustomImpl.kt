@@ -6,6 +6,8 @@ import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import com.querydsl.jpa.JPAExpressions
 import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.core.types.dsl.BooleanExpression
+import proov.domain.promise.dto.projection.PromiseAuthorProjection
+import proov.domain.promise.dto.projection.QPromiseAuthorProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
 import com.querydsl.jpa.JPQLQueryFactory
@@ -14,8 +16,6 @@ import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
-import proov.domain.promise.dto.projection.PromiseAuthorProjection
-import proov.domain.promise.dto.projection.QPromiseAuthorProjection
 import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
@@ -54,7 +54,10 @@ class PromiseRepositoryCustomImpl(
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
             .join(user).on(user.id.eq(groupMember.userId))
-            .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerId),
+            )
             .where(promise.id.eq(promiseId))
             .fetchOne()
     }

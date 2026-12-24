@@ -15,15 +15,15 @@ class PromiseVerificationListResponse private constructor(
 ) {
     companion object {
         fun from(
-            author: PromiseAuthorProjection,
+            promiseAuthor: PromiseAuthorProjection,
             viewerUserId: String,
-            page: CursorPage<VerificationProjection>,
+            verificationPage: CursorPage<VerificationProjection>,
         ): PromiseVerificationListResponse {
             return PromiseVerificationListResponse(
-                authorNickname = author.nickname,
-                isMine = author.userId == viewerUserId,
-                records = page.items.map(VerificationResponse::from),
-                nextCursor = page.nextCursor,
+                authorNickname = promiseAuthor.nickname,
+                isMine = promiseAuthor.userId == viewerUserId,
+                records = verificationPage.items.map(VerificationResponse::from),
+                nextCursor = verificationPage.nextCursor,
             )
         }
     }
