@@ -1,5 +1,6 @@
 package proov.domain.promise.service
 
+import proov.domain.promise.dto.projection.PromiseAuthorProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.group.entity.GroupMember
@@ -135,6 +136,15 @@ class PromiseService(
         if (!promiseRepository.existsByIdAndViewerId(promiseId, userId)) {
             throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
         }
+    }
+
+    // 같은 모임의 현재 참여자만 공약 작성자를 알 수 있다. 없는 공약과 모임 외부 접근은 같은 404로 응답한다.
+    fun getPromiseAuthor(
+        userId: String,
+        promiseId: String,
+    ): PromiseAuthorProjection {
+        return promiseRepository.findAuthorByPromiseIdAndViewerId(promiseId, userId)
+            ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
     fun getPromiseGroupId(
