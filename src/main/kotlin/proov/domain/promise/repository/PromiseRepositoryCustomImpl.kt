@@ -27,8 +27,8 @@ class PromiseRepositoryCustomImpl(
 
     override fun findUserPromisesInPeriod(
         userId: String,
-        periodStartsOn: LocalDate,
-        periodEndsOn: LocalDate,
+        startDate: LocalDate,
+        endDate: LocalDate,
     ): List<Promise> {
         return queryFactory
             .select(promise)
@@ -38,8 +38,8 @@ class PromiseRepositoryCustomImpl(
             .where(
                 groupMember.userId.eq(userId),
                 group.endedAt.isNull,
-                promise.startsOn.loe(periodEndsOn),
-                promise.endsOn.goe(periodStartsOn),
+                promise.startsOn.loe(endDate),
+                promise.endsOn.goe(startDate),
             )
             .fetch()
     }

@@ -9,8 +9,8 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import proov.domain.home.dto.command.GetHomePeriodCommand
-import proov.domain.home.dto.response.HomeAchievementResponse
+import proov.domain.home.dto.command.HomePeriodCommand
+import proov.domain.home.dto.response.HomePeriodAchievementResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.facade.HomeFacade
 import proov.global.common.response.ApiResponse
@@ -41,13 +41,13 @@ class HomeController(
         description = "시작일부터 종료일까지 내 공약의 평균 달성률과 날짜별 전체, 인증 전, 완료 공약 수를 반환합니다. 한 주를 조회하려면 그 주의 월요일과 일요일을 보냅니다. 기간은 양 끝 날짜를 포함해 최대 31일이며, 넘거나 종료일이 시작일보다 빠르면 400입니다. 종료된 모임과 나간 모임의 공약은 포함하지 않습니다.",
     )
     @GetMapping("/achievements")
-    fun getAchievement(
+    fun getPeriodAchievement(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) startDate: LocalDate,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) endDate: LocalDate,
-    ): ResponseEntity<ApiResponse<HomeAchievementResponse>> {
-        val getHomePeriodCommand = GetHomePeriodCommand.of(startDate, endDate)
+    ): ResponseEntity<ApiResponse<HomePeriodAchievementResponse>> {
+        val homePeriodCommand = HomePeriodCommand.of(startDate, endDate)
 
-        return ApiResponse.ok(homeFacade.getAchievement(userId, getHomePeriodCommand))
+        return ApiResponse.ok(homeFacade.getPeriodAchievement(userId, homePeriodCommand))
     }
 }

@@ -101,9 +101,10 @@ class PromiseService(
     // 회원이 진행 중인 모임에서 만든 공약 가운데 조회 기간과 하루라도 겹치는 공약이다. 홈의 기간별 달성 현황에서 쓴다.
     fun getUserPromisesInPeriod(
         userId: String,
-        period: ClosedRange<LocalDate>,
+        startDate: LocalDate,
+        endDate: LocalDate,
     ): List<Promise> {
-        return promiseRepository.findUserPromisesInPeriod(userId, period.start, period.endInclusive)
+        return promiseRepository.findUserPromisesInPeriod(userId, startDate, endDate)
     }
 
     fun getGroupIdForPromiseAuthor(

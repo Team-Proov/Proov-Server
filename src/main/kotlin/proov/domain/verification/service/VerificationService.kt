@@ -32,7 +32,7 @@ class VerificationService(
     }
 
     // 여러 공약에 해당 날짜까지 남긴 인증을 날짜별로 센다. 홈의 날짜별 완료 여부와 달성률 계산에 쓴다.
-    fun getDailyVerificationCounts(
+    fun countDailyVerificationsUntil(
         promiseIds: List<String>,
         endDate: LocalDate,
     ): List<PromiseDailyVerificationCountProjection> {

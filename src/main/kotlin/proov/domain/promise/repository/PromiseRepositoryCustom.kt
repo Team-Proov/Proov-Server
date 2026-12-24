@@ -10,8 +10,8 @@ interface PromiseRepositoryCustom {
     // 진행 중인 모임에 현재 참여 중인 회원의 공약 가운데 조회 기간과 하루라도 겹치는 공약을 읽는다.
     fun findUserPromisesInPeriod(
         userId: String,
-        periodStartsOn: LocalDate,
-        periodEndsOn: LocalDate,
+        startDate: LocalDate,
+        endDate: LocalDate,
     ): List<Promise>
 
     fun findGroupIdByPromiseIdAndViewerId(
