@@ -134,8 +134,11 @@ class PromiseFacade(
         userId: String,
         promiseId: String,
     ): PromiseSummaryResponse {
+        // 조회하는 사이 자정이 지나도 오늘이 바뀌지 않게 요청에 진입한 시각을 쓴다.
+        val requestedAt = clock.instant()
         userService.getById(userId)
-        val (promiseDetail, verificationStatistics) = promiseService.getPromiseDetailWithStatistics(userId, promiseId)
+        val promiseDetail = promiseService.getPromiseDetail(userId, promiseId)
+        val verificationStatistics = promiseService.getVerificationStatistics(promiseDetail, requestedAt)
 
         return PromiseSummaryResponse.from(promiseDetail, verificationStatistics, userId)
     }
@@ -145,8 +148,11 @@ class PromiseFacade(
         userId: String,
         promiseId: String,
     ): PromiseInfoResponse {
+        // 조회하는 사이 자정이 지나도 오늘이 바뀌지 않게 요청에 진입한 시각을 쓴다.
+        val requestedAt = clock.instant()
         userService.getById(userId)
-        val (promiseDetail, verificationStatistics) = promiseService.getAuthorPromiseDetailWithStatistics(userId, promiseId)
+        val promiseDetail = promiseService.getAuthorPromiseDetail(userId, promiseId)
+        val verificationStatistics = promiseService.getVerificationStatistics(promiseDetail, requestedAt)
 
         return PromiseInfoResponse.from(promiseDetail, verificationStatistics)
     }

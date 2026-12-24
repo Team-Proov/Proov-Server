@@ -37,8 +37,8 @@ class PromiseInfoResponse private constructor(
                 endsOn = promise.endsOn,
                 weeklyTargetDays = promise.weeklyTargetDays,
                 dailyTargetCount = promise.dailyTargetCount,
-                todayVerificationCount = verificationStatistics.todayVerificationCount,
-                thisWeekAchievedDays = verificationStatistics.thisWeekAchievedDays,
+                todayVerificationCount = verificationStatistics.todayVerificationCount(),
+                thisWeekAchievedDays = verificationStatistics.thisWeekAchievedDays(),
             )
         }
     }

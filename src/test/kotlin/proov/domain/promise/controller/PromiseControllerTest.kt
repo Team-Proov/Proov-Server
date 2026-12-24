@@ -1002,7 +1002,9 @@ class PromiseControllerTest(
         return jsonMapper.readTree(response.contentAsByteArray).path("data")
     }
 
-    private fun createDetailGroup(vararg users: User): String {
+    private fun createDetailGroup(
+        vararg users: User,
+    ): String {
         return group("PD%06d".format(++detailGroupSequence), *users)
     }
 

@@ -5,23 +5,18 @@ import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.group.entity.GroupMember
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.promise.dto.PromiseDetailWithStatistics
 import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
 import proov.domain.promise.dto.projection.PromiseDetailProjection
 import proov.domain.promise.entity.Promise
-import proov.domain.promise.policy.PromiseAchievementPolicy
 import proov.domain.promise.repository.PromiseRepository
-import proov.domain.verification.policy.VerificationStreakPolicy
 import proov.global.common.time.TimeZones
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 @Service
 class PromiseService(
@@ -152,44 +147,8 @@ class PromiseService(
         return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 같은 모임 참여자인지 확인하고 최신 설정과 모임, 작성자 정보에 인증 통계를 더해 반환한다. 모임 밖 회원과 없는 공약은 같은 오류로 응답한다.
-    fun getPromiseDetailWithStatistics(
-        viewerUserId: String,
-        promiseId: String,
-    ): PromiseDetailWithStatistics {
-        // 조회하는 사이 자정이 지나도 요청에 진입한 시각으로 연속 인증의 오늘을 한 번만 정한다.
-        val requestedAt = clock.instant()
-
-        return withStatistics(getPromiseDetail(viewerUserId, promiseId), requestedAt)
-    }
-
-    // 작성자 본인만 읽을 수 있는 상세다. 같은 모임의 다른 참여자는 권한 오류로, 모임 밖 회원과 없는 공약은 조회 오류로 응답한다.
-    fun getAuthorPromiseDetailWithStatistics(
-        userId: String,
-        promiseId: String,
-    ): PromiseDetailWithStatistics {
-        val requestedAt = clock.instant()
-        val detail = getPromiseDetail(userId, promiseId)
-        if (detail.authorUserId != userId) {
-            throw CustomException(ErrorCode.FORBIDDEN)
-        }
-
-        return withStatistics(detail, requestedAt)
-    }
-
-    private fun withStatistics(
-        detail: PromiseDetailProjection,
-        requestedAt: Instant,
-    ): PromiseDetailWithStatistics {
-        // 인증은 공약 작성자만 남기므로 "오늘"도 작성자의 시간대로 정한다. 같은 모임의 친구가 봐도 작성자가 보는 값과 같다.
-        // 지난 인증의 날짜는 인증할 때 작성자 시간대로 저장해 둔 값을 읽어서, 같은 기준으로 날짜를 비교한다.
-        val today = requestedAt.atZone(detail.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
-        val statistics = getVerificationStatistics(detail.promise, today)
-
-        return PromiseDetailWithStatistics(detail, statistics)
-    }
-
-    private fun getPromiseDetail(
+    // 공약의 현재 설정과 모임, 작성자를 읽는다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
+    fun getPromiseDetail(
         viewerUserId: String,
         promiseId: String,
     ): PromiseDetailProjection {
@@ -197,37 +156,29 @@ class PromiseService(
             ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 누적 인증 수, 달성률에 넣는 인증 수, 오늘 인증 수, 현재 연속 인증 일수, 이번 주 달성 일수를 계산한다. 날짜는 인증할 때 저장한 값을 읽고, 오늘은 작성자 시간대로 정해 넘긴다.
-    private fun getVerificationStatistics(
-        promise: Promise,
-        today: LocalDate,
-    ): PromiseVerificationStatistics {
-        val verificationCountsByDate = promiseRepository.findVerificationCountsByDate(promise.id)
-
-        // 이번 주는 홈 달력과 같이 월요일부터다. 하루 목표 횟수를 모두 채운 날만 달성한 날로 센다.
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val thisWeekAchievedDays = verificationCountsByDate.count { (date, count) ->
-            date in monday..today && count >= promise.dailyTargetCount
+    // 작성자 본인만 읽을 수 있는 상세다. 같은 모임의 다른 참여자는 403으로 구분한다.
+    fun getAuthorPromiseDetail(
+        userId: String,
+        promiseId: String,
+    ): PromiseDetailProjection {
+        val promiseDetail = getPromiseDetail(userId, promiseId)
+        if (promiseDetail.authorUserId != userId) {
+            throw CustomException(ErrorCode.FORBIDDEN)
         }
 
-        // 달성률에는 하루 목표와 주간 목표까지만 넣는다. 상한은 currentTargetVerificationCount()처럼 수정을 거친 현재 기간과 목표로 정해,
-        // 수정 전 인증도 지금 설정의 상한으로 센다.
-        val achievedVerificationCount = PromiseAchievementPolicy.achievedVerificationCount(
-            promise.startsOn,
-            promise.endsOn,
-            promise.weeklyTargetDays,
-            promise.dailyTargetCount,
-            verificationCountsByDate,
-        )
+        return promiseDetail
+    }
 
-        // 같은 날 여러 번 인증해도 연속 일수는 하루로 세고, 누적 인증 수는 설정을 바꾸기 전 기록까지 모두 센다.
-        return PromiseVerificationStatistics(
-            verificationCountsByDate.values.sum(),
-            achievedVerificationCount,
-            verificationCountsByDate[today] ?: 0L,
-            VerificationStreakPolicy.currentStreakDays(verificationCountsByDate.keys, today),
-            thisWeekAchievedDays,
-        )
+    // 오늘은 조회한 회원이 아닌 작성자의 시간대로 정한다. 같은 모임의 친구가 봐도 작성자가 보는 연속 인증 일수와 같다.
+    fun getVerificationStatistics(
+        promiseDetail: PromiseDetailProjection,
+        requestedAt: Instant,
+    ): PromiseVerificationStatistics {
+        val authorTimeZone = promiseDetail.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE
+        val today = requestedAt.atZone(authorTimeZone).toLocalDate()
+        val dailyVerificationCounts = promiseRepository.countDailyVerifications(promiseDetail.promise.id)
+
+        return PromiseVerificationStatistics.of(promiseDetail.promise, today, dailyVerificationCounts)
     }
 
     // 참여가 이 모임에 남긴 기록 수를 한 번의 SELECT로 읽으므로 서비스 트랜잭션을 별도로 열지 않는다.

@@ -37,8 +37,14 @@ class PromiseSummaryResponse private constructor(
             viewerUserId: String,
         ): PromiseSummaryResponse {
             val promise = promiseDetail.promise
-            val targetVerificationCount = promise.currentTargetVerificationCount()
             val isMine = promiseDetail.authorUserId == viewerUserId
+
+            // 남은 수정 횟수는 공약을 수정할 수 있는 작성자에게만 보여 준다.
+            val remainingRevisionCount = if (isMine) {
+                Promise.MAX_REVISIONS - promise.revisionCount
+            } else {
+                null
+            }
 
             return PromiseSummaryResponse(
                 promiseId = promise.id,
@@ -46,14 +52,11 @@ class PromiseSummaryResponse private constructor(
                 groupId = promiseDetail.groupId,
                 groupName = promiseDetail.groupName,
                 isMine = isMine,
-                verificationCount = verificationStatistics.verificationCount,
-                targetVerificationCount = targetVerificationCount,
-                achievementRate = Promise.achievementRate(
-                    verificationStatistics.achievedVerificationCount,
-                    targetVerificationCount,
-                ),
-                currentStreakDays = verificationStatistics.currentStreakDays,
-                remainingRevisionCount = if (isMine) Promise.MAX_REVISIONS - promise.revisionCount else null,
+                verificationCount = verificationStatistics.verificationCount(),
+                targetVerificationCount = promise.currentTargetVerificationCount(),
+                achievementRate = verificationStatistics.achievementRate(),
+                currentStreakDays = verificationStatistics.currentStreakDays(),
+                remainingRevisionCount = remainingRevisionCount,
             )
         }
     }

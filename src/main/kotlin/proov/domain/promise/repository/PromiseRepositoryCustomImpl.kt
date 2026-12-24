@@ -1,26 +1,26 @@
 package proov.domain.promise.repository
 
-import com.querydsl.core.types.dsl.BooleanExpression
-import com.querydsl.core.types.dsl.StringPath
+import proov.domain.promise.entity.QPromise
+import proov.domain.promise.dto.projection.QGroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import com.querydsl.jpa.JPAExpressions
+import com.querydsl.core.types.dsl.StringPath
+import com.querydsl.core.types.dsl.BooleanExpression
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
+import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.PromiseDetailProjection
+import proov.domain.promise.dto.projection.QPromiseDailyVerificationCountProjection
+import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.QPromiseDetailProjection
 import com.querydsl.jpa.JPQLQueryFactory
-import java.time.Instant
-import java.time.LocalDate
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
-import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
-import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
-import proov.domain.promise.dto.projection.PromiseDetailProjection
-import proov.domain.promise.dto.projection.QGroupMemberRecordCountsProjection
-import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
-import proov.domain.promise.dto.projection.QPromiseDetailProjection
-import proov.domain.promise.dto.projection.QVerificationDateCountProjection
-import proov.domain.promise.entity.QPromise
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.entity.QVerification.Companion.verification
+import java.time.Instant
 
 class PromiseRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
@@ -161,7 +161,17 @@ class PromiseRepositoryCustomImpl(
         val ownerMembership = QGroupMember("ownerMembership")
         val viewerMembership = QGroupMember("viewerMembership")
 
-        return queryFactory.select(QPromiseDetailProjection(promise, group.id, group.name, user.id, user.nickname, user.timeZone))
+        return queryFactory
+            .select(
+                QPromiseDetailProjection(
+                    promise,
+                    group.id,
+                    group.name,
+                    user.id,
+                    user.nickname,
+                    user.timeZone,
+                ),
+            )
             .from(promise)
             .join(ownerMembership).on(ownerMembership.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(ownerMembership.groupId))
@@ -174,19 +184,25 @@ class PromiseRepositoryCustomImpl(
             .fetchOne()
     }
 
-    // 공약에 남긴 인증을 인증할 때 저장한 날짜별로 센다. 날짜를 시간대로 다시 계산하지 않으므로 작성자가 시간대를 옮겨도 결과가 같다.
-    override fun findVerificationCountsByDate(
+    // 저장한 날짜를 시간대로 다시 계산하지 않으므로 작성자가 시간대를 옮겨도 결과가 같다.
+    override fun countDailyVerifications(
         promiseId: String,
-    ): Map<LocalDate, Long> {
-        val verificationCount = verification.id.count()
-
+    ): List<PromiseDailyVerificationCountProjection> {
         return queryFactory
-            .select(QVerificationDateCountProjection(verification.authorLocalDate, verificationCount))
+            .select(
+                QPromiseDailyVerificationCountProjection(
+                    verification.promiseId,
+                    verification.authorLocalDate,
+                    verification.id.count(),
+                ),
+            )
             .from(verification)
             .where(verification.promiseId.eq(promiseId))
-            .groupBy(verification.authorLocalDate)
+            .groupBy(
+                verification.promiseId,
+                verification.authorLocalDate,
+            )
             .fetch()
-            .associate { it.authorLocalDate to it.verificationCount }
     }
 
     // 주어진 공약 ID가 이 참여가 작성한 공약인지 확인한다. 인증과 받은 응원은 모두 공약 ID로 이어져 같은 조건을 쓴다.

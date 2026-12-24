@@ -1,11 +1,64 @@
 package proov.domain.promise.dto
 
-// 공약에 남긴 누적 인증 수, 달성률에 넣는 인증 수, 작성자 시간대의 오늘 인증 수, 작성자 시간대 날짜로 센 현재 연속 인증 일수와 이번 주 달성 일수다.
-// 달성률에 넣는 인증 수는 하루는 하루 목표 횟수까지, 한 주(월~일)는 그 주 목표까지만 센 수라 누적 인증 수보다 작을 수 있다.
-data class PromiseVerificationStatistics(
-    val verificationCount: Long,
-    val achievedVerificationCount: Long,
-    val todayVerificationCount: Long,
-    val currentStreakDays: Int,
-    val thisWeekAchievedDays: Int,
-)
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
+import proov.domain.promise.entity.Promise
+import proov.domain.promise.policy.PromiseAchievementPolicy
+import proov.domain.verification.policy.VerificationStreakPolicy
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+// 공약 하나의 날짜별 인증으로 공약 상세 화면의 지표를 계산한다. 날짜는 인증할 때 저장한 작성자 날짜이고, 오늘도 작성자 시간대로 정한다.
+class PromiseVerificationStatistics private constructor(
+    private val promise: Promise,
+    private val today: LocalDate,
+    private val verificationCountsByDate: Map<LocalDate, Long>,
+) {
+    companion object {
+        fun of(
+            promise: Promise,
+            today: LocalDate,
+            dailyVerificationCounts: List<PromiseDailyVerificationCountProjection>,
+        ): PromiseVerificationStatistics {
+            val verificationCountsByDate = dailyVerificationCounts.associate { it.authorLocalDate to it.verificationCount }
+
+            return PromiseVerificationStatistics(promise, today, verificationCountsByDate)
+        }
+    }
+
+    // 공약 설정을 바꾸기 전 기록까지 모두 센다.
+    fun verificationCount(): Long {
+        return verificationCountsByDate.values.sum()
+    }
+
+    // 하루 목표와 주간 목표를 넘긴 인증은 넣지 않는다. 수정 전 인증도 지금 설정의 목표로 센다.
+    fun achievementRate(): Int {
+        val achievedVerificationCount = PromiseAchievementPolicy.achievedVerificationCount(
+            startsOn = promise.startsOn,
+            endsOn = promise.endsOn,
+            weeklyTargetDays = promise.weeklyTargetDays,
+            dailyTargetCount = promise.dailyTargetCount,
+            verificationCountsByDate = verificationCountsByDate,
+        )
+        val targetVerificationCount = promise.currentTargetVerificationCount()
+
+        return Promise.achievementRate(achievedVerificationCount, targetVerificationCount)
+    }
+
+    fun todayVerificationCount(): Long {
+        return verificationCountsByDate[today] ?: 0L
+    }
+
+    // 같은 날 여러 번 인증해도 하루로 센다.
+    fun currentStreakDays(): Int {
+        return VerificationStreakPolicy.currentStreakDays(verificationCountsByDate.keys, today)
+    }
+
+    // 이번 주는 홈 달력과 같이 월요일부터다. 하루 목표 횟수를 모두 채운 날만 달성한 날로 센다.
+    fun thisWeekAchievedDays(): Int {
+        val monday = today.with(DayOfWeek.MONDAY)
+
+        return verificationCountsByDate.count { (date, verificationCount) ->
+            date in monday..today && verificationCount >= promise.dailyTargetCount
+        }
+    }
+}
