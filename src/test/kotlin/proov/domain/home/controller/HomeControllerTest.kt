@@ -150,18 +150,90 @@ class HomeControllerTest(
             }
         }
 
-        context("GET /api/v1/home/weekly-achievement") {
-            test("공약이 없으면 이번 주 월요일과 일요일, 0을 받는다") {
-                val response = weeklyAchievement(createUser())
+        context("GET /api/v1/home/achievements") {
+            test("공약이 없으면 조회한 기간의 모든 날짜를 0으로 받는다") {
+                val response = achievement(createUser())
 
-                response.properties().map { it.key }.toSet() shouldBe setOf("weekStartsOn", "weekEndsOn", "promiseCount", "averageAchievementRate")
-                response.path("weekStartsOn").asString() shouldBe "2026-12-14"
-                response.path("weekEndsOn").asString() shouldBe "2026-12-20"
+                response.properties().map { it.key }.toSet() shouldBe setOf("startDate", "endDate", "promiseCount", "averageAchievementRate", "days")
+                response.path("startDate").asString() shouldBe "2026-12-14"
+                response.path("endDate").asString() shouldBe "2026-12-20"
                 response.path("promiseCount").asInt() shouldBe 0
                 response.path("averageAchievementRate").asInt() shouldBe 0
+                response.path("days").first().properties().map { it.key }.toSet() shouldBe
+                    setOf("date", "totalPromiseCount", "pendingPromiseCount", "completedPromiseCount")
+                dayCounts(response) shouldBe (0L..6L).map { DayCounts(monday.plusDays(it), 0, 0, 0) }
             }
 
-            test("그 주에 기간이 걸치는 공약의 달성률만 평균해 반올림한다") {
+            test("날짜마다 그날 진행하는 공약을 인증 전과 완료로 나누어 센다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+
+                // 하루 두 번이 목표인 공약은 월요일에 한 번, 화요일에 두 번 인증한다. 화요일만 완료다.
+                val twiceADay = createPromise(groupMemberId, monday, monday.plusDays(6), dailyTargetCount = 2)
+                createVerification(twiceADay, noon(monday))
+                repeat(2) { createVerification(twiceADay, noon(monday.plusDays(1))) }
+
+                // 화요일에 시작해 목요일에 끝나는 공약은 시작일과 종료일에 인증한다.
+                val threeDays = createPromise(groupMemberId, monday.plusDays(1), monday.plusDays(3))
+                createVerification(threeDays, noon(monday.plusDays(1)))
+                createVerification(threeDays, noon(monday.plusDays(3)))
+
+                dayCounts(achievement(userId)) shouldBe listOf(
+                    DayCounts(monday, total = 1, pending = 1, completed = 0),
+                    DayCounts(monday.plusDays(1), total = 2, pending = 0, completed = 2),
+                    DayCounts(monday.plusDays(2), total = 2, pending = 2, completed = 0),
+                    DayCounts(monday.plusDays(3), total = 2, pending = 1, completed = 1),
+                    DayCounts(monday.plusDays(4), total = 1, pending = 1, completed = 0),
+                    DayCounts(monday.plusDays(5), total = 1, pending = 1, completed = 0),
+                    DayCounts(monday.plusDays(6), total = 1, pending = 1, completed = 0),
+                )
+            }
+
+            test("지난주를 조회하면 그 주 일요일까지의 인증으로만 달성률을 계산한다") {
+                val userId = createUser()
+                val lastMonday = monday.minusDays(7)
+
+                // 2주 동안 매일이 목표라 전체 목표는 14회다. 지난주에 7일, 이번 주에 월요일부터 수요일까지 3일 인증한다.
+                val promiseId = createPromise(joinGroup(createGroup(), userId), lastMonday, monday.plusDays(6))
+                createDailyVerifications(promiseId, lastMonday, 10)
+
+                val lastWeek = achievement(userId, lastMonday, monday.minusDays(1))
+                lastWeek.path("startDate").asString() shouldBe "2026-12-07"
+                lastWeek.path("averageAchievementRate").asInt() shouldBe 50
+                dayCounts(lastWeek).map { it.completed } shouldBe List(7) { 1 }
+
+                // 이번 주는 지난주 인증까지 누적해 10 / 14로 71%다.
+                val thisWeek = achievement(userId)
+                thisWeek.path("averageAchievementRate").asInt() shouldBe 71
+                dayCounts(thisWeek).map { it.completed } shouldBe listOf(1, 1, 1, 0, 0, 0, 0)
+            }
+
+            test("하루부터 달을 넘기는 31일까지 조회할 수 있다") {
+                val userId = createUser()
+
+                dayCounts(achievement(userId, today, today)).map { it.date } shouldBe listOf(today)
+
+                val month = dayCounts(achievement(userId, monday, monday.plusDays(30)))
+                month.map { it.date } shouldBe (0L..30L).map { monday.plusDays(it) }
+            }
+
+            test("기간이 31일을 넘거나 뒤집혔거나 날짜가 없거나 형식이 틀리면 400으로 응답한다") {
+                val userId = createUser()
+
+                listOf(
+                    "?startDate=2026-12-14&endDate=2027-01-14",
+                    "?startDate=2026-12-14&endDate=2026-12-13",
+                    "?startDate=2026-12-14",
+                    "?endDate=2026-12-14",
+                    "?startDate=2026-12-14&endDate=20261220",
+                ).forEach { query ->
+                    val response = request("/api/v1/home/achievements$query", userId)
+                    response.status shouldBe 400
+                    jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "INVALID_INPUT"
+                }
+            }
+
+            test("조회 기간에 걸치는 공약의 달성률만 평균해 반올림한다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
 
@@ -176,7 +248,7 @@ class HomeControllerTest(
                 createPromise(groupMemberId, monday.plusDays(6), monday.plusDays(12))
 
                 // (57 + 0) / 2 = 28.5를 반올림한다.
-                val response = weeklyAchievement(userId)
+                val response = achievement(userId)
                 response.path("promiseCount").asInt() shouldBe 2
                 response.path("averageAchievementRate").asInt() shouldBe 29
             }
@@ -195,7 +267,7 @@ class HomeControllerTest(
                 repeat(2) { createDailyVerifications(overAchieved, monday, 3) }
 
                 // (42 + 100) / 2 = 71이다.
-                weeklyAchievement(userId).path("averageAchievementRate").asInt() shouldBe 71
+                achievement(userId).path("averageAchievementRate").asInt() shouldBe 71
             }
 
             test("첫날 전체 목표만큼 인증해도 하루 목표 횟수까지만 달성률에 넣는다") {
@@ -207,7 +279,7 @@ class HomeControllerTest(
                 val promiseId = createPromise(groupMemberId, monday, monday.plusDays(27), weeklyTargetDays = 3)
                 repeat(12) { createVerification(promiseId, noon(monday)) }
 
-                weeklyAchievement(userId).path("averageAchievementRate").asInt() shouldBe 8
+                achievement(userId).path("averageAchievementRate").asInt() shouldBe 8
             }
 
             test("한 주는 월요일부터 일요일까지로 나누고 그 주 목표까지만 달성률에 넣는다") {
@@ -228,38 +300,17 @@ class HomeControllerTest(
                 // 시작일부터 7일씩 묶으면 3 / 14로 21%, 일요일부터 한 주로 묶으면 6 / 14로 43%가 된다.
                 createDailyVerifications(promiseId, lastWednesday, 7)
 
-                weeklyAchievement(userId).path("averageAchievementRate").asInt() shouldBe 36
+                achievement(userId).path("averageAchievementRate").asInt() shouldBe 36
             }
 
-            test("일요일에서 월요일로 넘어가는 회원 시간대의 자정에 이번 주가 바뀐다") {
-                val userId = createUser()
-                createPromise(joinGroup(createGroup(), userId), monday.minusDays(7), monday.plusDays(20))
-
-                clock.reset(Instant.parse("2026-12-20T14:59:59.999999Z"))
-                weeklyAchievement(userId).path("weekStartsOn").asString() shouldBe "2026-12-14"
-
-                clock.advance(Duration.ofNanos(1_000))
-                val newWeek = weeklyAchievement(userId)
-                newWeek.path("weekStartsOn").asString() shouldBe "2026-12-21"
-                newWeek.path("weekEndsOn").asString() shouldBe "2026-12-27"
-            }
-
-            test("같은 시각이라도 회원마다 자기 시간대의 이번 주를 받는다") {
-                val seoulUserId = createUser()
-                val losAngelesUserId = createUser(ZoneId.of("America/Los_Angeles"))
-
-                // 서울은 일요일 23시 직후라 이미 다음 주 월요일이고 로스앤젤레스는 아직 일요일 아침이다.
-                clock.reset(Instant.parse("2026-12-20T15:30:00Z"))
-                weeklyAchievement(seoulUserId).path("weekStartsOn").asString() shouldBe "2026-12-21"
-                weeklyAchievement(losAngelesUserId).path("weekStartsOn").asString() shouldBe "2026-12-14"
-            }
-
-            test("종료된 모임, 나간 모임, 삭제된 공약, 다른 회원의 공약은 평균에서 뺀다") {
+            test("종료된 모임, 나간 모임, 삭제된 공약과 인증, 다른 회원의 공약은 달성률과 날짜별 수에서 뺀다") {
                 val userId = createUser()
                 val friendId = createUser()
                 val groupId = createGroup()
                 val groupMemberId = joinGroup(groupId, userId)
-                createVerification(createPromise(groupMemberId, monday, monday.plusDays(6)))
+                val promiseId = createPromise(groupMemberId, monday, monday.plusDays(6))
+                createVerification(promiseId)
+                softDelete(Verification::class.java, createVerification(promiseId, noon(monday)))
 
                 val deletedPromise = createPromise(groupMemberId, monday, monday.plusDays(6))
                 softDelete(Promise::class.java, deletedPromise)
@@ -275,9 +326,11 @@ class HomeControllerTest(
                 softDelete(Group::class.java, deletedGroupId)
 
                 // 남은 공약은 목표 7회 중 1회라 14%다.
-                val response = weeklyAchievement(userId)
+                val response = achievement(userId)
                 response.path("promiseCount").asInt() shouldBe 1
                 response.path("averageAchievementRate").asInt() shouldBe 14
+                dayCounts(response).map { it.total } shouldBe List(7) { 1 }
+                dayCounts(response).map { it.completed } shouldBe listOf(0, 0, 1, 0, 0, 0, 0)
             }
 
             test("공약 수와 상관없이 SQL 세 번으로 읽고 공약이 없으면 날짜별 인증 수를 읽지 않는다") {
@@ -285,18 +338,18 @@ class HomeControllerTest(
                 val groupMemberId = joinGroup(createGroup(), userId)
                 repeat(10) { createVerification(createPromise(groupMemberId, monday, monday.plusDays(6))) }
 
-                // 회원, 공약, 달성률 상한에 쓰는 날짜별 인증 수를 한 번씩 읽는다.
-                statementCount { weeklyAchievement(userId).path("promiseCount").asInt() shouldBe 10 } shouldBe 3L
+                // 회원, 공약, 날짜별 인증 수를 한 번씩 읽는다.
+                statementCount { achievement(userId).path("promiseCount").asInt() shouldBe 10 } shouldBe 3L
 
                 // 공약이 없으면 회원과 공약만 읽는다.
                 val userWithoutPromiseId = createUser()
                 statementCount {
-                    weeklyAchievement(userWithoutPromiseId).path("promiseCount").asInt() shouldBe 0
+                    achievement(userWithoutPromiseId).path("promiseCount").asInt() shouldBe 0
                 } shouldBe 2L
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
-                assertUnauthorized("/api/v1/home/weekly-achievement")
+                assertUnauthorized("/api/v1/home/achievements?startDate=2026-12-14&endDate=2026-12-20")
             }
         }
     }
@@ -339,10 +392,26 @@ class HomeControllerTest(
         return data("/api/v1/home/today-verification", userId)
     }
 
-    private fun weeklyAchievement(
+    // 기간을 넘기지 않으면 이번 주 월요일부터 일요일까지 조회한다.
+    private fun achievement(
         userId: String,
+        startDate: LocalDate = monday,
+        endDate: LocalDate = monday.plusDays(6),
     ): JsonNode {
-        return data("/api/v1/home/weekly-achievement", userId)
+        return data("/api/v1/home/achievements?startDate=$startDate&endDate=$endDate", userId)
+    }
+
+    private fun dayCounts(
+        response: JsonNode,
+    ): List<DayCounts> {
+        return response.path("days").values().map {
+            DayCounts(
+                date = LocalDate.parse(it.path("date").asString()),
+                total = it.path("totalPromiseCount").asInt(),
+                pending = it.path("pendingPromiseCount").asInt(),
+                completed = it.path("completedPromiseCount").asInt(),
+            )
+        }
     }
 
     private fun statementCount(
@@ -457,4 +526,11 @@ class HomeControllerTest(
     ): Instant {
         return date.atTime(12, 0).atZone(seoul).toInstant()
     }
+
+    private data class DayCounts(
+        val date: LocalDate,
+        val total: Int,
+        val pending: Int,
+        val completed: Int,
+    )
 }
