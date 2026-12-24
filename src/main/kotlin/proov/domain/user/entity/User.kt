@@ -136,8 +136,8 @@ class User(
         this.timeZone = timeZone
     }
 
-    // 같은 시각을 이 회원의 시간대 날짜로 바꾼다. 시간대를 정하지 않은 회원은 기본 시간대를 쓴다.
-    fun todayAt(
+    // 해당 시각이 이 회원의 시간대로 며칠인지 구한다. 시간대를 정하지 않은 회원은 기본 시간대를 쓴다.
+    fun localDateAt(
         instant: Instant,
     ): LocalDate {
         return instant.atZone(timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()

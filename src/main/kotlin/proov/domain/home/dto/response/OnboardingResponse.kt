@@ -14,7 +14,9 @@ class OnboardingResponse private constructor(
         fun of(
             nextOnboardingStep: OnboardingStep?,
         ): OnboardingResponse {
-            return OnboardingResponse(nextOnboardingStep == null, nextOnboardingStep)
+            val onboardingCompleted = nextOnboardingStep == null
+
+            return OnboardingResponse(onboardingCompleted, nextOnboardingStep)
         }
     }
 }
