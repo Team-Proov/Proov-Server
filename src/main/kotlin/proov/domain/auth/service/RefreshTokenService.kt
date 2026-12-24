@@ -103,6 +103,15 @@ class RefreshTokenService(
         )
     }
 
+    // 탈퇴하는 회원의 모든 기기 세션을 폐기한다. 이미 발급한 Access Token도 다음 요청의 세션 확인에서 거절된다. 회원탈퇴의 트랜잭션에 참여한다.
+    @Transactional
+    fun revokeAllSessions(
+        userId: String,
+        revokedAt: Instant,
+    ) {
+        refreshTokenRepository.revokeAllByUserId(userId, revokedAt)
+    }
+
     private fun lockRefreshToken(
         refreshTokenValue: String,
     ): RefreshToken? {
@@ -143,14 +152,5 @@ class RefreshTokenService(
         )
 
         return TokenResponse.from(accessToken, refreshToken)
-    }
-
-    // 탈퇴하는 회원의 모든 기기 세션을 폐기한다. 이미 발급한 Access Token도 다음 요청의 세션 확인에서 거절된다. 회원탈퇴의 트랜잭션에 참여한다.
-    @Transactional
-    fun revokeAllSessions(
-        userId: String,
-        revokedAt: Instant,
-    ) {
-        refreshTokenRepository.revokeAllByUserId(userId, revokedAt)
     }
 }
