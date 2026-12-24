@@ -2,6 +2,7 @@ package proov.domain.verification.service
 
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.verification.dto.command.CreateVerificationCommand
@@ -9,7 +10,6 @@ import proov.domain.verification.dto.command.GetMyVerificationsCommand
 import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.VerificationDetailProjection
-import proov.domain.verification.dto.projection.VerificationLocalDateProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.Verification
 import proov.domain.verification.repository.VerificationRepository
@@ -23,24 +23,25 @@ import java.time.LocalDate
 class VerificationService(
     private val verificationRepository: VerificationRepository,
 ) {
-    // 여러 공약의 인증을 저장된 작성자 날짜로 조회 기간 안에서 읽는다. 대상 공약이 없으면 조회를 생략한다.
-    fun getVerificationLocalDates(
-        promiseIds: List<String>,
-        period: ClosedRange<LocalDate>,
-    ): List<VerificationLocalDateProjection> {
-        if (promiseIds.isEmpty()) {
-            return emptyList()
-        }
-
-        return verificationRepository.findVerificationLocalDates(promiseIds, period.start, period.endInclusive)
-    }
-
     // 회원이 진행 중인 모임에서 작성자 날짜 기준으로 해당 날짜에 한 번 이상 인증한 공약 수를 센다.
     fun countVerifiedPromisesOn(
         userId: String,
         date: LocalDate,
     ): Long {
         return verificationRepository.countVerifiedPromisesOn(userId, date)
+    }
+
+    // 여러 공약에 해당 날짜까지 남긴 인증을 날짜별로 센다. 홈의 날짜별 완료 여부와 달성률 계산에 쓴다.
+    fun countDailyVerificationsUntil(
+        promiseIds: List<String>,
+        endDate: LocalDate,
+    ): List<PromiseDailyVerificationCountProjection> {
+        // 대상 공약이 없으면 조회를 보내지 않는다.
+        if (promiseIds.isEmpty()) {
+            return emptyList()
+        }
+
+        return verificationRepository.countDailyVerificationsUntil(promiseIds, endDate)
     }
 
     @Transactional

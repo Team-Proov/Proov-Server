@@ -9,17 +9,14 @@ class HomeTodayVerificationResponse private constructor(
     val today: LocalDate,
 
     @field:Schema(description = "오늘 한 번 이상 인증한 공약 수")
-    val verifiedPromiseCount: Int,
+    val verifiedPromiseCount: Long,
 ) {
     companion object {
         fun of(
             today: LocalDate,
             verifiedPromiseCount: Long,
         ): HomeTodayVerificationResponse {
-            return HomeTodayVerificationResponse(
-                today = today,
-                verifiedPromiseCount = verifiedPromiseCount.toInt(),
-            )
+            return HomeTodayVerificationResponse(today, verifiedPromiseCount)
         }
     }
 }

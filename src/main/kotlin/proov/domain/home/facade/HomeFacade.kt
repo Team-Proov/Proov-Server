@@ -1,18 +1,20 @@
 package proov.domain.home.facade
 
-import java.time.Clock
-import java.time.DayOfWeek
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.home.dto.command.HomePeriodCommand
+import proov.domain.home.dto.response.HomePeriodAchievementResponse
 import proov.domain.home.dto.response.HomePromiseListResponse
-import proov.domain.home.dto.command.GetHomePeriodCommand
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
-import proov.domain.home.dto.response.HomeWeeklyAchievementResponse
+import proov.domain.promise.dto.PromiseProgress
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
 import proov.domain.verification.service.VerificationService
+import java.time.Clock
+import java.time.LocalDate
 
-// 회원 확인과 홈 조회를 연결한다. 회원 시간대로 오늘을 정해 한 응답의 모든 집계가 같은 날짜 기준을 쓰게 한다.
+// 홈 화면의 조회를 회원, 공약, 인증 서비스에 연결한다.
 @Component
 class HomeFacade(
     private val userService: UserService,
@@ -20,41 +22,57 @@ class HomeFacade(
     private val verificationService: VerificationService,
     private val clock: Clock,
 ) {
-    // 오늘 날짜와 오늘 인증한 공약 수다. 공약을 읽지 않고 회원의 오늘 인증만 한 번에 읽는다.
     @Transactional(readOnly = true)
     fun getTodayVerification(
         userId: String,
     ): HomeTodayVerificationResponse {
-        // 여러 조회를 거치는 사이 자정이 지나도 한 요청의 오늘은 진입한 시각으로 한 번만 정한다.
-        val today = userService.getById(userId).todayAt(clock.instant())
+        // 오늘은 회원 시간대의 날짜로 정한다.
+        val user = userService.getById(userId)
+        val today = user.localDateAt(clock.instant())
         val verifiedPromiseCount = verificationService.countVerifiedPromisesOn(userId, today)
 
         return HomeTodayVerificationResponse.of(today, verifiedPromiseCount)
     }
 
-    // 이번 주는 회원 시간대의 오늘이 속한 월요일부터 일요일까지로 고정한다.
+    // 기간은 앱이 정해 보내고 인증에는 작성 당시의 날짜가 저장되어 있어 시간대를 변환하지 않는다.
     @Transactional(readOnly = true)
-    fun getWeeklyAchievement(
+    fun getPeriodAchievement(
         userId: String,
-    ): HomeWeeklyAchievementResponse {
-        // 여러 조회를 거치는 사이 자정이 지나도 한 요청의 오늘은 진입한 시각으로 한 번만 정한다.
-        val today = userService.getById(userId).todayAt(clock.instant())
-        val thisWeek = today.with(DayOfWeek.MONDAY)..today.with(DayOfWeek.SUNDAY)
+        command: HomePeriodCommand,
+    ): HomePeriodAchievementResponse {
+        // 탈퇴했거나 없는 회원의 토큰으로는 조회하지 않는다.
+        userService.getById(userId)
 
-        return HomeWeeklyAchievementResponse.from(thisWeek, promiseService.getUserPromisesWithVerificationCount(userId, thisWeek))
+        val promisesWithGroup = promiseService.getUserPromisesInPeriod(userId, command.startDate, command.endDate)
+        val promises = promisesWithGroup.map { it.promise }
+        val promiseProgresses = getPromiseProgressesUntil(promises, command.endDate)
+
+        return HomePeriodAchievementResponse.of(command.startDate, command.endDate, promiseProgresses)
     }
 
-    // 조회 기간은 앱이 정해 보낸다. 공약 카드마다 그 기간의 인증 수와 완료 여부를, 날짜마다 캘린더에 쓰는 인증 수를 함께 계산해 내려준다.
     @Transactional(readOnly = true)
     fun getPromises(
         userId: String,
-        command: GetHomePeriodCommand,
+        command: HomePeriodCommand,
     ): HomePromiseListResponse {
+        // 탈퇴했거나 없는 회원의 토큰으로는 조회하지 않는다.
         userService.getById(userId)
 
-        val promises = promiseService.getUserPromisesWithVerificationCount(userId, command.period)
-        val verifications = verificationService.getVerificationLocalDates(promises.map { it.promise.id }, command.period)
+        val promisesWithGroup = promiseService.getUserPromisesInPeriod(userId, command.startDate, command.endDate)
+        val promises = promisesWithGroup.map { it.promise }
+        val promiseProgresses = getPromiseProgressesUntil(promises, command.endDate)
 
-        return HomePromiseListResponse.from(command.period, promises, verifications)
+        return HomePromiseListResponse.of(command.startDate, command.endDate, promisesWithGroup, promiseProgresses)
+    }
+
+    // 지난 기간의 달성률이 이후 인증으로 바뀌지 않게 종료일까지의 인증만 센다.
+    private fun getPromiseProgressesUntil(
+        promises: List<Promise>,
+        endDate: LocalDate,
+    ): List<PromiseProgress> {
+        val promiseIds = promises.map { it.id }
+        val dailyVerificationCounts = verificationService.countDailyVerificationsUntil(promiseIds, endDate)
+
+        return PromiseProgress.listFrom(promises, dailyVerificationCounts)
     }
 }

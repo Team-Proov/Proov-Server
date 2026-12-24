@@ -2,14 +2,13 @@ package proov.domain.promise.service
 
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
-import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
 import proov.domain.group.entity.GroupMember
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.projection.PromiseWithGroupProjection
 import proov.domain.promise.entity.Promise
-import proov.domain.promise.policy.PromiseAchievementPolicy
 import proov.domain.promise.repository.PromiseRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -100,19 +99,13 @@ class PromiseService(
         return promiseRepository.findDeletionPreview(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 회원이 진행 중인 모임에서 작성한 공약 가운데 조회 기간과 겹치는 공약을 누적 인증 수와 함께 읽는다.
-    // 누적 인증 수는 달성률에 넣는 수라 하루 목표와 주간 목표까지만 센다. 홈 화면의 달성률에서 쓴다.
-    fun getUserPromisesWithVerificationCount(
+    // 회원이 진행 중인 모임에서 만든 공약 가운데 조회 기간과 하루라도 겹치는 공약을 최근에 만든 순서로 읽는다. 홈의 기간별 달성 현황과 공약 목록에서 쓴다.
+    fun getUserPromisesInPeriod(
         userId: String,
-        period: ClosedRange<LocalDate>,
-    ): List<PromiseVerificationCountProjection> {
-        val userPromises = promiseRepository.findUserPromisesWithVerificationCount(
-            userId,
-            period.start,
-            period.endInclusive,
-        )
-
-        return withAchievedVerificationCounts(userPromises)
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): List<PromiseWithGroupProjection> {
+        return promiseRepository.findUserPromisesInPeriod(userId, startDate, endDate)
     }
 
     fun getGroupIdForPromiseAuthor(
@@ -165,33 +158,5 @@ class PromiseService(
         groupMember: GroupMember,
     ): GroupMemberRecordCountsProjection {
         return promiseRepository.countGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId)
-    }
-
-    // 같은 날 여러 번 인증해도 달성률에는 하루 목표와 주간 목표까지만 넣는다. 공약들의 날짜별 인증 수를 한 번에 읽어 상한을 적용한 수를 채운다.
-    // 공약이 없으면 조회를 보내지 않는다.
-    private fun withAchievedVerificationCounts(
-        userPromises: List<PromiseVerificationCountProjection>,
-    ): List<PromiseVerificationCountProjection> {
-        if (userPromises.isEmpty()) {
-            return userPromises
-        }
-
-        val promiseIds = userPromises.map { it.promise.id }
-        val dailyCountsByPromise = promiseRepository.findDailyVerificationCounts(promiseIds).groupBy { it.promiseId }
-
-        return userPromises.map { userPromise ->
-            val promise = userPromise.promise
-            val verificationCountsByDate = dailyCountsByPromise[promise.id].orEmpty()
-                .associate { it.authorLocalDate to it.verificationCount }
-            val achievedVerificationCount = PromiseAchievementPolicy.achievedVerificationCount(
-                promise.startsOn,
-                promise.endsOn,
-                promise.weeklyTargetDays,
-                promise.dailyTargetCount,
-                verificationCountsByDate,
-            )
-
-            userPromise.copy(achievedVerificationCount = achievedVerificationCount)
-        }
     }
 }
