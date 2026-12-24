@@ -1,5 +1,6 @@
 package proov.domain.verification.repository
 
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
 import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
@@ -13,6 +14,12 @@ interface VerificationRepositoryCustom {
         userId: String,
         date: LocalDate,
     ): Long
+
+    // 여러 공약에 해당 날짜까지 남긴 인증을 공약과 작성자 날짜별로 센다. 인증이 없는 날은 결과에 없다.
+    fun countDailyVerificationsUntil(
+        promiseIds: List<String>,
+        endDate: LocalDate,
+    ): List<PromiseDailyVerificationCountProjection>
 
     // 인증 한 건을 공약, 모임, 작성자, 응원 집계와 함께 읽는다. 조회자가 같은 모임의 현재 참여자가 아니면 null이다.
     fun findVisibleDetail(

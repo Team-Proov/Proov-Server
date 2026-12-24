@@ -9,14 +9,11 @@ import com.querydsl.core.types.dsl.BooleanExpression
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
 import com.querydsl.jpa.JPQLQueryFactory
-import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
-import proov.domain.promise.dto.projection.PromiseVerificationCountProjection
-import proov.domain.promise.dto.projection.QPromiseDailyVerificationCountProjection
-import proov.domain.promise.dto.projection.QPromiseVerificationCountProjection
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
@@ -28,13 +25,13 @@ class PromiseRepositoryCustomImpl(
     // 인증이나 응원이 달린 공약을 하위 조회로 확인할 때 쓴다. 바깥 조회가 다루는 공약과 별칭이 겹치지 않게 따로 둔다.
     private val targetPromise = QPromise("targetPromise")
 
-    override fun findUserPromisesWithVerificationCount(
+    override fun findUserPromisesInPeriod(
         userId: String,
         periodStartsOn: LocalDate,
         periodEndsOn: LocalDate,
-    ): List<PromiseVerificationCountProjection> {
+    ): List<Promise> {
         return queryFactory
-            .select(QPromiseVerificationCountProjection(promise, group.id, group.name))
+            .select(promise)
             .from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
@@ -43,28 +40,6 @@ class PromiseRepositoryCustomImpl(
                 group.endedAt.isNull,
                 promise.startsOn.loe(periodEndsOn),
                 promise.endsOn.goe(periodStartsOn),
-            )
-            .orderBy(groupMember.id.desc(), promise.id.desc())
-            .fetch()
-    }
-
-    // (promise_id, author_local_date) 인덱스로 공약별 인증만 읽어 날짜마다 센다. 한 행이 공약 하나의 하루다.
-    override fun findDailyVerificationCounts(
-        promiseIds: List<String>,
-    ): List<PromiseDailyVerificationCountProjection> {
-        return queryFactory
-            .select(
-                QPromiseDailyVerificationCountProjection(
-                    verification.promiseId,
-                    verification.authorLocalDate,
-                    verification.id.count(),
-                ),
-            )
-            .from(verification)
-            .where(verification.promiseId.`in`(promiseIds))
-            .groupBy(
-                verification.promiseId,
-                verification.authorLocalDate,
             )
             .fetch()
     }
