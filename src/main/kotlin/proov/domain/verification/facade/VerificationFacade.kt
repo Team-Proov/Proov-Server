@@ -11,12 +11,12 @@ import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
 import proov.domain.verification.dto.response.MyVerificationListResponse
 import proov.domain.verification.dto.response.PromiseVerificationListResponse
 import proov.domain.verification.dto.response.VerificationCreatedResponse
+import proov.domain.verification.dto.response.VerificationStreakResponse
 import proov.domain.verification.dto.response.VerificationDetailResponse
 import proov.domain.verification.service.VerificationService
 import proov.global.common.time.TimeZones
 import java.time.Clock
 import java.time.temporal.ChronoUnit
-import proov.domain.verification.dto.response.VerificationStreakResponse
 
 @Component
 class VerificationFacade(
@@ -97,7 +97,9 @@ class VerificationFacade(
         // 지난 인증의 날짜는 인증할 때 저장한 값을 쓰므로 여기서 구한 시간대로 다시 계산하지 않는다.
         val today = requestedAt.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
-        return VerificationStreakResponse.from(verificationService.getVerificationStreak(userId, today))
+        val verificationStreak = verificationService.getVerificationStreak(userId, today)
+
+        return VerificationStreakResponse.from(verificationStreak)
     }
 
     // 인증 한 건의 상세다. 같은 모임의 현재 참여자만 볼 수 있고, 없는 인증과 모임 밖 회원은 같은 404로 응답한다.

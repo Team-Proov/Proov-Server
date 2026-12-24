@@ -4,6 +4,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
+import proov.domain.verification.dto.VerificationStreak
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
 import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
@@ -11,14 +12,13 @@ import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProj
 import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.Verification
+import proov.domain.verification.policy.VerificationStreakPolicy
 import proov.domain.verification.repository.VerificationRepository
 import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Instant
 import java.time.LocalDate
-import proov.domain.verification.dto.VerificationStreak
-import proov.domain.verification.policy.VerificationStreakPolicy
 
 @Service
 class VerificationService(
@@ -117,10 +117,10 @@ class VerificationService(
         // 회원이 시간대를 옮겨도 지난 인증의 날짜와 최고 기록은 달라지지 않는다.
         val verificationDates = verificationRepository.findVerificationDatesByUserId(userId)
 
-        return VerificationStreak(
-            VerificationStreakPolicy.currentStreakDays(verificationDates, today),
-            VerificationStreakPolicy.longestStreakDays(verificationDates),
-        )
+        val currentStreakDays = VerificationStreakPolicy.currentStreakDays(verificationDates, today)
+        val longestStreakDays = VerificationStreakPolicy.longestStreakDays(verificationDates)
+
+        return VerificationStreak(currentStreakDays, longestStreakDays)
     }
 
     fun getVerificationDetail(
