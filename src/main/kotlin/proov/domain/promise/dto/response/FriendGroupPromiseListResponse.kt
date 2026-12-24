@@ -2,7 +2,7 @@ package proov.domain.promise.dto.response
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.GroupPromiseAchievement
 
 @Schema(description = "모임의 친구의 공약 탭에 표시할 공약 목록")
 class FriendGroupPromiseListResponse private constructor(
@@ -14,7 +14,7 @@ class FriendGroupPromiseListResponse private constructor(
 ) {
     companion object {
         fun from(
-            promiseAchievements: List<GroupPromiseAchievementProjection>,
+            promiseAchievements: List<GroupPromiseAchievement>,
         ): FriendGroupPromiseListResponse {
             return FriendGroupPromiseListResponse(
                 promises = promiseAchievements.map(FriendPromise::from),
@@ -33,11 +33,11 @@ class FriendGroupPromiseListResponse private constructor(
     ) {
         companion object {
             fun from(
-                promiseAchievement: GroupPromiseAchievementProjection,
+                promiseAchievement: GroupPromiseAchievement,
             ): FriendPromise {
                 return FriendPromise(
                     card = PromiseCardResponse.from(promiseAchievement),
-                    cheeredToday = promiseAchievement.cheeredToday,
+                    cheeredToday = promiseAchievement.promise.cheeredToday,
                 )
             }
         }

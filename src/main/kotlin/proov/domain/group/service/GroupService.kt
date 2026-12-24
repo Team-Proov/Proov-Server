@@ -3,12 +3,13 @@ package proov.domain.group.service
 import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.dto.GroupPromiseAchievement
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.GroupPromiseProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
@@ -21,7 +22,6 @@ import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
-import proov.domain.promise.policy.PromiseAchievementPolicy
 import proov.global.common.pagination.CursorPage
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
@@ -243,34 +243,34 @@ class GroupService(
 
     fun getGroupPromiseAchievements(
         groupIds: List<String>,
-    ): List<GroupPromiseAchievementProjection> {
+    ): List<GroupPromiseAchievement> {
         // 빈 IN 조회를 보내지 않는다. 모임 목록이 비어 있으면 회원과 모임 조회 두 번으로 끝난다.
         if (groupIds.isEmpty()) {
             return emptyList()
         }
 
-        val promiseAchievements = groupRepository.findGroupPromiseAchievements(groupIds)
+        val groupPromises = groupRepository.findGroupPromises(groupIds)
 
-        return withAchievedVerificationCounts(promiseAchievements)
+        return getPromiseAchievements(groupPromises)
     }
 
-    fun getFriendPromiseCards(
+    fun getFriendPromiseAchievements(
         groupId: String,
         viewerUserId: String,
         cheerDate: LocalDate,
-    ): List<GroupPromiseAchievementProjection> {
-        val friendPromiseCards = groupRepository.findFriendPromiseCards(groupId, viewerUserId, cheerDate)
+    ): List<GroupPromiseAchievement> {
+        val friendPromises = groupRepository.findFriendPromises(groupId, viewerUserId, cheerDate)
 
-        return withAchievedVerificationCounts(friendPromiseCards)
+        return getPromiseAchievements(friendPromises)
     }
 
     fun getMyPromiseAchievements(
         groupId: String,
         viewerUserId: String,
-    ): List<GroupPromiseAchievementProjection> {
-        val myPromiseAchievements = groupRepository.findMyPromiseAchievements(groupId, viewerUserId)
+    ): List<GroupPromiseAchievement> {
+        val myPromises = groupRepository.findMyPromises(groupId, viewerUserId)
 
-        return withAchievedVerificationCounts(myPromiseAchievements)
+        return getPromiseAchievements(myPromises)
     }
 
     fun getTodayVerificationPage(
@@ -321,30 +321,17 @@ class GroupService(
         return groupMemberRepository.findById(groupMemberId).orElseThrow { CustomException(ErrorCode.GROUP_MEMBER_NOT_FOUND) }
     }
 
-    // 같은 날 여러 번 인증해도 달성률에는 하루 목표와 주간 목표까지만 넣는다. 공약들의 날짜별 인증 수를 한 번에 읽어 상한을 적용한 수를 채운다.
-    // 공약이 없으면 조회를 보내지 않는다.
-    private fun withAchievedVerificationCounts(
-        promiseAchievements: List<GroupPromiseAchievementProjection>,
-    ): List<GroupPromiseAchievementProjection> {
-        if (promiseAchievements.isEmpty()) {
-            return promiseAchievements
+    // 공약들의 인증을 날짜별로 한 번에 세어 달성률을 붙인다. 공약이 없으면 조회를 보내지 않는다.
+    private fun getPromiseAchievements(
+        promises: List<GroupPromiseProjection>,
+    ): List<GroupPromiseAchievement> {
+        if (promises.isEmpty()) {
+            return emptyList()
         }
 
-        val promiseIds = promiseAchievements.map { it.promiseId }
-        val dailyCountsByPromise = groupRepository.findDailyVerificationCounts(promiseIds).groupBy { it.promiseId }
+        val promiseIds = promises.map { it.promiseId }
+        val dailyVerificationCounts = groupRepository.countDailyVerifications(promiseIds)
 
-        return promiseAchievements.map { promiseAchievement ->
-            val verificationCountsByDate = dailyCountsByPromise[promiseAchievement.promiseId].orEmpty()
-                .associate { it.authorLocalDate to it.verificationCount }
-            val achievedVerificationCount = PromiseAchievementPolicy.achievedVerificationCount(
-                promiseAchievement.startsOn,
-                promiseAchievement.endsOn,
-                promiseAchievement.weeklyTargetDays,
-                promiseAchievement.dailyTargetCount,
-                verificationCountsByDate,
-            )
-
-            promiseAchievement.copy(achievedVerificationCount = achievedVerificationCount)
-        }
+        return GroupPromiseAchievement.listFrom(promises, dailyVerificationCounts)
     }
 }

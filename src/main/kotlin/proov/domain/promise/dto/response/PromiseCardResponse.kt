@@ -1,7 +1,7 @@
 package proov.domain.promise.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.GroupPromiseAchievement
 import java.time.LocalDate
 
 @Schema(description = "모임 화면의 공약 카드. 나의 공약 탭과 친구의 공약 탭이 같이 쓴다")
@@ -22,17 +22,19 @@ class PromiseCardResponse private constructor(
 ) {
     companion object {
         fun from(
-            promiseAchievement: GroupPromiseAchievementProjection,
+            promiseAchievement: GroupPromiseAchievement,
         ): PromiseCardResponse {
+            val promise = promiseAchievement.promise
+
             return PromiseCardResponse(
-                promiseId = promiseAchievement.promiseId,
-                promiseTitle = promiseAchievement.promiseTitle,
-                authorNickname = promiseAchievement.authorNickname,
-                weeklyTargetDays = promiseAchievement.weeklyTargetDays,
-                dailyTargetCount = promiseAchievement.dailyTargetCount,
-                startsOn = promiseAchievement.startsOn,
-                endsOn = promiseAchievement.endsOn,
-                achievementRate = promiseAchievement.achievementRate(),
+                promiseId = promise.promiseId,
+                promiseTitle = promise.promiseTitle,
+                authorNickname = promise.authorNickname,
+                weeklyTargetDays = promise.weeklyTargetDays,
+                dailyTargetCount = promise.dailyTargetCount,
+                startsOn = promise.startsOn,
+                endsOn = promise.endsOn,
+                achievementRate = promiseAchievement.achievementRate,
             )
         }
     }

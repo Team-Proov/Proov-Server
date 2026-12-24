@@ -1,8 +1,8 @@
 package proov.domain.group.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
+import proov.domain.group.dto.GroupPromiseAchievement
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.enums.GroupMemberRole
 import java.time.Instant
@@ -40,7 +40,7 @@ class GroupDetailResponse private constructor(
         fun from(
             groupSummary: JoinedGroupSummaryProjection,
             members: List<GroupMemberProfileProjection>,
-            promises: List<GroupPromiseAchievementProjection>,
+            promiseAchievements: List<GroupPromiseAchievement>,
         ): GroupDetailResponse {
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
@@ -48,7 +48,7 @@ class GroupDetailResponse private constructor(
                 ownerNickname = groupSummary.ownerNickname,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,
-                averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
+                averageAchievementRate = GroupPromiseAchievement.averageAchievementRate(promiseAchievements),
                 endedAt = groupSummary.endedAt,
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,

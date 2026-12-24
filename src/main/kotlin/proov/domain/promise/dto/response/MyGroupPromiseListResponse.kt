@@ -1,7 +1,7 @@
 package proov.domain.promise.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.GroupPromiseAchievement
 
 @Schema(description = "모임의 나의 공약 탭에 표시할 공약 목록")
 class MyGroupPromiseListResponse private constructor(
@@ -14,11 +14,11 @@ class MyGroupPromiseListResponse private constructor(
 ) {
     companion object {
         fun from(
-            myPromises: List<GroupPromiseAchievementProjection>,
+            promiseAchievements: List<GroupPromiseAchievement>,
         ): MyGroupPromiseListResponse {
             return MyGroupPromiseListResponse(
-                promises = myPromises.map(PromiseCardResponse::from),
-                promiseCount = myPromises.size,
+                promises = promiseAchievements.map(PromiseCardResponse::from),
+                promiseCount = promiseAchievements.size,
             )
         }
     }
