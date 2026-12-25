@@ -88,7 +88,7 @@ class GroupFacade(
         // 없는 모임과 현재 참여하지 않은 모임은 여기서 거절한다. 멤버와 공약은 권한 확인 뒤 읽는다.
         val groupSummary = groupService.getJoinedGroupSummary(userId, groupId)
         val memberProfiles = groupService.getGroupMemberProfiles(groupId)
-        // 화면 상단의 평균 달성률과 탭의 공약 개수에만 쓴다. 공약 카드는 탭별 목록 API가 반환한다.
+        // 화면 상단의 평균 달성률에만 쓴다. 공약 카드와 탭별 개수는 탭별 목록 API가 반환한다.
         val promiseAchievements = groupService.getGroupPromiseAchievements(listOf(groupId))
 
         return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements)

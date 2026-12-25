@@ -3,12 +3,13 @@ package proov.domain.group.service
 import java.time.Instant
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.dto.GroupPromiseAchievement
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.GroupPromiseProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
@@ -242,28 +243,34 @@ class GroupService(
 
     fun getGroupPromiseAchievements(
         groupIds: List<String>,
-    ): List<GroupPromiseAchievementProjection> {
+    ): List<GroupPromiseAchievement> {
         // 빈 IN 조회를 보내지 않는다. 모임 목록이 비어 있으면 회원과 모임 조회 두 번으로 끝난다.
         if (groupIds.isEmpty()) {
             return emptyList()
         }
 
-        return groupRepository.findGroupPromiseAchievements(groupIds)
+        val groupPromises = groupRepository.findGroupPromises(groupIds)
+
+        return getPromiseAchievements(groupPromises)
     }
 
-    fun getFriendPromiseCards(
+    fun getFriendPromiseAchievements(
         groupId: String,
         viewerUserId: String,
         cheerDate: LocalDate,
-    ): List<GroupPromiseAchievementProjection> {
-        return groupRepository.findFriendPromiseCards(groupId, viewerUserId, cheerDate)
+    ): List<GroupPromiseAchievement> {
+        val friendPromises = groupRepository.findFriendPromises(groupId, viewerUserId, cheerDate)
+
+        return getPromiseAchievements(friendPromises)
     }
 
     fun getMyPromiseAchievements(
         groupId: String,
         viewerUserId: String,
-    ): List<GroupPromiseAchievementProjection> {
-        return groupRepository.findMyPromiseAchievements(groupId, viewerUserId)
+    ): List<GroupPromiseAchievement> {
+        val myPromises = groupRepository.findMyPromises(groupId, viewerUserId)
+
+        return getPromiseAchievements(myPromises)
     }
 
     fun getTodayVerificationPage(
@@ -312,5 +319,19 @@ class GroupService(
         groupMemberId: String,
     ): GroupMember {
         return groupMemberRepository.findById(groupMemberId).orElseThrow { CustomException(ErrorCode.GROUP_MEMBER_NOT_FOUND) }
+    }
+
+    // 공약들의 인증을 날짜별로 한 번에 세어 달성률을 붙인다. 공약이 없으면 조회를 보내지 않는다.
+    private fun getPromiseAchievements(
+        promises: List<GroupPromiseProjection>,
+    ): List<GroupPromiseAchievement> {
+        if (promises.isEmpty()) {
+            return emptyList()
+        }
+
+        val promiseIds = promises.map { it.promiseId }
+        val dailyVerificationCounts = groupRepository.countDailyVerifications(promiseIds)
+
+        return GroupPromiseAchievement.listFrom(promises, dailyVerificationCounts)
     }
 }

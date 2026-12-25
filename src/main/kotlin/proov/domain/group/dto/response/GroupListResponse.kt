@@ -1,7 +1,7 @@
 package proov.domain.group.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.GroupPromiseAchievement
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import java.time.Instant
 
@@ -11,11 +11,16 @@ class GroupListResponse private constructor(
     companion object {
         fun from(
             summaries: List<JoinedGroupSummaryProjection>,
-            promises: List<GroupPromiseAchievementProjection>,
+            promiseAchievements: List<GroupPromiseAchievement>,
         ): GroupListResponse {
-            val promisesByGroup = promises.groupBy { it.groupId }
+            val achievementsByGroupId = promiseAchievements.groupBy { it.promise.groupId }
+            val groups = summaries.map { groupSummary ->
+                val groupAchievements = achievementsByGroupId[groupSummary.groupId].orEmpty()
 
-            return GroupListResponse(summaries.map { GroupSummary.from(it, promisesByGroup[it.groupId].orEmpty()) })
+                GroupSummary.from(groupSummary, groupAchievements)
+            }
+
+            return GroupListResponse(groups)
         }
     }
 
@@ -40,11 +45,11 @@ class GroupListResponse private constructor(
         companion object {
             fun from(
                 groupSummary: JoinedGroupSummaryProjection,
-                promises: List<GroupPromiseAchievementProjection>,
+                promiseAchievements: List<GroupPromiseAchievement>,
             ): GroupSummary {
                 // 종료된 모임은 공약을 읽지 않았으므로 0%로 보이지 않게 값을 비운다.
                 val averageAchievementRate = if (groupSummary.endedAt == null) {
-                    GroupPromiseAchievementProjection.averageAchievementRate(promises)
+                    GroupPromiseAchievement.averageAchievementRate(promiseAchievements)
                 } else {
                     null
                 }

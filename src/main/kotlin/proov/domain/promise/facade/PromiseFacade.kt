@@ -35,9 +35,10 @@ class PromiseFacade(
 
         // 응원을 저장할 때와 같은 회원 시간대의 오늘로 버튼 상태를 조회한다.
         val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
-        val friendPromises = groupService.getFriendPromiseCards(groupId, userId, requestedAt.atZone(timeZone).toLocalDate())
+        val today = requestedAt.atZone(timeZone).toLocalDate()
+        val promiseAchievements = groupService.getFriendPromiseAchievements(groupId, userId, today)
 
-        return FriendGroupPromiseListResponse.from(friendPromises)
+        return FriendGroupPromiseListResponse.from(promiseAchievements)
     }
 
     @Transactional(readOnly = true)
@@ -49,9 +50,9 @@ class PromiseFacade(
 
         // 없는 모임과 현재 참여하지 않은 모임은 똑같이 거절한 뒤 공약을 읽는다.
         groupService.getJoinedGroup(userId, groupId)
-        val myPromises = groupService.getMyPromiseAchievements(groupId, userId)
+        val promiseAchievements = groupService.getMyPromiseAchievements(groupId, userId)
 
-        return MyGroupPromiseListResponse.from(myPromises)
+        return MyGroupPromiseListResponse.from(promiseAchievements)
     }
 
     @Transactional
