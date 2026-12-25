@@ -372,7 +372,7 @@ class AuthControllerTest(
                     schemas.path("UpdateProfileRequest").path("properties").properties().map { it.key }
                         .shouldContainExactlyInAnyOrder("nickname", "timeZone")
                     schemas.path("UserProfileResponse").path("properties").properties().map { it.key }
-                        .shouldContainExactlyInAnyOrder("id", "nickname")
+                        .shouldContainExactlyInAnyOrder("id", "nickname", "timeZone")
                     schema.path("required").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("provider", "idToken", "loginToken")
                     schemas.path("SignUpRequest").path("required").toList().map { it.asString() }

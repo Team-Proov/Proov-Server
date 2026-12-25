@@ -560,7 +560,7 @@ class UserControllerTest(
 
                 response.status shouldBe 200
                 val profile = data(response)
-                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname")
+                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "timeZone")
                 profile.path("id").asString() shouldBe userId
                 profile.path("nickname").asString() shouldBe "갱신 이름"
                 data(me(accessToken)).path("nickname").asString() shouldBe "갱신 이름"
@@ -767,11 +767,14 @@ class UserControllerTest(
             test("보낸 항목만 바꾸고 보내지 않은 닉네임과 시간대는 그대로 둔다") {
                 val accessToken = signUpAndGetAccessToken("zoned-account", "내 이름")
                 userRepository.findAll().single().timeZone shouldBe null
+                // 저장한 시간대가 없으면 날짜 계산에 쓰는 기본 시간대를 알려 준다.
+                data(me(accessToken)).path("timeZone").asString() shouldBe "Asia/Seoul"
 
                 // 시간대만 보내면 닉네임은 그대로다.
                 val zoned = updateProfile(accessToken, mapOf("timeZone" to "America/New_York"))
                 zoned.status shouldBe 200
                 data(zoned).path("nickname").asString() shouldBe "내 이름"
+                data(zoned).path("timeZone").asString() shouldBe "America/New_York"
                 userRepository.findAll().single().timeZone shouldBe ZoneId.of("America/New_York")
 
                 // 닉네임만 보내면 저장된 시간대는 그대로다.
@@ -779,6 +782,7 @@ class UserControllerTest(
                 val user = userRepository.findAll().single()
                 user.nickname shouldBe "바뀐 이름"
                 user.timeZone shouldBe ZoneId.of("America/New_York")
+                data(me(accessToken)).path("timeZone").asString() shouldBe "America/New_York"
             }
 
             test("바꿀 항목이 없거나 IANA 이름이 아닌 시간대는 거절하고 기존 값을 유지한다") {
