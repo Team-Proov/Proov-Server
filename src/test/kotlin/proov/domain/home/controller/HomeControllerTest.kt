@@ -383,7 +383,7 @@ class HomeControllerTest(
                 createPromise(groupMemberId, monday, monday.plusDays(6))
                 val response = getOnboarding(userId)
                 response.path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
-                response.path("onboardingCompleted").asBoolean() shouldBe false
+                response.path("isOnboardingCompleted").asBoolean() shouldBe false
             }
 
             test("온보딩을 마친 회원은 모임을 나가도 온보딩 단계를 다시 받지 않는다") {
@@ -393,12 +393,12 @@ class HomeControllerTest(
                 transaction.executeWithoutResult { entityManager.find(User::class.java, userId).completeOnboarding() }
 
                 val completed = getOnboarding(userId)
-                completed.path("onboardingCompleted").asBoolean() shouldBe true
+                completed.path("isOnboardingCompleted").asBoolean() shouldBe true
                 completed.path("nextOnboardingStep").isNull shouldBe true
 
                 softDelete(GroupMember::class.java, groupMemberId)
                 val afterLeaving = getOnboarding(userId)
-                afterLeaving.path("onboardingCompleted").asBoolean() shouldBe true
+                afterLeaving.path("isOnboardingCompleted").asBoolean() shouldBe true
                 afterLeaving.path("nextOnboardingStep").isNull shouldBe true
             }
 
