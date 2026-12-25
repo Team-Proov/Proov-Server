@@ -23,6 +23,6 @@ class UserFacade(
         // 서명과 nonce를 검증한 소셜 계정만 회원 생성 서비스에 전달한다.
         val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken, loginAttempt.nonceHash)
 
-        return userService.signUp(verifiedSocialAccount, command.nickname, loginAttempt.id)
+        return userService.signUp(verifiedSocialAccount, command.nickname, command.timeZone, loginAttempt.id)
     }
 }
