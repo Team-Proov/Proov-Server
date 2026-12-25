@@ -14,7 +14,10 @@ import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.mockk.clearMocks
 import io.mockk.every
+import jakarta.persistence.EntityManager
+import java.net.URI
 import java.sql.SQLException
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.Callable
@@ -31,23 +34,32 @@ import org.springframework.context.annotation.Import
 import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.http.RequestEntity
 import org.springframework.http.ResponseEntity
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.client.RestOperations
 import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
+import proov.config.FakeS3Config
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.repository.RefreshTokenRepository
+import proov.domain.s3.entity.Image
+import proov.domain.s3.enums.ImageContentType
+import proov.domain.s3.enums.ImageTargetType
 import proov.domain.user.component.AnonymousNicknameGenerator
 import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.entity.User
@@ -64,13 +76,17 @@ import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
 
 @ApplyExtension(SpringExtension::class)
-@Import(AdjustableClockConfig::class)
+@Import(AdjustableClockConfig::class, FakeS3Config::class)
+@TestPropertySource(properties = ["proov.s3.bucket=proov-test-images"])
 class UserControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val refreshTokenRepository: RefreshTokenRepository,
     @Autowired private val userService: UserService,
     @Autowired private val clock: AdjustableClock,
+    @Autowired private val transaction: TransactionTemplate,
+    @Autowired private val entityManager: EntityManager,
+    @Autowired private val database: JdbcTemplate,
 ) : IntegrationSpec() {
     @field:MockitoSpyBean
     private lateinit var userRepository: UserRepository
@@ -85,6 +101,7 @@ class UserControllerTest(
     private lateinit var anonymousNicknameGenerator: AnonymousNicknameGenerator
 
     private val tokens = OidcTokenFixture()
+    private var profileUserSequence = 0
 
     init {
         beforeTest {
@@ -550,7 +567,7 @@ class UserControllerTest(
 
                 response.status shouldBe 200
                 val profile = data(response)
-                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname")
+                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "profileImage")
                 profile.path("id").asString() shouldBe userId
                 profile.path("nickname").asString() shouldBe "갱신 이름"
                 data(me(accessToken)).path("nickname").asString() shouldBe "갱신 이름"
@@ -846,6 +863,235 @@ class UserControllerTest(
                 candidates.flatten().forEach { User.normalizeAndValidateNickname(it) shouldBe it }
             }
         }
+
+        // 프로필 사진은 가입 절차 없이 저장한 회원과 사진 기록으로 요청하고, 회원 ID를 JWT subject로 넣는다.
+        context("프로필 사진") {
+            context("GET /api/v1/users/me") {
+                test("프로필 사진을 설정하지 않았으면 profileImage를 null로 반환한다") {
+                    val userId = createUser()
+
+                    val profile = data(callMyProfile(HttpMethod.GET, userId))
+
+                    profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "profileImage")
+                    profile.path("id").asString() shouldBe userId
+                    profile.path("profileImage").isNull shouldBe true
+                }
+
+                test("내 프로필 사진의 ID와 조회 주소를 반환하고 다른 회원의 사진은 섞지 않는다") {
+                    val userId = createUser()
+                    val otherUserId = createUser()
+                    val imageId = createImage(userId)
+                    val otherImageId = createImage(otherUserId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageId)).status shouldBe 200
+                    callMyProfile(HttpMethod.PATCH, otherUserId, mapOf("imageId" to otherImageId)).status shouldBe 200
+
+                    val profileImage = data(callMyProfile(HttpMethod.GET, userId)).path("profileImage")
+
+                    profileImage.properties().map { it.key }.toSet() shouldBe setOf("imageId", "url")
+                    profileImage.path("imageId").asString() shouldBe imageId
+                    URI.create(profileImage.path("url").asString()).path shouldBe "/images/$userId/$imageId.jpg"
+                    data(callMyProfile(HttpMethod.GET, otherUserId)).path("profileImage").path("imageId").asString() shouldBe otherImageId
+                }
+            }
+
+            context("PATCH /api/v1/users/me") {
+                test("사진만 보내면 닉네임은 그대로 두고 프로필 사진을 연결해 변경 뒤 프로필을 반환한다") {
+                    val userId = createUser()
+                    val nickname = nicknameOf(userId)
+                    val imageId = createImage(userId)
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageId))
+
+                    response.status shouldBe 200
+                    data(response).path("nickname").asString() shouldBe nickname
+                    data(response).path("profileImage").path("imageId").asString() shouldBe imageId
+                    targetOf(imageId) shouldBe "PROFILE:$userId"
+                }
+
+                test("닉네임과 사진을 함께 보내면 한 번에 바꾼다") {
+                    val userId = createUser()
+                    val imageId = createImage(userId)
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("nickname" to "  새   이름 ", "imageId" to imageId))
+
+                    response.status shouldBe 200
+                    data(response).path("nickname").asString() shouldBe "새 이름"
+                    data(response).path("profileImage").path("imageId").asString() shouldBe imageId
+                    data(callMyProfile(HttpMethod.GET, userId)).path("nickname").asString() shouldBe "새 이름"
+                }
+
+                test("닉네임만 보내면 프로필 사진은 그대로 둔다") {
+                    val userId = createUser()
+                    val imageId = createImage(userId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageId)).status shouldBe 200
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("nickname" to "새 이름"))
+
+                    response.status shouldBe 200
+                    data(response).path("nickname").asString() shouldBe "새 이름"
+                    data(response).path("profileImage").path("imageId").asString() shouldBe imageId
+                }
+
+                test("새 사진으로 바꾸면 이전 사진은 정리 대상이 되고 같은 사진을 다시 보내도 성공한다") {
+                    val userId = createUser()
+                    val previousImageId = createImage(userId)
+                    val newImageId = createImage(userId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to previousImageId)).status shouldBe 200
+
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to newImageId)).status shouldBe 200
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to newImageId))
+
+                    response.status shouldBe 200
+                    data(response).path("profileImage").path("imageId").asString() shouldBe newImageId
+                    statusOf(previousImageId) shouldBe "DISCARDED"
+                    statusOf(newImageId) shouldBe "UPLOADED"
+                }
+
+                test("교체로 정리 대상이 된 이전 사진을 다시 보내면 404로 거절하고 현재 사진을 유지한다") {
+                    val userId = createUser()
+                    val previousImageId = createImage(userId)
+                    val currentImageId = createImage(userId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to previousImageId)).status shouldBe 200
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to currentImageId)).status shouldBe 200
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to previousImageId))
+
+                    assertError(response, ErrorCode.IMAGE_NOT_FOUND)
+                    statusOf(previousImageId) shouldBe "DISCARDED"
+                    targetOf(previousImageId) shouldBe null
+                    data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").path("imageId").asString() shouldBe currentImageId
+                }
+
+                test("발급 후 24시간이 지나도록 연결하지 않은 사진은 그 시각부터 404로 거절하고 닉네임도 바꾸지 않는다") {
+                    // DB가 마이크로초로 저장하므로 경계 시각이 반올림되지 않게 마이크로초 단위 시각에서 시작한다.
+                    clock.reset(Instant.parse("2026-12-12T03:00:00Z"))
+                    val userId = createUser()
+                    val nickname = nicknameOf(userId)
+                    val usableImageId = createImage(userId)
+                    val expiredImageId = createImage(userId)
+
+                    clock.advance(Image.UNATTACHED_RETENTION.minus(Duration.ofNanos(1_000)))
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to usableImageId)).status shouldBe 200
+                    clock.advance(Duration.ofNanos(1_000))
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("nickname" to "바뀌면 안 됨", "imageId" to expiredImageId))
+
+                    assertError(response, ErrorCode.IMAGE_NOT_FOUND)
+                    nicknameOf(userId) shouldBe nickname
+                    targetOf(expiredImageId) shouldBe null
+                    data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").path("imageId").asString() shouldBe usableImageId
+                }
+
+                test("resetImage가 true면 기본 이미지로 되돌리고 사진이 없는 회원이 다시 요청해도 성공한다") {
+                    val userId = createUser()
+                    val imageId = createImage(userId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageId)).status shouldBe 200
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("resetImage" to true))
+
+                    response.status shouldBe 200
+                    data(response).path("profileImage").isNull shouldBe true
+                    statusOf(imageId) shouldBe "DISCARDED"
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("resetImage" to true)).status shouldBe 200
+                    data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").isNull shouldBe true
+                }
+
+                test("닉네임과 resetImage를 함께 보내면 닉네임을 바꾸고 기본 이미지로 되돌린다") {
+                    val userId = createUser()
+                    val imageId = createImage(userId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageId)).status shouldBe 200
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("nickname" to "새 이름", "resetImage" to true))
+
+                    response.status shouldBe 200
+                    data(response).path("nickname").asString() shouldBe "새 이름"
+                    data(response).path("profileImage").isNull shouldBe true
+                    statusOf(imageId) shouldBe "DISCARDED"
+                    val profile = data(callMyProfile(HttpMethod.GET, userId))
+                    profile.path("nickname").asString() shouldBe "새 이름"
+                    profile.path("profileImage").isNull shouldBe true
+                }
+
+                test("사진 교체와 기본 이미지 복귀를 함께 보내거나 바꿀 항목이 없으면 400으로 거절한다") {
+                    val userId = createUser()
+                    val imageId = createImage(userId)
+                    val invalidBodies = listOf(
+                        mapOf("imageId" to imageId, "resetImage" to true),
+                        emptyMap<String, Any>(),
+                        mapOf("resetImage" to false),
+                        mapOf("nickname" to null, "imageId" to null),
+                    )
+
+                    for (body in invalidBodies) {
+                        assertError(callMyProfile(HttpMethod.PATCH, userId, body), ErrorCode.INVALID_INPUT)
+                    }
+                    targetOf(imageId) shouldBe null
+                }
+
+                test("쓸 수 없는 사진이면 사진 서비스의 오류로 거절하고 함께 보낸 닉네임도 바꾸지 않는다") {
+                    val userId = createUser()
+                    val otherUserId = createUser()
+                    val nickname = nicknameOf(userId)
+                    val otherUserImageId = createImage(otherUserId)
+                    val pendingImageId = createImage(userId, uploaded = false)
+                    val attachedImageId = createImage(userId)
+                    transaction.executeWithoutResult {
+                        entityManager.find(Image::class.java, attachedImageId).attachTo(ImageTargetType.VERIFICATION, "0000000000011")
+                    }
+                    val rejections = linkedMapOf(
+                        "not-tsid" to ErrorCode.IMAGE_NOT_FOUND,
+                        otherUserImageId to ErrorCode.IMAGE_NOT_FOUND,
+                        pendingImageId to ErrorCode.IMAGE_NOT_UPLOADED,
+                        attachedImageId to ErrorCode.IMAGE_ALREADY_ATTACHED,
+                    )
+
+                    rejections.forEach { (imageId, errorCode) ->
+                        val body = mapOf("nickname" to "바뀌면 안 됨", "imageId" to imageId)
+                        assertError(callMyProfile(HttpMethod.PATCH, userId, body), errorCode)
+                    }
+                    nicknameOf(userId) shouldBe nickname
+                    data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").isNull shouldBe true
+                    targetOf(otherUserImageId) shouldBe null
+                }
+
+                test("닉네임이 중복이면 함께 보낸 사진도 연결하지 않고 기존 프로필 사진을 유지한다") {
+                    val userId = createUser()
+                    val otherUserId = createUser()
+                    val currentImageId = createImage(userId)
+                    val newImageId = createImage(userId)
+                    callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to currentImageId)).status shouldBe 200
+
+                    val response = callMyProfile(HttpMethod.PATCH, userId, mapOf("nickname" to nicknameOf(otherUserId), "imageId" to newImageId))
+
+                    assertError(response, ErrorCode.NICKNAME_TAKEN)
+                    targetOf(newImageId) shouldBe null
+                    statusOf(currentImageId) shouldBe "UPLOADED"
+                    data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").path("imageId").asString() shouldBe currentImageId
+                }
+
+                test("같은 회원이 서로 다른 사진으로 동시에 바꿔도 프로필 사진은 한 장만 남는다") {
+                    val userId = createUser()
+                    val imageIds = listOf(createImage(userId), createImage(userId))
+
+                    parallelStatuses(
+                        { callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageIds[0])) },
+                        { callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageIds[1])) },
+                    ) shouldBe listOf(200, 200)
+                    imageIds.map { statusOf(it) }.toSet() shouldBe setOf("DISCARDED", "UPLOADED")
+                    val profileImageId = data(callMyProfile(HttpMethod.GET, userId)).path("profileImage").path("imageId").asString()
+                    statusOf(profileImageId) shouldBe "UPLOADED"
+                }
+
+                test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답하고 사진을 연결하지 않는다") {
+                    val userId = createUser()
+                    val imageId = createImage(userId)
+
+                    callMyProfile(HttpMethod.PATCH, null, mapOf("imageId" to imageId)).status shouldBe 401
+                    callMyProfile(HttpMethod.PATCH, "missing-user", mapOf("imageId" to imageId)).status shouldBe 401
+                    callMyProfile(HttpMethod.GET, "missing-user").status shouldBe 401
+                    targetOf(imageId) shouldBe null
+                }
+            }
+        }
     }
 
     private fun assertError(
@@ -1013,5 +1259,68 @@ class UserControllerTest(
                 header(HttpHeaders.AUTHORIZATION, authorization)
             }
         }.andReturn().response
+    }
+
+    // 내 프로필 API를 회원 ID만 담은 JWT로 호출한다. 회원 ID가 없으면 로그인하지 않은 요청이다.
+    private fun callMyProfile(
+        method: HttpMethod,
+        userId: String?,
+        body: Any? = null,
+    ): MockHttpServletResponse {
+        val builder = MockMvcRequestBuilders.request(method, "/api/v1/users/me")
+        if (userId != null) {
+            builder.with(jwt().jwt { it.subject(userId) })
+        }
+        if (body != null) {
+            builder.contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(body))
+        }
+
+        return mockMvc.perform(builder).andReturn().response
+    }
+
+    // 프로필 사진 테스트의 회원을 가입 API를 거치지 않고 저장한다.
+    private fun createUser(): String {
+        return transaction.execute {
+            val sequence = ++profileUserSequence
+            val user = User.create(SocialProvider.KAKAO, "profile-user-$sequence", "회원$sequence")
+            entityManager.persist(user)
+
+            user.id
+        }
+    }
+
+    // 업로드 완료 확인까지 끝난 사진 기록을 사진 API를 거치지 않고 만든다.
+    private fun createImage(
+        uploaderUserId: String,
+        uploaded: Boolean = true,
+    ): String {
+        return transaction.execute {
+            val image = Image.create(uploaderUserId, ImageContentType.JPEG, 1_000, clock.instant())
+            if (uploaded) {
+                image.markUploaded()
+            }
+            entityManager.persist(image)
+
+            image.id
+        }
+    }
+
+    private fun nicknameOf(
+        userId: String,
+    ): String? {
+        return database.queryForObject("select nickname from users where id = ?", String::class.java, userId)
+    }
+
+    // 사진이 연결된 대상을 "종류:ID"로 돌려준다. 연결되지 않았으면 null이다.
+    private fun targetOf(
+        imageId: String,
+    ): String? {
+        return database.queryForObject("select target_type || ':' || target_id from images where id = ?", String::class.java, imageId)
+    }
+
+    private fun statusOf(
+        imageId: String,
+    ): String? {
+        return database.queryForObject("select status from images where id = ?", String::class.java, imageId)
     }
 }
