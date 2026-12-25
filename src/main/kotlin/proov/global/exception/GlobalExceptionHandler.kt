@@ -179,7 +179,11 @@ class GlobalExceptionHandler {
         }
 
         return ResponseEntity.status(errorCode.status).headers(headers).body(
-            ErrorResponse.from(errorCode, errors, data = (exception as? CustomException)?.data),
+            ErrorResponse.from(
+                errorCode,
+                errors,
+                data = (exception as? CustomException)?.data,
+            ),
         )
     }
 

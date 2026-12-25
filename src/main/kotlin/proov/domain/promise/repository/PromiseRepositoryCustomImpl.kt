@@ -33,7 +33,10 @@ class PromiseRepositoryCustomImpl(
             .from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
-            .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerUserId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerUserId),
+            )
             .where(promise.id.eq(promiseId))
             .fetchOne()
     }
@@ -60,19 +63,6 @@ class PromiseRepositoryCustomImpl(
                 promise.id.eq(promiseId),
                 groupMember.userId.eq(authorId),
             )
-            .fetchOne()
-    }
-
-    // 인증 수 조회에 필요한 소속 모임 ID만 반환한다. 현재 회원의 참여 여부는 GroupService가 확인한다.
-    override fun findGroupIdByPromiseId(
-        promiseId: String,
-    ): String? {
-        return queryFactory
-            .select(group.id)
-            .from(promise)
-            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
-            .join(group).on(group.id.eq(groupMember.groupId))
-            .where(promise.id.eq(promiseId))
             .fetchOne()
     }
 

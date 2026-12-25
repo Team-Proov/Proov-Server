@@ -59,6 +59,7 @@ import proov.fixtures.OidcTokenFixture
 import proov.fixtures.signUpRequestFixture
 import proov.fixtures.UNISSUED_LOGIN_TOKEN
 import proov.global.auth.jwt.components.AccessTokenGenerator
+import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
@@ -529,7 +530,7 @@ class UserControllerTest(
         }
 
         test("서비스를 직접 호출해도 과도한 원문은 DB에 보내기 전에 거절한다") {
-            shouldThrow<proov.global.exception.CustomException> {
+            shouldThrow<CustomException> {
                 userService.isNicknameAvailable(" ".repeat(100) + "가")
             }.errorCode shouldBe ErrorCode.INVALID_INPUT
         }

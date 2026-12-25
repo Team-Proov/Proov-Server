@@ -846,10 +846,7 @@ class GroupControllerTest(
         }
 
         context("API별 초대 코드 요청 검증") {
-            listOf(
-                "/api/v1/groups/invitations",
-                "/api/v1/groups/{groupId}/members",
-            ).forEach { apiPath ->
+            listOf("/api/v1/groups/invitations", "/api/v1/groups/{groupId}/members").forEach { apiPath ->
                 test("$apiPath 요청은 코드 누락과 null, 빈 값, 과도한 길이, 형식 오류를 거절한다") {
                     val owner = createUser()
                     val viewer = createUser()

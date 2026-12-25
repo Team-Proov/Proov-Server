@@ -158,6 +158,9 @@ class GroupFacade(
         val group = groupService.getJoinedGroup(userId, groupId)
 
         // 모임 이름은 모임 도메인에서, 사라질 공약과 인증, 응원 수는 공약 도메인에서 읽어 합친다.
-        return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
+        return GroupLeavePreviewResponse.from(
+            group.name,
+            promiseService.countGroupMemberRecords(leavingGroupMember),
+        )
     }
 }

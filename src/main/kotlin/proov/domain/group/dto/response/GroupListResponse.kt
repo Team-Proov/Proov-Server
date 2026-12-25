@@ -15,7 +15,10 @@ class GroupListResponse private constructor(
         ): GroupListResponse {
             val promisesByGroup = promises.groupBy { it.groupId }
 
-            return GroupListResponse(summaries.map { GroupSummary.from(it, promisesByGroup[it.groupId].orEmpty()) })
+            return GroupListResponse(summaries.map { GroupSummary.from(
+                it,
+                promisesByGroup[it.groupId].orEmpty(),
+            ) })
         }
     }
 

@@ -85,7 +85,10 @@ class PromiseService(
         val promise = promiseRepository.findByIdForUpdate(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
 
         // 경과 시간과 무관하게 연결된 인증과 응원을 모두 숨긴다. 공약 삭제와 함께 롤백된다.
-        promiseRepository.deleteVerificationsAndCheersByPromiseId(promiseId, clock.instant())
+        promiseRepository.deleteVerificationsAndCheersByPromiseId(
+            promiseId,
+            clock.instant(),
+        )
 
         // JPA 삭제를 호출하면 엔티티의 @SQLDelete가 소프트 삭제와 버전 검증을 처리한다.
         promiseRepository.delete(promise)
@@ -135,12 +138,6 @@ class PromiseService(
         if (!promiseRepository.existsByIdAndViewerId(promiseId, userId)) {
             throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
         }
-    }
-
-    fun getPromiseGroupId(
-        promiseId: String,
-    ): String {
-        return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
     // 참여가 이 모임에 남긴 기록 수를 한 번의 SELECT로 읽으므로 서비스 트랜잭션을 별도로 열지 않는다.

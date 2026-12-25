@@ -36,7 +36,12 @@ class SwaggerConfig {
                     .description("Proov 서버 API 문서입니다.")
                     .version("v1"),
             )
-            .components(Components().addSecuritySchemes(BEARER_AUTH_SCHEME, bearerScheme()))
+            .components(
+                Components().addSecuritySchemes(
+                    BEARER_AUTH_SCHEME,
+                    bearerScheme(),
+                ),
+            )
             .addSecurityItem(SecurityRequirement().addList(BEARER_AUTH_SCHEME))
     }
 

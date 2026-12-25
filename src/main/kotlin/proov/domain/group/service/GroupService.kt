@@ -80,7 +80,10 @@ class GroupService(
 
         // 입장 거절 세 경우 모두 기존 공통 예외 처리에 같은 카드 정보를 전달한다. 새 초대 코드는 공개하지 않는다.
         if (joinErrorCode != null) {
-            throw CustomException(joinErrorCode, data = GroupJoinRejectedResponse(InviteCodeInfoResponse.from(inviteCodeInfo)))
+            throw CustomException(
+                joinErrorCode,
+                data = GroupJoinRejectedResponse(InviteCodeInfoResponse.from(inviteCodeInfo)),
+            )
         }
 
         groupMemberRepository.save(
@@ -209,7 +212,10 @@ class GroupService(
         userId: String,
         groupId: String,
     ): JoinedGroupSummaryProjection {
-        return groupRepository.findJoinedGroupSummary(userId, groupId) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+        return groupRepository.findJoinedGroupSummary(
+            userId,
+            groupId,
+        ) ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
     }
 
     // 회원이 현재 참여 중인 모임을 읽는다. 참여하지 않은 모임과 없는 모임은 같은 404로 응답한다.

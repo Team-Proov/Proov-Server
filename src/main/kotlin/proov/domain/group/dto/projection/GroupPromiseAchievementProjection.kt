@@ -31,7 +31,11 @@ data class GroupPromiseAchievementProjection @QueryProjection constructor(
         fun averageAchievementRate(
             promises: List<GroupPromiseAchievementProjection>,
         ): Int {
-            return if (promises.isEmpty()) 0 else promises.map(GroupPromiseAchievementProjection::achievementRate).average().roundToInt()
+            if (promises.isEmpty()) {
+                return 0
+            }
+
+            return promises.map(GroupPromiseAchievementProjection::achievementRate).average().roundToInt()
         }
     }
 }
