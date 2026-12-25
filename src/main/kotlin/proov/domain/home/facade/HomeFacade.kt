@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.home.dto.command.HomePeriodCommand
 import proov.domain.home.dto.response.HomePeriodAchievementResponse
+import proov.domain.home.dto.response.HomePromiseListResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.promise.dto.PromiseProgress
 import proov.domain.promise.entity.Promise
@@ -28,7 +29,7 @@ class HomeFacade(
         // 오늘은 회원 시간대의 날짜로 정한다.
         val user = userService.getById(userId)
         val today = user.localDateAt(clock.instant())
-        val promises = promiseService.getUserPromisesInPeriod(userId, today, today)
+        val promises = promiseService.getUserPromisesInPeriod(userId, today, today).map { it.promise }
         val promiseProgresses = getPromiseProgressesUntil(promises, today)
 
         return HomeTodayVerificationResponse.of(today, promiseProgresses)
@@ -43,10 +44,26 @@ class HomeFacade(
         // 탈퇴했거나 없는 회원의 토큰으로는 조회하지 않는다.
         userService.getById(userId)
 
-        val promises = promiseService.getUserPromisesInPeriod(userId, command.startDate, command.endDate)
+        val promisesWithGroup = promiseService.getUserPromisesInPeriod(userId, command.startDate, command.endDate)
+        val promises = promisesWithGroup.map { it.promise }
         val promiseProgresses = getPromiseProgressesUntil(promises, command.endDate)
 
         return HomePeriodAchievementResponse.of(command.startDate, command.endDate, promiseProgresses)
+    }
+
+    @Transactional(readOnly = true)
+    fun getPromises(
+        userId: String,
+        command: HomePeriodCommand,
+    ): HomePromiseListResponse {
+        // 탈퇴했거나 없는 회원의 토큰으로는 조회하지 않는다.
+        userService.getById(userId)
+
+        val promisesWithGroup = promiseService.getUserPromisesInPeriod(userId, command.startDate, command.endDate)
+        val promises = promisesWithGroup.map { it.promise }
+        val promiseProgresses = getPromiseProgressesUntil(promises, command.endDate)
+
+        return HomePromiseListResponse.of(command.startDate, command.endDate, promisesWithGroup, promiseProgresses)
     }
 
     // 조회 종료일 뒤의 인증은 결과에 쓰지 않으므로 읽지 않는다.

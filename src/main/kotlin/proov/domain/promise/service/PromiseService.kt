@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.projection.PromiseWithGroupProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseRepository
 import proov.global.exception.CustomException
@@ -98,12 +99,12 @@ class PromiseService(
         return promiseRepository.findDeletionPreview(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 회원이 진행 중인 모임에서 만든 공약 가운데 조회 기간과 하루라도 겹치는 공약이다. 홈의 기간별 달성 현황에서 쓴다.
+    // 회원이 진행 중인 모임에서 만든 공약 가운데 조회 기간과 하루라도 겹치는 공약을 최근에 만든 순서로 읽는다. 홈의 기간별 달성 현황과 공약 목록에서 쓴다.
     fun getUserPromisesInPeriod(
         userId: String,
         startDate: LocalDate,
         endDate: LocalDate,
-    ): List<Promise> {
+    ): List<PromiseWithGroupProjection> {
         return promiseRepository.findUserPromisesInPeriod(userId, startDate, endDate)
     }
 

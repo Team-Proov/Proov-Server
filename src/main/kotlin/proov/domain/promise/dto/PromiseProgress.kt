@@ -8,7 +8,7 @@ import java.time.LocalDate
 
 // 공약 하나가 날짜별 인증으로 얼마나 진행됐는지 나타낸다. 하루 목표를 채웠는지, 주간 목표를 채웠는지, 달성률을 같은 인증 수로 계산한다.
 class PromiseProgress private constructor(
-    private val promise: Promise,
+    val promise: Promise,
     private val verificationCountsByDate: Map<LocalDate, Long>,
 ) {
     companion object {
@@ -44,29 +44,71 @@ class PromiseProgress private constructor(
         return isOngoingOn(date) && !isDailyTargetMetOn(date) && !isWeeklyTargetMetBefore(date)
     }
 
-    // 조회 기간의 목표 대비 달성률이다. 하루 목표와 주간 목표를 넘긴 인증은 넣지 않는다.
-    // 공약 기간과 겹치는 날만 계산하므로 조회 기간에 하루라도 진행하는 공약에만 쓴다.
+    // 조회 기간에 인증해야 하거나 인증을 마친 날이 하루라도 있는지 여부다. 그 주의 목표를 이미 채워 쉬는 날만 조회하면 false다.
+    fun hasPendingOrCompletedDayBetween(
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Boolean {
+        return startDate.datesUntil(endDate.plusDays(1)).anyMatch { isPendingOn(it) || isDailyTargetMetOn(it) }
+    }
+
+    fun verificationCountBetween(
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Long {
+        return verificationCountsByDate.filterKeys { it in startDate..endDate }.values.sum()
+    }
+
+    // 조회 기간에 채워야 하는 인증 수다. 한 주에는 주간 목표까지만 넣는다.
+    // 공약 기간과 겹치는 날만 계산하므로 조회 기간에 하루라도 진행하는 공약에만 쓴다. 아래 두 함수도 같다.
+    fun targetCountBetween(
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Long {
+        return Promise.targetVerificationCount(
+            startsOn = maxOf(startDate, promise.startsOn),
+            endsOn = minOf(endDate, promise.endsOn),
+            weeklyTargetDays = promise.weeklyTargetDays,
+            dailyTargetCount = promise.dailyTargetCount,
+        )
+    }
+
+    // 하루나 한 주에 몰아서 한 인증으로 다른 날이나 다른 주의 목표를 채울 수 없다.
+    fun isTargetMetBetween(
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Boolean {
+        return achievedCountBetween(startDate, endDate) >= targetCountBetween(startDate, endDate)
+    }
+
+    // 조회 기간의 목표 대비 달성률이다.
     fun achievementRateBetween(
         startDate: LocalDate,
         endDate: LocalDate,
     ): Int {
-        val firstDate = maxOf(startDate, promise.startsOn)
-        val lastDate = minOf(endDate, promise.endsOn)
-        val achievedVerificationCount = PromiseAchievementPolicy.achievedVerificationCount(
-            startsOn = firstDate,
-            endsOn = lastDate,
+        val achievedCount = achievedCountBetween(startDate, endDate)
+        val targetCount = targetCountBetween(startDate, endDate)
+
+        return Promise.achievementRate(achievedCount, targetCount)
+    }
+
+    // 공약 전체 기간의 목표 대비 달성률이다.
+    fun achievementRate(): Int {
+        return achievementRateBetween(promise.startsOn, promise.endsOn)
+    }
+
+    // 하루 목표와 주간 목표를 넘긴 인증은 넣지 않는다.
+    private fun achievedCountBetween(
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Long {
+        return PromiseAchievementPolicy.achievedVerificationCount(
+            startsOn = maxOf(startDate, promise.startsOn),
+            endsOn = minOf(endDate, promise.endsOn),
             weeklyTargetDays = promise.weeklyTargetDays,
             dailyTargetCount = promise.dailyTargetCount,
             verificationCountsByDate = verificationCountsByDate,
         )
-        val targetVerificationCount = Promise.targetVerificationCount(
-            startsOn = firstDate,
-            endsOn = lastDate,
-            weeklyTargetDays = promise.weeklyTargetDays,
-            dailyTargetCount = promise.dailyTargetCount,
-        )
-
-        return Promise.achievementRate(achievedVerificationCount, targetVerificationCount)
     }
 
     // 시작일과 종료일 당일도 진행 중으로 본다.

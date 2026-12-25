@@ -1,19 +1,20 @@
 package proov.domain.promise.repository
 
-import proov.domain.promise.entity.QPromise
-import proov.domain.promise.dto.projection.QGroupMemberRecordCountsProjection
-import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
-import com.querydsl.jpa.JPAExpressions
-import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.core.types.dsl.BooleanExpression
-import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
-import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
+import com.querydsl.core.types.dsl.StringPath
+import com.querydsl.jpa.JPAExpressions
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
-import proov.domain.promise.entity.Promise
+import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.PromiseWithGroupProjection
+import proov.domain.promise.dto.projection.QGroupMemberRecordCountsProjection
+import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.QPromiseWithGroupProjection
+import proov.domain.promise.entity.QPromise
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
@@ -29,9 +30,15 @@ class PromiseRepositoryCustomImpl(
         userId: String,
         startDate: LocalDate,
         endDate: LocalDate,
-    ): List<Promise> {
+    ): List<PromiseWithGroupProjection> {
         return queryFactory
-            .select(promise)
+            .select(
+                QPromiseWithGroupProjection(
+                    promise,
+                    group.id,
+                    group.name,
+                ),
+            )
             .from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
@@ -41,6 +48,7 @@ class PromiseRepositoryCustomImpl(
                 promise.startsOn.loe(endDate),
                 promise.endsOn.goe(startDate),
             )
+            .orderBy(promise.id.desc())
             .fetch()
     }
 
