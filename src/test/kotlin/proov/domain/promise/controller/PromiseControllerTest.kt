@@ -631,13 +631,16 @@ class PromiseControllerTest(
 
                 val summary = getPromiseSummary(owner.id, promiseId)
                 summary.properties().map { it.key }.toSet() shouldBe setOf(
-                    "promiseId", "promiseTitle", "groupId", "groupName", "isMine", "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays", "remainingRevisionCount",
+                    "promiseId", "promiseTitle", "groupId", "groupName", "isMine", "endsOn", "ended",
+                    "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays", "remainingRevisionCount",
                 )
                 summary.path("promiseId").asString() shouldBe promiseId
                 summary.path("promiseTitle").asString() shouldBe "책 읽기"
                 summary.path("groupId").asString() shouldBe groupId
                 summary.path("groupName").asString() shouldBe "책 읽는 모임"
                 summary.path("isMine").asBoolean() shouldBe true
+                summary.path("endsOn").asString() shouldBe "2027-01-08"
+                summary.path("ended").asBoolean() shouldBe false
                 summary.path("verificationCount").asLong() shouldBe 0L
                 summary.path("targetVerificationCount").asLong() shouldBe 28L
                 summary.path("achievementRate").asInt() shouldBe 0
@@ -676,6 +679,26 @@ class PromiseControllerTest(
                 transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
                 getPromiseSummary(friend.id, promiseId).path("promiseId").asString() shouldBe promiseId
                 getPromiseInfo(owner.id, promiseId).path("promiseId").asString() shouldBe promiseId
+            }
+
+            test("종료일 다음 날부터 종료된 공약으로 응답하고 오늘은 조회한 회원이 아닌 작성자의 날짜로 판단한다") {
+                val losAngeles = ZoneId.of("America/Los_Angeles")
+                val owner = account("owner", losAngeles)
+                val seoulFriend = account("friend")
+                val promiseId = createDetailPromise(createDetailGroup(owner, seoulFriend), owner.id)
+
+                // 서울은 이미 9일 낮이지만 작성자가 있는 로스앤젤레스는 아직 종료일인 8일 밤이다. 로스앤젤레스의 9일 0시는 08:00Z다.
+                clock.reset(Instant.parse("2027-01-09T07:59:59Z"))
+                for (viewerId in listOf(owner.id, seoulFriend.id)) {
+                    getPromiseSummary(viewerId, promiseId).path("ended").asBoolean() shouldBe false
+                }
+
+                clock.reset(Instant.parse("2027-01-09T08:00:00Z"))
+                for (viewerId in listOf(owner.id, seoulFriend.id)) {
+                    val summary = getPromiseSummary(viewerId, promiseId)
+                    summary.path("ended").asBoolean() shouldBe true
+                    summary.path("endsOn").asString() shouldBe "2027-01-08"
+                }
             }
 
             test("모임 외부 회원과 없는 공약은 같은 404로 응답한다") {
