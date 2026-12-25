@@ -33,7 +33,11 @@ class UserController(
 ) {
     @Operation(
         summary = "회원가입 API",
-        description = "로그인 시작 API에서 받은 loginToken과 소셜 ID 토큰을 닉네임과 함께 보내 회원가입하고 로그인 토큰을 발급합니다.",
+        description = "로그인 시작 API에서 받은 loginToken과 소셜 ID 토큰을 닉네임과 함께 보내 회원가입하고 로그인 토큰을 발급합니다. " +
+            "Apple은 로그인 API에 보낸 authorizationCode도 함께 보내야 하며, 없으면 400 INVALID_INPUT입니다. " +
+            "서버가 이 코드를 Apple에서 교환할 때 이미 쓴 코드이거나 ID 토큰과 다른 계정의 코드이면 401 INVALID_ID_TOKEN이므로 " +
+            "Apple 로그인부터 다시 진행합니다. Apple 서버에 연결하지 못하면 503 SOCIAL_LOGIN_UNAVAILABLE입니다. " +
+            "교환한 코드는 다시 쓸 수 없으므로, 교환 뒤에 닉네임 중복 같은 이유로 가입이 실패하면 Apple 로그인으로 새 코드를 받아 다시 보냅니다.",
     )
     @SecurityRequirements
     @PostMapping("/api/v1/users")

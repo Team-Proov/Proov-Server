@@ -6,6 +6,8 @@
 build
 .env
 .env.*
+*.p8
+**/*.p8
 *.md
 /lambda/
 **/application-lambda.yml
