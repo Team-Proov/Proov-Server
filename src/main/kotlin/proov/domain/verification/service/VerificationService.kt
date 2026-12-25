@@ -34,12 +34,22 @@ class VerificationService(
             throw CustomException(ErrorCode.VERIFICATION_OUTSIDE_PROMISE_PERIOD)
         }
 
-        // 공약에서 고른 인증 방식을 빠짐없이 제출해야 한다. 이 API는 글만 받으므로 글만 고른 공약에만 등록한다.
-        // 글과 사진을 함께 고른 공약은 사진 인증이 들어온 뒤 둘을 같이 보내야 한다.
-        if (promise.verificationMethods != setOf(VerificationMethod.TEXT)) {
+        // 공약에서 선택한 방식을 빠짐없이, 그리고 그 방식만 제출해야 한다. 글만 선택한 공약에 사진을 함께 보내거나
+        // 글과 사진을 모두 선택한 공약에 하나만 보내면 거절한다.
+        val submittedMethods = buildSet {
+            if (command.content != null) {
+                add(VerificationMethod.TEXT)
+            }
+            if (command.imageId != null) {
+                add(VerificationMethod.PHOTO)
+            }
+        }
+        if (promise.verificationMethods != submittedMethods) {
             throw CustomException(ErrorCode.VERIFICATION_METHOD_MISMATCH)
         }
 
+        // 기간 판정에 쓴 요청 시각과 작성자 시간대의 날짜를 그대로 저장한다. 하루에 남길 수 있는 인증 횟수는 제한하지 않는다.
+        // 사진은 파사드가 이 인증의 ID를 대상으로 같은 트랜잭션에서 연결한다.
         val verification = Verification.create(promise.id, command.content, recordedAtUtc, authorLocalDate)
 
         return verificationRepository.save(verification)
@@ -58,6 +68,12 @@ class VerificationService(
         promiseId: String,
     ): Verification {
         return verificationRepository.findByIdAndPromiseId(verificationId, promiseId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+    }
+
+    fun getVerificationIds(
+        promiseId: String,
+    ): List<String> {
+        return verificationRepository.findIdsByPromiseId(promiseId)
     }
 
     fun getPromiseVerifications(

@@ -10,7 +10,8 @@ data class GroupVerificationRecordProjection @QueryProjection constructor(
     val promiseId: String,
     val promiseTitle: String,
     val authorNickname: String,
-    val content: String,
+    // 사진만 올린 인증은 내용이 없다.
+    val content: String?,
     val recordedAtUtc: Instant,
     val authorLocalDate: LocalDate,
 )

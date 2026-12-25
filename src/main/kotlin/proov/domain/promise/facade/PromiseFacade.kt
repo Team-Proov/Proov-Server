@@ -10,9 +10,13 @@ import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
 import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.service.PromiseService
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
+import proov.domain.verification.service.VerificationService
 import proov.global.common.time.TimeZones
 import java.time.Clock
+import java.time.temporal.ChronoUnit
 
 // 회원 확인, 모임 조회와 공약 저장을 연결하고 마지막에 응답을 만든다.
 @Component
@@ -20,6 +24,8 @@ class PromiseFacade(
     private val userService: UserService,
     private val groupService: GroupService,
     private val promiseService: PromiseService,
+    private val verificationService: VerificationService,
+    private val s3Service: S3Service,
     private val clock: Clock,
 ) {
     @Transactional(readOnly = true)
@@ -116,6 +122,7 @@ class PromiseFacade(
         userId: String,
         promiseId: String,
     ) {
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
         userService.getById(userId)
 
         // 종료된 모임도 현재 참여 중인 작성자는 삭제할 수 있어 진행 여부는 검사하지 않는다.
@@ -123,7 +130,13 @@ class PromiseFacade(
         groupService.getGroupForUpdate(groupId)
         groupService.getGroupMemberId(userId, groupId)
 
+        // 삭제한 인증은 조회되지 않으므로 사진을 찾을 인증 ID를 먼저 읽는다. 새 인증은 모임 잠금을 기다려 이 뒤에 끼어들지 못한다.
+        val verificationIds = verificationService.getVerificationIds(promiseId)
+
         // 모임 잠금을 유지한 같은 트랜잭션에서 공약과 연결 기록을 모두 삭제한다.
         promiseService.deletePromise(promiseId)
+
+        // 삭제한 인증의 사진은 다시 볼 수 없으므로 정리 대상으로 바꾼다. S3 객체는 정리 작업이 지운다.
+        s3Service.detachImagesByTargets(ImageTargetType.VERIFICATION, verificationIds, requestedAt)
     }
 }

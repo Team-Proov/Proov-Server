@@ -33,7 +33,7 @@ class VerificationController(
 ) {
     @Operation(
         summary = "공약 인증 등록 API",
-        description = "내 공약에 글 인증을 남깁니다. 인증 방식으로 글만 고른 공약에만 등록할 수 있고, 아니면 400 VERIFICATION_METHOD_MISMATCH로 응답합니다. 공약 기간은 회원 시간대의 오늘 날짜로 확인하고, 기간 밖이면 409 VERIFICATION_OUTSIDE_PROMISE_PERIOD로 응답합니다. 같은 날 여러 번 인증할 수 있으며 첫 인증이면 온보딩을 완료합니다.",
+        description = "내 공약에서 선택한 인증 방식에 맞춰 글은 content로, 업로드 완료 확인을 마친 사진은 imageId로 보내 인증을 남깁니다. 선택한 방식과 다르게 보내면 400 VERIFICATION_METHOD_MISMATCH로 응답합니다. 공약 기간은 회원 시간대의 오늘 날짜로 확인하고, 기간 밖이면 409 VERIFICATION_OUTSIDE_PROMISE_PERIOD로 응답합니다. 같은 날 여러 번 인증할 수 있으며 첫 인증이면 온보딩을 완료합니다.",
     )
     @PostMapping("/promises/{promiseId}/verifications")
     fun createVerification(
@@ -48,7 +48,7 @@ class VerificationController(
 
     @Operation(
         summary = "공약 인증 내역 조회 API",
-        description = "같은 모임의 현재 참여자가 공약의 인증을 최근에 남긴 순서로 조회합니다. 인증마다 받은 응원의 유형별 건수를 함께 반환합니다. nextCursor는 이 페이지 마지막 인증의 ID이며, 다음 페이지는 그 값을 cursor로 보내 요청합니다.",
+        description = "같은 모임의 현재 참여자가 공약의 인증을 최근에 남긴 순서로 조회합니다. 인증마다 사진(image)과 받은 응원의 유형별 건수를 함께 반환합니다. 사진이 없는 인증은 image가, 사진만 올린 인증은 content가 null입니다. nextCursor는 이 페이지 마지막 인증의 ID이며, 다음 페이지는 그 값을 cursor로 보내 요청합니다.",
     )
     @GetMapping("/promises/{promiseId}/verifications")
     fun getPromiseVerifications(
@@ -63,7 +63,7 @@ class VerificationController(
 
     @Operation(
         summary = "나의 인증 기록 조회 API",
-        description = "내가 인증을 남긴 공약을 최근에 인증한 순서로 묶어 조회합니다. 공약마다 전체 인증 수와 recordSize(1~20, 기본 20)만큼의 최신 인증을 반환합니다. 다음 공약 묶음은 nextCursor로, 공약별 다음 인증은 nextRecordsCursor를 공약 인증 내역 조회 API의 cursor로 보내 이어 읽습니다.",
+        description = "내가 인증을 남긴 공약을 최근에 인증한 순서로 묶어 조회합니다. 공약마다 전체 인증 수와 recordSize(1~20, 기본 20)만큼의 최신 인증을 반환하며, 인증의 사진(image)과 내용(content)은 공약 인증 내역 조회와 같은 규칙으로 null일 수 있습니다. 다음 공약 묶음은 nextCursor로, 공약별 다음 인증은 nextRecordsCursor를 공약 인증 내역 조회 API의 cursor로 보내 이어 읽습니다.",
     )
     @GetMapping("/users/me/verifications")
     fun getMyVerifications(
@@ -77,7 +77,7 @@ class VerificationController(
 
     @Operation(
         summary = "인증 상세 조회 API",
-        description = "같은 모임의 현재 참여자가 인증 한 건을 조회합니다. 인증 내용과 공약, 모임, 작성자, 받은 응원의 유형별 건수를 반환하며 isMine으로 내 인증인지 구분합니다.",
+        description = "같은 모임의 현재 참여자가 인증 한 건을 조회합니다. 인증 내용과 사진(image), 공약, 모임, 작성자, 받은 응원의 유형별 건수를 반환하며 isMine으로 내 인증인지 구분합니다. 사진이 없는 인증은 image가, 사진만 올린 인증은 content가 null입니다.",
     )
     @GetMapping("/verifications/{verificationId}")
     fun getVerificationDetail(
