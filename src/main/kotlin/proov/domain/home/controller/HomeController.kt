@@ -28,7 +28,7 @@ class HomeController(
 ) {
     @Operation(
         summary = "홈 오늘 인증 현황 조회 API",
-        description = "회원 시간대의 오늘 날짜와 오늘 한 번 이상 인증한 공약 수를 반환합니다. 종료된 모임과 나간 모임의 공약은 포함하지 않습니다.",
+        description = "회원 시간대의 오늘 날짜와 오늘 하루 목표 횟수를 모두 채운 공약 수를 반환합니다. 하루 세 번이 목표면 세 번을 모두 인증해야 한 개로 셉니다. 종료된 모임과 나간 모임의 공약은 포함하지 않습니다.",
     )
     @GetMapping("/today-verification")
     fun getTodayVerification(

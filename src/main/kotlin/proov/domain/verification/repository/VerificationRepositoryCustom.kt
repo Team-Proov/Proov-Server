@@ -9,12 +9,6 @@ import java.time.LocalDate
 // 조인과 집계가 필요한 인증 조회다. 구현은 VerificationRepositoryCustomImpl(QueryDSL)에 둔다.
 // 목록을 읽는 세 메서드는 모두 최근 순(ID 내림차순)으로 읽고, 다음 페이지가 있는지는 호출한 서비스가 한 건 더 읽어 판단한다.
 interface VerificationRepositoryCustom {
-    // 진행 중인 모임에 현재 참여 중인 회원이 작성자 날짜 기준으로 해당 날짜에 한 번 이상 인증한 공약 수를 센다.
-    fun countVerifiedPromisesOn(
-        userId: String,
-        date: LocalDate,
-    ): Long
-
     // 여러 공약에 해당 날짜까지 남긴 인증을 공약과 작성자 날짜별로 센다. 인증이 없는 날은 결과에 없다.
     fun countDailyVerificationsUntil(
         promiseIds: List<String>,

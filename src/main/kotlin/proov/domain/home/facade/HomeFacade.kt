@@ -29,9 +29,10 @@ class HomeFacade(
         // 오늘은 회원 시간대의 날짜로 정한다.
         val user = userService.getById(userId)
         val today = user.localDateAt(clock.instant())
-        val verifiedPromiseCount = verificationService.countVerifiedPromisesOn(userId, today)
+        val promises = promiseService.getUserPromisesInPeriod(userId, today, today).map { it.promise }
+        val promiseProgresses = getPromiseProgressesUntil(promises, today)
 
-        return HomeTodayVerificationResponse.of(today, verifiedPromiseCount)
+        return HomeTodayVerificationResponse.of(today, promiseProgresses)
     }
 
     // 기간은 앱이 정해 보내고 인증에는 작성 당시의 날짜가 저장되어 있어 시간대를 변환하지 않는다.
