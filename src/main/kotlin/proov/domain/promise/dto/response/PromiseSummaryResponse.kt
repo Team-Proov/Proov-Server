@@ -4,8 +4,9 @@ import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.dto.projection.PromiseDetailProjection
 import proov.domain.promise.entity.Promise
+import java.time.LocalDate
 
-// 공약 상세 화면 위쪽 카드다. 공약과 모임 이름, 달성률, 인증한 횟수와 연속 인증 일수, 목표 인증 수를 담는다.
+// 공약 상세 화면 위쪽 카드다. 진행 중인 공약은 달성률과 인증 지표를, 종료된 공약은 종료일과 종료 표시를 보여 준다.
 class PromiseSummaryResponse private constructor(
     val promiseId: String,
     val promiseTitle: String,
@@ -14,6 +15,12 @@ class PromiseSummaryResponse private constructor(
 
     @field:Schema(description = "요청한 회원이 공약 작성자인지 여부. 화면 우상단 메뉴(수정·삭제)를 보일지 정하는 값")
     val isMine: Boolean,
+
+    @field:Schema(description = "공약 종료일. 종료된 공약 카드의 \"n월 n일에 종료됐어요.\"에 쓰는 값")
+    val endsOn: LocalDate,
+
+    @field:Schema(description = "공약 작성자의 시간대 날짜 기준 오늘이 종료일(endsOn)을 지났는지 여부. 종료일 당일은 false")
+    val ended: Boolean,
 
     @field:Schema(description = "설정 변경 전 기록까지 포함한 누적 인증 횟수")
     val verificationCount: Long,
@@ -52,6 +59,8 @@ class PromiseSummaryResponse private constructor(
                 groupId = promiseDetail.groupId,
                 groupName = promiseDetail.groupName,
                 isMine = isMine,
+                endsOn = promise.endsOn,
+                ended = verificationStatistics.isPromiseEnded(),
                 verificationCount = verificationStatistics.verificationCount(),
                 targetVerificationCount = promise.currentTargetVerificationCount(),
                 achievementRate = verificationStatistics.achievementRate(),

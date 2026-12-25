@@ -66,7 +66,7 @@ class PromiseController(
 
     @Operation(
         summary = "공약 상세 요약 조회 API",
-        description = "공약 상세 화면 위쪽 카드에 쓰는 공약과 모임 이름, 달성률, 인증한 횟수, 연속 인증 일수, 목표 인증 수를 반환합니다. 같은 모임의 현재 참여자만 조회할 수 있습니다. 인증 내역과 받은 응원 탭은 각 목록 API로 조회합니다.",
+        description = "공약 상세 화면 위쪽 카드에 쓰는 공약과 모임 이름, 달성률, 인증한 횟수, 연속 인증 일수, 목표 인증 수, 종료일과 종료 여부를 반환합니다. 같은 모임의 현재 참여자만 조회할 수 있습니다. 인증 내역과 받은 응원 탭은 각 목록 API로 조회합니다.",
     )
     @GetMapping("/promises/{promiseId}/summary")
     fun getPromiseSummary(

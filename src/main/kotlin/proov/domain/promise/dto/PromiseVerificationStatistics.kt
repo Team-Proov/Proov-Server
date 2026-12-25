@@ -44,6 +44,11 @@ class PromiseVerificationStatistics private constructor(
         return Promise.achievementRate(achievedVerificationCount, targetVerificationCount)
     }
 
+    // 종료일 당일까지는 인증할 수 있어 다음 날부터 종료된 공약으로 본다.
+    fun isPromiseEnded(): Boolean {
+        return promise.endsOn.isBefore(today)
+    }
+
     fun todayVerificationCount(): Long {
         return verificationCountsByDate[today] ?: 0L
     }
