@@ -76,7 +76,7 @@ class HomeFacade(
         return OnboardingResponse.of(nextOnboardingStep)
     }
 
-    // 지난 기간의 달성률이 이후 인증으로 바뀌지 않게 종료일까지의 인증만 센다.
+    // 조회 종료일 뒤의 인증은 결과에 쓰지 않으므로 읽지 않는다.
     private fun getPromiseProgressesUntil(
         promises: List<Promise>,
         endDate: LocalDate,
