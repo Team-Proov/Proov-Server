@@ -20,10 +20,6 @@ interface PromiseRepositoryCustom {
         authorId: String,
     ): String?
 
-    fun findGroupIdByPromiseId(
-        promiseId: String,
-    ): String?
-
     fun deleteVerificationsAndCheersByPromiseId(
         promiseId: String,
         deletedAt: Instant,

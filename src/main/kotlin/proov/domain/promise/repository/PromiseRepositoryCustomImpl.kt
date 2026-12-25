@@ -66,19 +66,6 @@ class PromiseRepositoryCustomImpl(
             .fetchOne()
     }
 
-    // 인증 수 조회에 필요한 소속 모임 ID만 반환한다. 현재 회원의 참여 여부는 GroupService가 확인한다.
-    override fun findGroupIdByPromiseId(
-        promiseId: String,
-    ): String? {
-        return queryFactory
-            .select(group.id)
-            .from(promise)
-            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
-            .join(group).on(group.id.eq(groupMember.groupId))
-            .where(promise.id.eq(promiseId))
-            .fetchOne()
-    }
-
     // 공약에 연결된 인증과 모든 응원을 숨긴다. 공약 삭제와 같은 트랜잭션에서 처리한다.
     // 이미 삭제한 기록은 @SQLRestriction이 일괄 변경에서도 제외해 처음 삭제한 시각이 남는다.
     override fun deleteVerificationsAndCheersByPromiseId(

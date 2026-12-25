@@ -140,12 +140,6 @@ class PromiseService(
         }
     }
 
-    fun getPromiseGroupId(
-        promiseId: String,
-    ): String {
-        return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
-    }
-
     // 참여가 이 모임에 남긴 기록 수를 한 번의 SELECT로 읽으므로 서비스 트랜잭션을 별도로 열지 않는다.
     fun countGroupMemberRecords(
         groupMember: GroupMember,
