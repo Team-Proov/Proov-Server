@@ -389,6 +389,23 @@ class AuthControllerTest(
                 }
             }
 
+            test("Swagger는 응답과 같은 isXxx 이름과 설명을 쓰고 기본값이 있는 입력은 필수로 표시하지 않는다") {
+                val response = mockMvc.get("/v3/api-docs").andReturn().response
+                val schemas = jsonMapper.readTree(response.contentAsString).path("components").path("schemas")
+                val inviteCodeInfo = schemas.path("InviteCodeInfoResponse")
+
+                assertSoftly {
+                    schemas.path("LoginResponse").path("properties").has("isCompletedSignUp") shouldBe true
+                    schemas.path("VerificationDetailResponse").path("properties").has("isMine") shouldBe true
+                    inviteCodeInfo.path("properties").has("isAlreadyJoined") shouldBe true
+                    inviteCodeInfo.path("properties").has("full") shouldBe false
+                    inviteCodeInfo.path("properties").path("isFull").path("description").asString().isNotBlank() shouldBe true
+                    inviteCodeInfo.path("required").toList().map { it.asString() }.contains("isFull") shouldBe true
+                    schemas.path("CreateGroupRequest").path("required").toList().map { it.asString() }
+                        .shouldContainExactlyInAnyOrder("name")
+                }
+            }
+
             test("DB 연결 시간대는 UTC다") {
                 jdbcTemplate.queryForObject(
                     "show timezone",
