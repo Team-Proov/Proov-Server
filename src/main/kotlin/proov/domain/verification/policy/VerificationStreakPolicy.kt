@@ -9,12 +9,15 @@ object VerificationStreakPolicy {
         verificationDates: Collection<LocalDate>,
         today: LocalDate,
     ): Int {
-        val dates = verificationDates.filter { !it.isAfter(today) }.toSet()
-        var expectedDate = if (today in dates) {
-            today
-        } else {
-            today.minusDays(1)
+        val dates = verificationDates.toSet()
+        val latestDate = dates.maxOrNull() ?: return 0
+        if (latestDate.isBefore(today.minusDays(1))) {
+            return 0
         }
+
+        // 날짜가 더 늦은 시간대로 옮기면 이미 인증한 날짜가 오늘보다 하루 뒤일 수 있다.
+        // 이동만으로 연속 일수가 줄지 않도록 오늘이 아니라 마지막으로 인증한 날짜부터 거꾸로 센다.
+        var expectedDate = latestDate
         var streakDays = 0
         while (expectedDate in dates) {
             streakDays++
