@@ -15,7 +15,10 @@ class UpdateProfileRequest(
     @field:Schema(description = "업로드 완료를 확인한 새 프로필 사진 ID. 생략하면 현재 사진을 유지")
     val imageId: String? = null,
 
-    @field:Schema(description = "true면 현재 프로필 사진을 지우고 기본 이미지로 되돌림. imageId와 함께 보낼 수 없음")
+    @field:Schema(
+        description = "true면 현재 프로필 사진을 지우고 기본 이미지로 되돌림. 생략하면 false. imageId와 함께 보낼 수 없음",
+        requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+    )
     val resetImage: Boolean = false,
 ) {
     fun toCommand(): UpdateProfileCommand {
