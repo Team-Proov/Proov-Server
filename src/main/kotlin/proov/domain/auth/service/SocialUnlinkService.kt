@@ -102,23 +102,21 @@ class SocialUnlinkService(
         provider: SocialProvider,
         socialId: String,
     ) {
+        // 모든 로그인이 거치는 확인이라 SELECT 한 번으로 끝낸다. 탈퇴한 적 없는 계정은 결과가 비어 있다.
+        val remainingStatuses = socialUnlinkTaskRepository.findRemainingStatusesBySocialAccount(provider, socialId)
+
         // 자동 시도를 멈춘 작업은 기다려도 풀리지 않으므로, 앱이 문의를 안내하도록 다른 코드로 알린다.
-        val isManualRequired = socialUnlinkTaskRepository.existsByProviderAndSocialIdAndStatus(
-            provider,
-            socialId,
-            UnlinkTaskStatus.MANUAL_REQUIRED,
-        )
-        if (isManualRequired) {
+        if (UnlinkTaskStatus.MANUAL_REQUIRED in remainingStatuses) {
             throw CustomException(ErrorCode.WITHDRAWAL_MANUAL_REQUIRED)
         }
 
-        if (socialUnlinkTaskRepository.existsByProviderAndSocialId(provider, socialId)) {
+        if (remainingStatuses.isNotEmpty()) {
             throw CustomException(ErrorCode.WITHDRAWAL_PENDING)
         }
     }
 
     // 탈퇴하는 회원의 연결 해제 작업을 저장한다. 회원탈퇴의 트랜잭션에 참여해 회원 삭제와 함께 커밋한다.
-    // 값이 null인 항목은 서버가 해제할 수 없어 수동 확인이 필요한 작업이다.
+    // 값이 null인 항목은 재발급 토큰 없이 해제하는 Kakao 작업이다.
     @Transactional
     fun createTasks(
         provider: SocialProvider,

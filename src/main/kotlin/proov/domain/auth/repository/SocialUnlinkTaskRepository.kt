@@ -11,16 +11,19 @@ import proov.domain.user.enums.SocialProvider
 import java.time.Instant
 
 interface SocialUnlinkTaskRepository : JpaRepository<SocialUnlinkTask, String> {
-    fun existsByProviderAndSocialId(
+    // 소셜 계정 하나에 남은 해제 작업의 상태다. 해제가 끝났거나 탈퇴한 적 없는 계정은 비어 있다.
+    @Query(
+        """
+            select distinct task.status
+            from SocialUnlinkTask task
+            where task.provider = :provider
+              and task.socialId = :socialId
+        """,
+    )
+    fun findRemainingStatusesBySocialAccount(
         provider: SocialProvider,
         socialId: String,
-    ): Boolean
-
-    fun existsByProviderAndSocialIdAndStatus(
-        provider: SocialProvider,
-        socialId: String,
-        status: UnlinkTaskStatus,
-    ): Boolean
+    ): List<UnlinkTaskStatus>
 
     // 해제에 성공한 작업은 삭제되므로, 결과에 없는 작업은 완료된 것이다.
     @Query("select distinct task.status from SocialUnlinkTask task where task.id in :taskIds")
