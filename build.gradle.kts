@@ -55,6 +55,8 @@ dependencies {
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
 	implementation("io.hypersistence:hypersistence-utils-hibernate-73:3.16.0")
 	implementation("tools.jackson.module:jackson-module-kotlin")
+	// springdoc은 Jackson 2로 API 문서를 만든다. 이 모듈이 없으면 isXxx Boolean이 문서에 xxx로 나오고 설명이 빠진다.
+	runtimeOnly("com.fasterxml.jackson.module:jackson-module-kotlin")
 	implementation("org.jetbrains.kotlin:kotlin-reflect")
 	implementation("io.github.openfeign.querydsl:querydsl-jpa:7.7")
 	// Kotlin 엔티티의 Q 타입은 KSP로만 생성한다. kapt나 Java APT를 중복 등록하지 않는다.
