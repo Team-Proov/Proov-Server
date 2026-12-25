@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -142,6 +143,33 @@ class GroupController(
         val getGroupVerificationsCommand = request.toCommand(groupId)
 
         return ApiResponse.ok(groupFacade.getTodayVerifications(userId, getGroupVerificationsCommand))
+    }
+
+    @Operation(
+        summary = "모임 참여자 내보내기 API",
+        description = "모임장이 진행 중인 모임의 참여자를 내보냅니다. 그 참여자가 이 모임에 남긴 공약과 인증, 주고받은 응원을 삭제하고 초대 코드를 교체해, 초대 코드 조회와 같은 형식으로 모임 ID와 새 코드를 반환합니다. 내보낸 회원이 새 코드로 다시 입장해도 이전 기록은 복원되지 않습니다.",
+    )
+    @DeleteMapping("/{groupId}/members/{groupMemberId}")
+    fun expelGroupMember(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+        @PathVariable groupMemberId: String,
+    ): ResponseEntity<ApiResponse<InviteCodeResponse>> {
+        return ApiResponse.ok(groupFacade.expelGroupMember(userId, groupId, groupMemberId))
+    }
+
+    @Operation(
+        summary = "모임 나가기 API",
+        description = "모임장이 아닌 참여자가 진행 중인 모임에서 나갑니다. 이 모임에 남긴 내 공약과 인증, 주고받은 응원을 삭제하며 초대 코드는 유지합니다. 같은 코드로 다시 입장해도 이전 기록은 복원되지 않습니다.",
+    )
+    @DeleteMapping("/{groupId}/members/me")
+    fun leaveGroup(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        groupFacade.leaveGroup(userId, groupId)
+
+        return ApiResponse.ok()
     }
 
     @Operation(

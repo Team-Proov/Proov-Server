@@ -12,6 +12,7 @@ import proov.domain.promise.repository.PromiseRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 
 @Service
@@ -89,6 +90,15 @@ class PromiseService(
 
         // JPA 삭제를 호출하면 엔티티의 @SQLDelete가 소프트 삭제와 버전 검증을 처리한다.
         promiseRepository.delete(promise)
+    }
+
+    // 파사드가 모임 행을 잠그고 참여를 확인한 뒤 호출한다. 참여 삭제와 같은 트랜잭션에서 그 참여가 이 모임에 남긴 기록을 숨긴다.
+    @Transactional
+    fun deleteGroupMemberRecords(
+        groupMember: GroupMember,
+        deletedAt: Instant,
+    ) {
+        promiseRepository.deleteGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId, deletedAt)
     }
 
     // 작성자 확인은 파사드가 먼저 끝낸다. 그 사이 삭제된 공약은 없는 공약으로 응답한다.

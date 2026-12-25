@@ -95,6 +95,57 @@ class PromiseRepositoryCustomImpl(
             .execute()
     }
 
+    // 참여가 끝난 회원이 이 모임에 남긴 공약과 인증, 받은 응원, 다른 참여자에게 보낸 응원을 숨긴다.
+    // 참여 삭제와 같은 트랜잭션에서 처리해 일부만 지워진 상태가 남지 않게 한다.
+    override fun deleteGroupMemberRecords(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+        deletedAt: Instant,
+    ) {
+        // 인증과 응원은 삭제되지 않은 공약을 거쳐 찾으므로 공약보다 먼저 숨긴다.
+        queryFactory.update(verification)
+            .set(verification.deletedAt, deletedAt)
+            .set(verification.updatedAt, deletedAt)
+            .where(
+                isWrittenBy(verification.promiseId, groupMemberId),
+            )
+            .execute()
+
+        // 받은 응원과 보낸 응원을 OR로 묶으면 응원 전체를 읽으므로, 모임 행을 잠근 동안 각자 인덱스를 타는 두 번의 갱신으로 나눈다.
+        // 받은 응원은 공약 ID 인덱스로, 보낸 응원은 보낸 회원과 공약 ID 인덱스로 찾는다. 같은 응원은 두 조건에 함께 걸리지 않는다.
+        queryFactory.update(cheer)
+            .set(cheer.deletedAt, deletedAt)
+            .set(cheer.updatedAt, deletedAt)
+            .where(
+                isWrittenBy(cheer.promiseId, groupMemberId),
+            )
+            .execute()
+        queryFactory.update(cheer)
+            .set(cheer.deletedAt, deletedAt)
+            .set(cheer.updatedAt, deletedAt)
+            .where(
+                isSentToOtherGroupMembers(groupMemberId, groupId, userId),
+            )
+            .execute()
+
+        // 엔티티의 @SQLDelete를 거치지 않는 일괄 변경이라 @Version이 저절로 오르지 않는다. 엔티티 삭제와 같게 버전을 직접 올려,
+        // 이 변경 전에 읽은 공약을 뒤늦게 저장하려는 요청이 삭제된 행을 덮어쓰지 못하게 한다.
+        // 버전 조건은 걸지 않는다. 공약을 바꾸는 요청은 모두 호출자가 잠근 모임 행을 먼저 기다리므로 이 변경과 겹쳐 실행되지 않는다.
+        // 일괄 변경은 영속성 컨텍스트의 엔티티를 고치지 않는다. 같은 트랜잭션에서 이 공약들을 엔티티로 읽어 두었다가 다시 쓰지 않는다.
+        queryFactory.update(promise)
+            .set(promise.deletedAt, deletedAt)
+            .set(promise.updatedAt, deletedAt)
+            .set(
+                promise.version,
+                promise.version.add(1),
+            )
+            .where(
+                promise.groupMemberId.eq(groupMemberId),
+            )
+            .execute()
+    }
+
     // 공약 삭제가 숨기는 범위와 같은 인증 수와 응원 수를 제목과 함께 한 번의 SELECT로 읽는다.
     override fun findDeletionPreview(
         promiseId: String,
@@ -149,35 +200,33 @@ class PromiseRepositoryCustomImpl(
     }
 
     // 주어진 공약 ID가 이 참여가 작성한 공약인지 확인한다. 인증과 받은 응원은 모두 공약 ID로 이어져 같은 조건을 쓴다.
+    // 작성자의 공약 ID를 참여 인덱스로 먼저 고르고, 바깥 행은 공약 ID 인덱스로 찾도록 IN 하위 조회로 쓴다.
     private fun isWrittenBy(
         promiseId: StringPath,
         groupMemberId: String,
     ): BooleanExpression {
-        return JPAExpressions.selectOne()
+        val writtenPromiseIds = JPAExpressions.select(targetPromise.id)
             .from(targetPromise)
-            .where(
-                targetPromise.id.eq(promiseId),
-                targetPromise.groupMemberId.eq(groupMemberId),
-            )
-            .exists()
+            .where(targetPromise.groupMemberId.eq(groupMemberId))
+
+        return promiseId.`in`(writtenPromiseIds)
     }
 
     // 이 회원이 같은 모임의 다른 참여자가 작성한 공약과 그 인증에 보낸 응원이다. 다른 모임에 보낸 응원은 포함하지 않는다.
+    // 보낸 회원 조건과 다른 참여자의 공약 ID 목록을 함께 걸어 보낸 회원과 공약 ID 인덱스로 찾는다.
     private fun isSentToOtherGroupMembers(
         groupMemberId: String,
         groupId: String,
         userId: String,
     ): BooleanExpression {
-        val isOtherGroupMemberPromise = JPAExpressions.selectOne()
+        val otherGroupMemberPromiseIds = JPAExpressions.select(targetPromise.id)
             .from(targetPromise)
             .join(groupMember).on(groupMember.id.eq(targetPromise.groupMemberId))
             .where(
-                targetPromise.id.eq(cheer.promiseId),
                 groupMember.groupId.eq(groupId),
                 groupMember.id.ne(groupMemberId),
             )
-            .exists()
 
-        return cheer.senderUserId.eq(userId).and(isOtherGroupMemberPromise)
+        return cheer.senderUserId.eq(userId).and(cheer.promiseId.`in`(otherGroupMemberPromiseIds))
     }
 }

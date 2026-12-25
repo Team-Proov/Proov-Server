@@ -14,6 +14,11 @@ interface GroupMemberRepository : JpaRepository<GroupMember, String> {
         userId: String,
     ): GroupMember?
 
+    fun findByIdAndGroupId(
+        groupMemberId: String,
+        groupId: String,
+    ): GroupMember?
+
     fun countByGroupId(
         groupId: String,
     ): Long

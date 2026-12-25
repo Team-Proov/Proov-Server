@@ -29,6 +29,13 @@ interface PromiseRepositoryCustom {
         deletedAt: Instant,
     )
 
+    fun deleteGroupMemberRecords(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+        deletedAt: Instant,
+    )
+
     fun findDeletionPreview(
         promiseId: String,
     ): PromiseDeletionPreviewProjection?
