@@ -13,7 +13,7 @@ class HomePeriodAchievementResponse private constructor(
     @field:Schema(description = "조회 기간에 하루라도 진행하는 내 공약 수")
     val promiseCount: Int,
 
-    @field:Schema(description = "그 공약들의 달성률 평균(반올림한 정수). 종료일까지의 누적 인증으로 계산하며 공약이 없으면 0")
+    @field:Schema(description = "그 공약들의 조회 기간 달성률 평균(반올림한 정수). 공약마다 조회 기간의 목표 대비 조회 기간의 인증으로 계산하며 공약이 없으면 0")
     val averageAchievementRate: Int,
 
     @field:Schema(description = "시작일부터 종료일까지 하루도 빠지지 않는 날짜순 공약 수")
@@ -33,30 +33,32 @@ class HomePeriodAchievementResponse private constructor(
                 startDate = startDate,
                 endDate = endDate,
                 promiseCount = promiseProgresses.size,
-                averageAchievementRate = averageAchievementRate(promiseProgresses),
+                averageAchievementRate = averageAchievementRate(startDate, endDate, promiseProgresses),
                 days = dailyPromiseCounts,
             )
         }
 
         private fun averageAchievementRate(
+            startDate: LocalDate,
+            endDate: LocalDate,
             promiseProgresses: List<PromiseProgress>,
         ): Int {
             if (promiseProgresses.isEmpty()) {
                 return 0
             }
 
-            return promiseProgresses.map { it.achievementRate() }.average().roundToInt()
+            return promiseProgresses.map { it.achievementRateBetween(startDate, endDate) }.average().roundToInt()
         }
     }
 
-    // 하루에 진행하는 공약을 인증 전과 완료로 나눈 수다.
+    // 하루의 공약을 인증 전과 완료로 나눈 수다. 그 주의 목표를 이미 채워 그날 인증하지 않아도 되는 공약은 어느 쪽에도 세지 않는다.
     class DailyPromiseCount private constructor(
         val date: LocalDate,
 
-        @field:Schema(description = "그날 진행하는 공약 수")
+        @field:Schema(description = "그날 인증해야 하거나 인증을 마친 공약 수. 인증 전과 완료를 더한 값이며 0일 수 있음")
         val totalPromiseCount: Int,
 
-        @field:Schema(description = "그날 하루 목표 횟수를 아직 채우지 못한 공약 수")
+        @field:Schema(description = "그날 인증해야 하는데 하루 목표 횟수를 아직 채우지 못한 공약 수. 그 주의 목표를 전날까지 채운 공약은 세지 않음")
         val pendingPromiseCount: Int,
 
         @field:Schema(description = "그날 하루 목표 횟수를 채운 공약 수")
@@ -67,13 +69,13 @@ class HomePeriodAchievementResponse private constructor(
                 date: LocalDate,
                 promiseProgresses: List<PromiseProgress>,
             ): DailyPromiseCount {
-                val ongoingPromises = promiseProgresses.filter { it.isOngoingOn(date) }
-                val completedPromiseCount = ongoingPromises.count { it.isDailyTargetMetOn(date) }
+                val pendingPromiseCount = promiseProgresses.count { it.isPendingOn(date) }
+                val completedPromiseCount = promiseProgresses.count { it.isDailyTargetMetOn(date) }
 
                 return DailyPromiseCount(
                     date = date,
-                    totalPromiseCount = ongoingPromises.size,
-                    pendingPromiseCount = ongoingPromises.size - completedPromiseCount,
+                    totalPromiseCount = pendingPromiseCount + completedPromiseCount,
+                    pendingPromiseCount = pendingPromiseCount,
                     completedPromiseCount = completedPromiseCount,
                 )
             }
