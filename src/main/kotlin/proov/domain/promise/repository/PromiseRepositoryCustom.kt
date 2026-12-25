@@ -29,11 +29,11 @@ interface PromiseRepositoryCustom {
         authorId: String,
     ): String?
 
-    // 진행 중인 모임에 만든 공약 가운데 기간이 오늘까지 남은 공약 하나를 시작일이 빠른 순으로 고른다. 아직 시작하지 않은 공약도 포함한다.
-    fun findFirstUnfinishedPromiseId(
+    // 진행 중인 모임에 만든 공약 가운데 기간이 오늘까지 남은 공약이 하나라도 있는지 확인한다. 아직 시작하지 않은 공약도 센다.
+    fun existsInOngoingGroupByAuthorId(
         authorId: String,
         today: LocalDate,
-    ): String?
+    ): Boolean
 
     fun findGroupIdByPromiseId(
         promiseId: String,

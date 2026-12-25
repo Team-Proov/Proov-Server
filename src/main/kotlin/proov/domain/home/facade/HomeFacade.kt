@@ -60,25 +60,20 @@ class HomeFacade(
     ): OnboardingResponse {
         val user = userService.getById(userId)
 
-        // 첫 인증으로 온보딩을 마친 회원에게는 이후 모임을 나가거나 공약이 끝나도 다시 안내하지 않는다.
-        if (user.onboardingCompleted) {
-            return OnboardingResponse.completed()
-        }
-
-        // 모임 단계도 모임을 한 번이라도 만들거나 들어가면 마친 것으로 본다. 이후 모임을 나가거나 내보내지거나
-        // 모임이 끝나 진행 중인 모임이 없어도 모임 단계로 되돌리지 않고 공약 만들기 단계부터 안내한다.
-        if (!groupService.hasEverJoinedGroup(userId)) {
-            return OnboardingResponse.of(OnboardingStep.JOIN_OR_CREATE_GROUP)
-        }
-
         // 기간이 끝난 공약에는 인증할 수 없으므로 회원 시간대의 오늘까지 기간이 남은 공약만 만든 공약으로 센다.
         val today = user.localDateAt(clock.instant())
-        val verificationPromiseId = promiseService.findFirstVerificationPromiseId(userId, today)
-        if (verificationPromiseId == null) {
-            return OnboardingResponse.of(OnboardingStep.CREATE_FIRST_PROMISE)
+
+        // 첫 인증으로 온보딩을 마친 회원에게는 이후 모임을 나가거나 공약이 끝나도 다시 안내하지 않는다.
+        // 모임 단계도 모임을 한 번이라도 만들거나 들어가면 마친 것으로 본다. 이후 모임을 나가거나 내보내지거나
+        // 모임이 끝나 진행 중인 모임이 없어도 모임 단계로 되돌리지 않고 공약 만들기 단계부터 안내한다.
+        val nextOnboardingStep = when {
+            user.onboardingCompleted -> null
+            !groupService.hasEverJoinedGroup(userId) -> OnboardingStep.JOIN_OR_CREATE_GROUP
+            !promiseService.hasPromiseInOngoingGroup(userId, today) -> OnboardingStep.CREATE_FIRST_PROMISE
+            else -> OnboardingStep.MAKE_FIRST_VERIFICATION
         }
 
-        return OnboardingResponse.of(OnboardingStep.MAKE_FIRST_VERIFICATION, verificationPromiseId)
+        return OnboardingResponse.of(nextOnboardingStep)
     }
 
     // 지난 기간의 달성률이 이후 인증으로 바뀌지 않게 종료일까지의 인증만 센다.

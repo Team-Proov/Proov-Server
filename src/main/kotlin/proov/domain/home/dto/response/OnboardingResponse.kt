@@ -9,28 +9,14 @@ class OnboardingResponse private constructor(
 
     @field:Schema(description = "이어서 안내할 온보딩 단계. 온보딩을 마쳤으면 null")
     val nextOnboardingStep: OnboardingStep?,
-
-    @field:Schema(description = "[인증하러 가기]를 누르면 인증 화면에서 열 공약 ID. MAKE_FIRST_VERIFICATION 단계에만 있고 나머지는 null")
-    val verificationPromiseId: String?,
 ) {
     companion object {
-        fun completed(): OnboardingResponse {
-            return OnboardingResponse(
-                isOnboardingCompleted = true,
-                nextOnboardingStep = null,
-                verificationPromiseId = null,
-            )
-        }
-
         fun of(
-            nextOnboardingStep: OnboardingStep,
-            verificationPromiseId: String? = null,
+            nextOnboardingStep: OnboardingStep?,
         ): OnboardingResponse {
-            return OnboardingResponse(
-                isOnboardingCompleted = false,
-                nextOnboardingStep = nextOnboardingStep,
-                verificationPromiseId = verificationPromiseId,
-            )
+            val isOnboardingCompleted = nextOnboardingStep == null
+
+            return OnboardingResponse(isOnboardingCompleted, nextOnboardingStep)
         }
     }
 }

@@ -68,12 +68,12 @@ class PromiseRepositoryCustomImpl(
         return findGroupIdByPromiseIdAndViewerId(promiseId, viewerId) != null
     }
 
-    // 기간이 끝난 공약에는 더 인증할 수 없으므로 뺀다. 시작일이 빠른 순이라 지금 인증할 수 있는 공약이 아직 시작하지 않은 공약보다 먼저 나온다.
-    override fun findFirstUnfinishedPromiseId(
+    // 기간이 끝난 공약에는 더 인증할 수 없으므로 세지 않는다. 시작일은 보지 않아 아직 시작하지 않은 공약도 만든 공약으로 센다.
+    override fun existsInOngoingGroupByAuthorId(
         authorId: String,
         today: LocalDate,
-    ): String? {
-        return queryFactory.select(promise.id)
+    ): Boolean {
+        return queryFactory.selectOne()
             .from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
@@ -82,8 +82,7 @@ class PromiseRepositoryCustomImpl(
                 group.endedAt.isNull,
                 promise.endsOn.goe(today),
             )
-            .orderBy(promise.startsOn.asc(), promise.id.asc())
-            .fetchFirst()
+            .fetchFirst() != null
     }
 
     // 공약 작성자의 참여를 확인하고 해당 모임 ID만 읽는다.
