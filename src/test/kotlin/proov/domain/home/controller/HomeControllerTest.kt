@@ -401,6 +401,108 @@ class HomeControllerTest(
                 assertUnauthorized("/api/v1/home/achievements?startDate=2026-12-14&endDate=2026-12-20")
             }
         }
+
+        context("GET /api/v1/home/onboarding") {
+            test("신규 회원에게 모임 참여, 공약 만들기, 첫 인증 순서로 다음 온보딩 단계를 안내한다") {
+                val userId = createUser()
+                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_OR_CREATE_GROUP"
+
+                // 초대 코드로 들어온 회원도 모임 단계를 마친 상태에서 시작한다.
+                val groupMemberId = joinGroup(createGroup(), userId)
+                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+
+                createPromise(groupMemberId, monday, monday.plusDays(6))
+                val response = getOnboarding(userId)
+                response.path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
+                response.path("isOnboardingCompleted").asBoolean() shouldBe false
+            }
+
+            test("온보딩을 마친 회원은 모임을 나가도 온보딩 단계를 다시 받지 않는다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+                createPromise(groupMemberId, monday, monday.plusDays(6))
+                transaction.executeWithoutResult { entityManager.find(User::class.java, userId).completeOnboarding() }
+
+                val completed = getOnboarding(userId)
+                completed.path("isOnboardingCompleted").asBoolean() shouldBe true
+                completed.path("nextOnboardingStep").isNull shouldBe true
+
+                softDelete(GroupMember::class.java, groupMemberId)
+                val afterLeaving = getOnboarding(userId)
+                afterLeaving.path("isOnboardingCompleted").asBoolean() shouldBe true
+                afterLeaving.path("nextOnboardingStep").isNull shouldBe true
+            }
+
+            test("모임에 한 번이라도 들어간 회원은 모임을 나가거나 내보내지거나 모임이 끝나도 모임 단계로 돌아가지 않는다") {
+                val leftUserId = createUser()
+                val endedUserId = createUser()
+                val friendId = createUser()
+
+                // 친구의 참여는 내 참여 이력이 아니므로 모임에 들어간 적 없는 회원은 모임 단계부터 안내한다.
+                val groupId = createGroup()
+                joinGroup(groupId, friendId)
+                getOnboarding(leftUserId).path("nextOnboardingStep").asString() shouldBe "JOIN_OR_CREATE_GROUP"
+
+                // 공약을 만든 모임에서 나가거나 내보내져 참여가 지워져도 모임 단계는 마친 것으로 보고 공약 만들기 단계를 안내한다.
+                val leftGroupMemberId = joinGroup(groupId, leftUserId)
+                createPromise(leftGroupMemberId, monday, monday.plusDays(6))
+                softDelete(GroupMember::class.java, leftGroupMemberId)
+                getOnboarding(leftUserId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+
+                // 들어간 모임이 끝나 진행 중인 모임이 없어도 모임 단계로 돌아가지 않고 공약 만들기 단계를 안내한다.
+                val endedGroupId = createGroup()
+                createPromise(joinGroup(endedGroupId, endedUserId), monday, monday.plusDays(6))
+                endGroup(endedGroupId)
+                getOnboarding(endedUserId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+            }
+
+            test("공약 단계는 진행 중인 모임에 남은 내 공약만으로 판단한다") {
+                val userId = createUser()
+                val friendId = createUser()
+
+                // 종료된 모임과 이미 나간 모임에 남은 공약은 만든 공약으로 세지 않는다. 모임에는 들어간 적이 있으므로 공약 만들기 단계를 안내한다.
+                val endedGroupId = createGroup()
+                createPromise(joinGroup(endedGroupId, userId), monday, monday.plusDays(6))
+                endGroup(endedGroupId)
+                val leftGroupMemberId = joinGroup(createGroup(), userId)
+                createPromise(leftGroupMemberId, monday, monday.plusDays(6))
+                softDelete(GroupMember::class.java, leftGroupMemberId)
+                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+
+                // 친구의 공약과 삭제한 내 공약은 내가 만든 공약으로 세지 않는다.
+                val groupId = createGroup()
+                val groupMemberId = joinGroup(groupId, userId)
+                createPromise(joinGroup(groupId, friendId), monday, monday.plusDays(6))
+                softDelete(Promise::class.java, createPromise(groupMemberId, monday, monday.plusDays(6)))
+                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+
+                // 다음 주에 시작해 아직 홈 목록에 없는 공약도 만든 공약으로 인정한다.
+                createPromise(groupMemberId, monday.plusDays(7), monday.plusDays(13))
+                val response = getOnboarding(userId)
+                response.path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
+            }
+
+            test("기간이 끝난 공약만 남으면 공약 만들기 단계로 돌아가고 오늘 끝나는 공약은 회원 시간대의 자정까지 인증 단계로 센다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+
+                // 어제 끝난 공약에는 더 인증할 수 없으므로 새 공약을 만들도록 안내한다.
+                createPromise(groupMemberId, today.minusDays(7), today.minusDays(1))
+                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+
+                createPromise(groupMemberId, today.minusDays(2), today)
+                clock.reset(Instant.parse("2026-12-16T14:59:59.999999Z"))
+                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
+
+                // 서울의 자정이 지나 오늘 끝나는 공약도 끝나면 다시 공약 만들기 단계다.
+                clock.advance(Duration.ofNanos(1_000))
+                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+            }
+
+            test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
+                assertUnauthorized("/api/v1/home/onboarding")
+            }
+        }
     }
 
     private fun assertUnauthorized(
@@ -448,6 +550,12 @@ class HomeControllerTest(
         endDate: LocalDate = monday.plusDays(6),
     ): JsonNode {
         return getData("/api/v1/home/achievements?startDate=$startDate&endDate=$endDate", userId)
+    }
+
+    private fun getOnboarding(
+        userId: String,
+    ): JsonNode {
+        return getData("/api/v1/home/onboarding", userId)
     }
 
     private fun dailyPromiseCounts(
