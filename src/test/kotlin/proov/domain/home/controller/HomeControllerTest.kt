@@ -374,15 +374,20 @@ class HomeControllerTest(
         context("GET /api/v1/home/onboarding") {
             test("신규 회원에게 모임 참여, 공약 만들기, 첫 인증 순서로 다음 온보딩 단계를 안내한다") {
                 val userId = createUser()
-                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "JOIN_OR_CREATE_GROUP"
+                val beforeJoining = getOnboarding(userId)
+                beforeJoining.path("nextOnboardingStep").asString() shouldBe "JOIN_OR_CREATE_GROUP"
+                beforeJoining.path("verificationPromiseId").isNull shouldBe true
 
                 // 초대 코드로 들어온 회원도 모임 단계를 마친 상태에서 시작한다.
                 val groupMemberId = joinGroup(createGroup(), userId)
-                getOnboarding(userId).path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+                val beforePromise = getOnboarding(userId)
+                beforePromise.path("nextOnboardingStep").asString() shouldBe "CREATE_FIRST_PROMISE"
+                beforePromise.path("verificationPromiseId").isNull shouldBe true
 
-                createPromise(groupMemberId, monday, monday.plusDays(6))
+                val promiseId = createPromise(groupMemberId, monday, monday.plusDays(6))
                 val response = getOnboarding(userId)
                 response.path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
+                response.path("verificationPromiseId").asString() shouldBe promiseId
                 response.path("isOnboardingCompleted").asBoolean() shouldBe false
             }
 
@@ -395,6 +400,7 @@ class HomeControllerTest(
                 val completed = getOnboarding(userId)
                 completed.path("isOnboardingCompleted").asBoolean() shouldBe true
                 completed.path("nextOnboardingStep").isNull shouldBe true
+                completed.path("verificationPromiseId").isNull shouldBe true
 
                 softDelete(GroupMember::class.java, groupMemberId)
                 val afterLeaving = getOnboarding(userId)
@@ -449,6 +455,25 @@ class HomeControllerTest(
                 createPromise(groupMemberId, monday.plusDays(7), monday.plusDays(13))
                 val response = getOnboarding(userId)
                 response.path("nextOnboardingStep").asString() shouldBe "MAKE_FIRST_VERIFICATION"
+            }
+
+            test("인증할 공약은 진행 중인 공약을 먼저 고르고 없으면 가장 먼저 시작할 공약을 고른다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+
+                // 끝난 공약과 끝난 모임의 공약은 시작일이 가장 빨라도 고르지 않는다.
+                createPromise(groupMemberId, today.minusDays(14), today.minusDays(1))
+                val endedGroupId = createGroup()
+                createPromise(joinGroup(endedGroupId, userId), today.minusDays(7), today.plusDays(7))
+                endGroup(endedGroupId)
+
+                // 만든 순서와 상관없이 먼저 시작하는 공약을 고른다.
+                createPromise(groupMemberId, today.plusDays(10), today.plusDays(20))
+                val upcomingPromiseId = createPromise(groupMemberId, today.plusDays(3), today.plusDays(9))
+                getOnboarding(userId).path("verificationPromiseId").asString() shouldBe upcomingPromiseId
+
+                val ongoingPromiseId = createPromise(groupMemberId, today, today.plusDays(6))
+                getOnboarding(userId).path("verificationPromiseId").asString() shouldBe ongoingPromiseId
             }
 
             test("기간이 끝난 공약만 남으면 공약 만들기 단계로 돌아가고 오늘 끝나는 공약은 회원 시간대의 자정까지 인증 단계로 센다") {
