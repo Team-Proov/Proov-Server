@@ -798,6 +798,22 @@ class PromiseControllerTest(
                 detail.path("verificationCount").asLong() shouldBe 2L
             }
 
+            test("작성자가 날짜가 더 늦은 시간대로 옮겨도 연속 인증 일수와 이번 주 달성 일수가 줄지 않는다") {
+                val owner = account("owner", detailTimeZone)
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
+                for (days in listOf(0L, 1L)) {
+                    createDetailVerification(promiseId, detailReferenceDate.minusDays(days).atStartOfDay(detailTimeZone).toInstant())
+                }
+
+                // 서울은 12일 정오이고, 옮겨 간 로스앤젤레스는 아직 11일 저녁이다.
+                transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("America/Los_Angeles")) }
+
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("currentStreakDays").asInt() shouldBe 2
+                detail.path("thisWeekAchievedDays").asInt() shouldBe 2
+                detail.path("todayVerificationCount").asLong() shouldBe 1L
+            }
+
             test("시간대를 정하지 않은 작성자는 서울 자정으로 날짜를 나눈다") {
                 // 서울은 12일 0시 30분이고 UTC는 아직 11일이다. 서버가 UTC로 오늘을 정하면 연속 일수와 오늘 인증 수가 달라진다.
                 clock.reset(Instant.parse("2026-12-11T15:30:00Z"))
