@@ -9,10 +9,12 @@ import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.OnboardingResponse
 import proov.domain.home.enums.OnboardingStep
 import proov.domain.promise.dto.PromiseProgress
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
 import proov.domain.verification.service.VerificationService
 import java.time.Clock
+import java.time.LocalDate
 
 // 홈 화면의 조회를 회원, 공약, 인증 서비스에 연결한다.
 @Component
@@ -30,9 +32,10 @@ class HomeFacade(
         // 오늘은 회원 시간대의 날짜로 정한다.
         val user = userService.getById(userId)
         val today = user.localDateAt(clock.instant())
-        val verifiedPromiseCount = verificationService.countVerifiedPromisesOn(userId, today)
+        val promises = promiseService.getUserPromisesInPeriod(userId, today, today)
+        val promiseProgresses = getPromiseProgressesUntil(promises, today)
 
-        return HomeTodayVerificationResponse.of(today, verifiedPromiseCount)
+        return HomeTodayVerificationResponse.of(today, promiseProgresses)
     }
 
     // 기간은 앱이 정해 보내고 인증에는 작성 당시의 날짜가 저장되어 있어 시간대를 변환하지 않는다.
@@ -45,11 +48,7 @@ class HomeFacade(
         userService.getById(userId)
 
         val promises = promiseService.getUserPromisesInPeriod(userId, command.startDate, command.endDate)
-
-        // 지난 기간의 달성률이 이후 인증으로 바뀌지 않게 종료일까지의 인증만 센다.
-        val promiseIds = promises.map { it.id }
-        val dailyVerificationCounts = verificationService.countDailyVerificationsUntil(promiseIds, command.endDate)
-        val promiseProgresses = PromiseProgress.listFrom(promises, dailyVerificationCounts)
+        val promiseProgresses = getPromiseProgressesUntil(promises, command.endDate)
 
         return HomePeriodAchievementResponse.of(command.startDate, command.endDate, promiseProgresses)
     }
@@ -75,5 +74,16 @@ class HomeFacade(
         }
 
         return OnboardingResponse.of(nextOnboardingStep)
+    }
+
+    // 지난 기간의 달성률이 이후 인증으로 바뀌지 않게 종료일까지의 인증만 센다.
+    private fun getPromiseProgressesUntil(
+        promises: List<Promise>,
+        endDate: LocalDate,
+    ): List<PromiseProgress> {
+        val promiseIds = promises.map { it.id }
+        val dailyVerificationCounts = verificationService.countDailyVerificationsUntil(promiseIds, endDate)
+
+        return PromiseProgress.listFrom(promises, dailyVerificationCounts)
     }
 }

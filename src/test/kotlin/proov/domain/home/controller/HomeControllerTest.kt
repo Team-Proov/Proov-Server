@@ -59,18 +59,36 @@ class HomeControllerTest(
                 response.path("verifiedPromiseCount").asInt() shouldBe 0
             }
 
-            test("오늘 한 번 이상 인증한 공약 수를 센다 (한 공약에 여러 번 인증해도 한 번으로 센다)") {
+            test("하루 세 번이 목표인 공약은 오늘 세 번을 모두 인증했을 때 한 개로 센다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
-                val verifiedTwice = createPromise(groupMemberId, monday, monday.plusDays(6), dailyTargetCount = 2)
-                val verifiedOnce = createPromise(groupMemberId, monday, monday.plusDays(6))
-                val verifiedYesterday = createPromise(groupMemberId, monday, monday.plusDays(6))
-                repeat(2) { createVerification(verifiedTwice) }
-                createVerification(verifiedOnce)
-                createVerification(verifiedYesterday, noon(today.minusDays(1)))
+                val threeTimesPromise = createPromise(groupMemberId, monday, monday.plusDays(6), dailyTargetCount = 3)
 
-                val response = getTodayVerification(userId)
-                response.path("verifiedPromiseCount").asInt() shouldBe 2
+                // 어제 채운 목표는 오늘 개수에 넣지 않는다.
+                repeat(3) { createVerification(threeTimesPromise, noon(today.minusDays(1))) }
+                getTodayVerification(userId).path("verifiedPromiseCount").asInt() shouldBe 0
+
+                // 세 번째 인증에 한 개가 되고, 목표를 넘겨 인증해도 한 개로 남는다.
+                for (expectedCount in listOf(0, 0, 1, 1)) {
+                    createVerification(threeTimesPromise)
+
+                    getTodayVerification(userId).path("verifiedPromiseCount").asInt() shouldBe expectedCount
+                }
+            }
+
+            test("오늘 인증한 공약 수는 같은 날의 완료 공약 수와 같다") {
+                val userId = createUser()
+                val groupMemberId = joinGroup(createGroup(), userId)
+                val completedPromise = createPromise(groupMemberId, monday, monday.plusDays(6))
+                val completedTwicePromise = createPromise(groupMemberId, monday, monday.plusDays(6), dailyTargetCount = 2)
+                val halfDonePromise = createPromise(groupMemberId, monday, monday.plusDays(6), dailyTargetCount = 2)
+                createVerification(completedPromise)
+                repeat(2) { createVerification(completedTwicePromise) }
+                createVerification(halfDonePromise)
+
+                val completedCountToday = dailyPromiseCounts(getPeriodAchievement(userId, today, today)).single().completed
+                completedCountToday shouldBe 2
+                getTodayVerification(userId).path("verifiedPromiseCount").asInt() shouldBe completedCountToday
             }
 
             test("오늘은 회원 시간대의 자정으로 나눈다") {
@@ -137,12 +155,12 @@ class HomeControllerTest(
                 response.path("verifiedPromiseCount").asInt() shouldBe 1
             }
 
-            test("공약 수와 인증 수가 늘어도 SQL 두 번으로 읽는다") {
+            test("공약 수와 인증 수가 늘어도 SQL 세 번으로 읽는다") {
                 val userId = createUser()
                 val groupMemberId = joinGroup(createGroup(), userId)
                 repeat(10) { createVerification(createPromise(groupMemberId, monday, monday.plusDays(6))) }
 
-                countStatements { getTodayVerification(userId).path("verifiedPromiseCount").asInt() shouldBe 10 } shouldBe 2L
+                countStatements { getTodayVerification(userId).path("verifiedPromiseCount").asInt() shouldBe 10 } shouldBe 3L
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
