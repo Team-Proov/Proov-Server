@@ -119,6 +119,42 @@ class PromiseControllerTest(
             saved.path("startsOn").asString() shouldBe "2026-12-12"
         }
 
+        test("날짜는 YYYY-MM-DD만 받고 UTC 시각이나 다른 형식으로 보내면 저장하지 않는다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val body = mapOf(
+                "groupId" to groupId,
+                "title" to "책 읽기",
+                "weeklyTargetDays" to 7,
+                "dailyTargetCount" to 1,
+                "startsOn" to "2026-12-13",
+                "endsOn" to "2026-12-26",
+                "verificationMethods" to listOf("TEXT"),
+            )
+
+            // 첫 값은 서울의 13일 0시를 UTC로 바꾼 것이다. 날짜만 잘라 쓰면 시작일이 하루 앞당겨진다.
+            val invalidDates = listOf(
+                "2026-12-12T15:00:00Z",
+                "2026-12-12T15:00:00.000Z",
+                "2026-12-13T00:00:00+09:00",
+                "2026-12-13T00:00:00",
+                "20261213",
+                20800,
+            )
+            for (invalidDate in invalidDates) {
+                for (field in listOf("startsOn", "endsOn")) {
+                    val response = call(HttpMethod.POST, basePath, owner.id, body + (field to invalidDate))
+                    response.status shouldBe 400
+                    code(response) shouldBe "INVALID_INPUT"
+                }
+            }
+            database.queryForObject("select count(*) from promises", Long::class.java) shouldBe 0L
+
+            val saved = data(call(HttpMethod.POST, basePath, owner.id, body))
+            saved.path("startsOn").asString() shouldBe "2026-12-13"
+            saved.path("endsOn").asString() shouldBe "2026-12-26"
+        }
+
         test("같은 UTC 시각에도 회원 현지 날짜로 지난 시작일인지 검사한다") {
             clock.reset(Instant.parse("2026-12-12T16:00:00Z"))
             val westernMember = account("western", ZoneId.of("America/Los_Angeles"))
