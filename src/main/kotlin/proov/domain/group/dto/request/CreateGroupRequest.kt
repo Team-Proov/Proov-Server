@@ -1,5 +1,6 @@
 package proov.domain.group.dto.request
 
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.Size
@@ -14,6 +15,10 @@ data class CreateGroupRequest(
     @field:ValidDisplayName
     val name: String,
 
+    @field:Schema(
+        description = "모임장을 포함한 정원(1~10명). 생략하면 1명",
+        requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+    )
     @field:Min(Group.MIN_CAPACITY.toLong())
     @field:Max(Group.MAX_CAPACITY.toLong())
     val capacity: Int = Group.DEFAULT_CAPACITY,
