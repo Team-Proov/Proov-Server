@@ -13,15 +13,36 @@ import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
+import java.time.LocalDate
 
 class PromiseRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : PromiseRepositoryCustom {
     // 인증이나 응원이 달린 공약을 하위 조회로 확인할 때 쓴다. 바깥 조회가 다루는 공약과 별칭이 겹치지 않게 따로 둔다.
     private val targetPromise = QPromise("targetPromise")
+
+    override fun findUserPromisesInPeriod(
+        userId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): List<Promise> {
+        return queryFactory
+            .select(promise)
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .where(
+                groupMember.userId.eq(userId),
+                group.endedAt.isNull,
+                promise.startsOn.loe(endDate),
+                promise.endsOn.goe(startDate),
+            )
+            .fetch()
+    }
 
     override fun findGroupIdByPromiseIdAndViewerId(
         promiseId: String,

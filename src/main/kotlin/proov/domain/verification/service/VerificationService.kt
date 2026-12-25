@@ -2,6 +2,7 @@ package proov.domain.verification.service
 
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.verification.dto.command.CreateVerificationCommand
@@ -22,6 +23,19 @@ import java.time.LocalDate
 class VerificationService(
     private val verificationRepository: VerificationRepository,
 ) {
+    // 여러 공약에 해당 날짜까지 남긴 인증을 날짜별로 센다. 홈의 날짜별 완료 여부와 달성률 계산에 쓴다.
+    fun countDailyVerificationsUntil(
+        promiseIds: List<String>,
+        endDate: LocalDate,
+    ): List<PromiseDailyVerificationCountProjection> {
+        // 대상 공약이 없으면 조회를 보내지 않는다.
+        if (promiseIds.isEmpty()) {
+            return emptyList()
+        }
+
+        return verificationRepository.countDailyVerificationsUntil(promiseIds, endDate)
+    }
+
     @Transactional
     fun createVerification(
         command: CreateVerificationCommand,

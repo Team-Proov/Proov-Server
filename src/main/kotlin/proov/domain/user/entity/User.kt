@@ -10,10 +10,13 @@ import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.entity.BaseEntity
+import proov.global.common.time.TimeZones
 import proov.global.common.validation.DisplayNamePolicy
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.text.Normalizer
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
@@ -131,6 +134,13 @@ class User(
         timeZone: ZoneId,
     ) {
         this.timeZone = timeZone
+    }
+
+    // 해당 시각이 이 회원의 시간대로 며칠인지 구한다. 시간대를 정하지 않은 회원은 기본 시간대를 쓴다.
+    fun localDateAt(
+        instant: Instant,
+    ): LocalDate {
+        return instant.atZone(timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
     }
 
     fun completeOnboarding() {

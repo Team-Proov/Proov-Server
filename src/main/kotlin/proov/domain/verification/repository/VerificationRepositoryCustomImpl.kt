@@ -9,6 +9,8 @@ import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
+import proov.domain.promise.dto.projection.QPromiseDailyVerificationCountProjection
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.dto.projection.MyPromiseVerificationSummaryProjection
@@ -20,12 +22,34 @@ import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
+import java.time.LocalDate
 
 class VerificationRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : VerificationRepositoryCustom {
     // 읽을 인증의 ID를 고르는 하위 쿼리 전용 별칭이다. 응원과 조인하는 바깥 조회의 verification과 구별한다.
     private val pickedVerification = QVerification("pickedVerification")
+
+    override fun countDailyVerificationsUntil(
+        promiseIds: List<String>,
+        endDate: LocalDate,
+    ): List<PromiseDailyVerificationCountProjection> {
+        return queryFactory
+            .select(
+                QPromiseDailyVerificationCountProjection(
+                    verification.promiseId,
+                    verification.authorLocalDate,
+                    verification.id.count(),
+                ),
+            )
+            .from(verification)
+            .where(
+                verification.promiseId.`in`(promiseIds),
+                verification.authorLocalDate.loe(endDate),
+            )
+            .groupBy(verification.promiseId, verification.authorLocalDate)
+            .fetch()
+    }
 
     override fun findVisibleDetail(
         verificationId: String,
