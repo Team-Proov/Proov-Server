@@ -1284,7 +1284,7 @@ class GroupControllerTest(
                 val promises = data(response).path("promises")
                 promises.texts("promiseId") shouldBe listOf(secondPromiseId, firstPromiseId)
                 promises.first().properties().map { it.key }.toSet() shouldBe setOf(
-                    "promiseId", "promiseTitle", "authorNickname", "weeklyTargetDays", "dailyTargetCount", "startsOn", "endsOn", "achievementRate",
+                    "promiseId", "promiseTitle", "authorNickname", "weeklyTargetDays", "dailyTargetCount", "startsOn", "endsOn", "achievementRate", "isEnded",
                 )
             }
 
@@ -1335,6 +1335,7 @@ class GroupControllerTest(
                     "startsOn",
                     "endsOn",
                     "achievementRate",
+                    "isEnded",
                 )
                 weeklyPromiseCard.path("promiseId").asString() shouldBe weeklyPromiseId
                 weeklyPromiseCard.path("promiseTitle").asString() shouldBe "주간 운동"
@@ -1434,6 +1435,70 @@ class GroupControllerTest(
 
                 clock.reset(Instant.parse("2026-12-12T15:00:00Z"))
                 friendPromises(viewerUserId, group.groupId).cheeredTodayByPromiseId() shouldBe mapOf(promiseId to false)
+            }
+
+            test("종료일이 오늘보다 앞선 공약만 isEnded가 true이고 오늘 끝나는 공약과 시작 전 공약은 false다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                val endedPromiseId = createPromise(friendGroupMemberId, "어제 끝난 공약", startsOn = today.minusDays(7), endsOn = today.minusDays(1))
+                val endingTodayPromiseId = createPromise(friendGroupMemberId, "오늘 끝나는 공약", startsOn = today.minusDays(6), endsOn = today)
+                val upcomingPromiseId = createPromise(friendGroupMemberId, "내일 시작하는 공약", startsOn = today.plusDays(1))
+
+                val friendPromises = friendPromises(viewerUserId, group.groupId)
+
+                friendPromises.isEndedByPromiseId() shouldBe mapOf(
+                    endedPromiseId to true,
+                    endingTodayPromiseId to false,
+                    upcomingPromiseId to false,
+                )
+                // 친구 탭의 공약은 공통 카드 필드에 cheeredToday만 더 붙는다.
+                friendPromises.first().properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId",
+                    "promiseTitle",
+                    "authorNickname",
+                    "weeklyTargetDays",
+                    "dailyTargetCount",
+                    "startsOn",
+                    "endsOn",
+                    "achievementRate",
+                    "cheeredToday",
+                    "isEnded",
+                )
+            }
+
+            test("isEnded는 조회 회원이 아닌 공약 작성자 시간대의 자정에 바뀌고 작성자의 나의 공약 탭과 같다") {
+                val viewerUserId = createUser("서울 회원", ZoneId.of("Asia/Seoul"))
+                val group = createGroup(viewerUserId)
+                val authorUserId = createUser("로스앤젤레스 친구", ZoneId.of("America/Los_Angeles"))
+                val promiseId = createPromise(joinGroup(group.groupId, authorUserId), "오늘 끝나는 공약", startsOn = today.minusDays(6), endsOn = today)
+
+                // 작성자에게는 종료일인 12월 12일 23:59:59다. 조회 회원의 서울은 이미 13일이지만 작성자는 아직 인증할 수 있다.
+                clock.reset(Instant.parse("2026-12-13T07:59:59Z"))
+                sendPromiseCheer(viewerUserId, promiseId)
+                friendPromises(viewerUserId, group.groupId).isEndedByPromiseId() shouldBe mapOf(promiseId to false)
+                myPromises(authorUserId, group.groupId).isEndedByPromiseId() shouldBe mapOf(promiseId to false)
+
+                // 작성자의 13일 자정부터 두 사람 모두에게 끝난 공약이다. 응원 여부는 보낸 회원의 서울 날짜가 그대로라 바뀌지 않는다.
+                clock.reset(Instant.parse("2026-12-13T08:00:00Z"))
+                val afterMidnightPromises = friendPromises(viewerUserId, group.groupId)
+                afterMidnightPromises.isEndedByPromiseId() shouldBe mapOf(promiseId to true)
+                afterMidnightPromises.cheeredTodayByPromiseId() shouldBe mapOf(promiseId to true)
+                myPromises(authorUserId, group.groupId).isEndedByPromiseId() shouldBe mapOf(promiseId to true)
+            }
+
+            test("끝난 친구 공약에도 직접 응원을 보낼 수 있고 목록에는 cheeredToday와 isEnded가 모두 true다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+                val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
+                val endedPromiseId = createPromise(friendGroupMemberId, "어제 끝난 공약", startsOn = today.minusDays(7), endsOn = today.minusDays(1))
+
+                // 끝난 공약에도 응원을 허용하는 정책이라 응원 API가 거절하지 않고 201로 저장한다.
+                sendPromiseCheer(viewerUserId, endedPromiseId)
+                val friendPromises = friendPromises(viewerUserId, group.groupId)
+
+                friendPromises.cheeredTodayByPromiseId() shouldBe mapOf(endedPromiseId to true)
+                friendPromises.isEndedByPromiseId() shouldBe mapOf(endedPromiseId to true)
             }
 
             test("로그인하지 않았거나 없는 회원, 참여하지 않은 모임의 요청은 거절한다") {
@@ -2132,6 +2197,11 @@ class GroupControllerTest(
     // 공약 카드 배열의 응원 버튼 상태를 공약 ID별로 모은다.
     private fun JsonNode.cheeredTodayByPromiseId(): Map<String, Boolean> {
         return values().associate { it.path("promiseId").asString() to it.path("cheeredToday").asBoolean() }
+    }
+
+    // 공약 카드 배열의 공약 종료 여부를 공약 ID별로 모은다.
+    private fun JsonNode.isEndedByPromiseId(): Map<String, Boolean> {
+        return values().associate { it.path("promiseId").asString() to it.path("isEnded").asBoolean() }
     }
 
     private fun myPromises(

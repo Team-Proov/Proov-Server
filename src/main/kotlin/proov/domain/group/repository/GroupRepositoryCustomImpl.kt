@@ -217,7 +217,7 @@ class GroupRepositoryCustomImpl(
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(user).on(user.id.eq(groupMember.userId))
             .leftJoin(verification).on(verification.promiseId.eq(promise.id))
-            .groupBy(promise.id, groupMember.groupId, user.nickname)
+            .groupBy(promise.id, groupMember.groupId, user.nickname, user.timeZone)
             .orderBy(
                 promise.id.desc(),
             )
@@ -236,6 +236,7 @@ class GroupRepositoryCustomImpl(
             promise.startsOn,
             promise.endsOn,
             user.nickname,
+            user.timeZone,
             verification.id.count(),
             cheeredToday,
         )
