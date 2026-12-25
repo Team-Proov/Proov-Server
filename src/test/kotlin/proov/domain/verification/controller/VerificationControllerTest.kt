@@ -980,7 +980,7 @@ class VerificationControllerTest(
                 getStreakDays(newYorkUser.id) shouldBe listOf(0, 2)
             }
 
-            test("회원이 시간대를 바꿔도 저장된 인증 날짜와 최고 기록은 그대로이고 오늘만 새 시간대로 정한다") {
+            test("회원이 날짜가 더 늦은 시간대로 옮겨도 저장된 인증 날짜와 연속 일수가 줄지 않는다") {
                 val user = createStreakUser(streakTimeZone)
                 val promiseId = createStreakPromise(createStreakGroup(user), user.id)
                 // 한국 시간으로 12월 8일, 9일, 10일 00:30에 인증했다. 로스앤젤레스 시간으로 다시 계산하면 하루씩 앞당겨지는 시각이다.
@@ -993,8 +993,14 @@ class VerificationControllerTest(
                     entityManager.find(User::class.java, user.id).updateTimeZone(ZoneId.of("America/Los_Angeles"))
                 }
 
-                // 서버 시각은 같지만 로스앤젤레스의 오늘은 12월 9일이다. 저장된 12월 8일과 9일이 현재 기록이고 최고 기록은 3일 그대로다.
-                getStreakDays(user.id) shouldBe listOf(2, 3)
+                // 서버 시각은 같지만 로스앤젤레스의 오늘은 12월 9일이다. 이미 인증한 12월 10일까지 이어진 기록을 그대로 보여 준다.
+                getStreakDays(user.id) shouldBe listOf(3, 3)
+
+                // 로스앤젤레스의 12월 11일에도 어제까지 이어진 기록이고, 12월 12일이 되면 끊긴다.
+                clock.reset(Instant.parse("2026-12-12T07:59:59Z"))
+                getStreakDays(user.id) shouldBe listOf(3, 3)
+                clock.reset(Instant.parse("2026-12-12T08:00:00Z"))
+                getStreakDays(user.id) shouldBe listOf(0, 3)
             }
 
             test("여러 모임과 여러 공약의 내 인증을 합쳐서 세고 다른 회원의 인증은 넣지 않는다") {
