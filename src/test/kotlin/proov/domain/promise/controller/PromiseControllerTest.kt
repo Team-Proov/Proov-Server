@@ -631,7 +631,7 @@ class PromiseControllerTest(
 
                 val summary = getPromiseSummary(owner.id, promiseId)
                 summary.properties().map { it.key }.toSet() shouldBe setOf(
-                    "promiseId", "promiseTitle", "groupId", "groupName", "isMine", "endsOn", "ended",
+                    "promiseId", "promiseTitle", "groupId", "groupName", "isMine", "endsOn", "isEnded",
                     "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays", "remainingRevisionCount",
                 )
                 summary.path("promiseId").asString() shouldBe promiseId
@@ -640,7 +640,7 @@ class PromiseControllerTest(
                 summary.path("groupName").asString() shouldBe "책 읽는 모임"
                 summary.path("isMine").asBoolean() shouldBe true
                 summary.path("endsOn").asString() shouldBe "2027-01-08"
-                summary.path("ended").asBoolean() shouldBe false
+                summary.path("isEnded").asBoolean() shouldBe false
                 summary.path("verificationCount").asLong() shouldBe 0L
                 summary.path("targetVerificationCount").asLong() shouldBe 28L
                 summary.path("achievementRate").asInt() shouldBe 0
@@ -690,13 +690,13 @@ class PromiseControllerTest(
                 // 서울은 이미 9일 낮이지만 작성자가 있는 로스앤젤레스는 아직 종료일인 8일 밤이다. 로스앤젤레스의 9일 0시는 08:00Z다.
                 clock.reset(Instant.parse("2027-01-09T07:59:59Z"))
                 for (viewerId in listOf(owner.id, seoulFriend.id)) {
-                    getPromiseSummary(viewerId, promiseId).path("ended").asBoolean() shouldBe false
+                    getPromiseSummary(viewerId, promiseId).path("isEnded").asBoolean() shouldBe false
                 }
 
                 clock.reset(Instant.parse("2027-01-09T08:00:00Z"))
                 for (viewerId in listOf(owner.id, seoulFriend.id)) {
                     val summary = getPromiseSummary(viewerId, promiseId)
-                    summary.path("ended").asBoolean() shouldBe true
+                    summary.path("isEnded").asBoolean() shouldBe true
                     summary.path("endsOn").asString() shouldBe "2027-01-08"
                 }
             }
