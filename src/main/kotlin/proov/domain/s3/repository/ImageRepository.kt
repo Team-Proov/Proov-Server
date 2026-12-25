@@ -49,4 +49,25 @@ interface ImageRepository : JpaRepository<Image, String> {
         discardedAt: Instant,
         discardedStatus: ImageStatus,
     ): Int
+
+    // 삭제한 대상들에 연결된 사진을 한 구문으로 분리해 정리 대상으로 바꾼다. 대상이 많아도 사진을 하나씩 읽고 쓰지 않는다.
+    // 일괄 갱신은 감사 리스너를 거치지 않아 수정 시각도 함께 기록한다.
+    @Modifying
+    @Query(
+        """
+            update Image image
+            set image.status = :discardedStatus,
+                image.targetType = null,
+                image.targetId = null,
+                image.updatedAt = :discardedAt
+            where image.targetType = :targetType
+              and image.targetId in :targetIds
+        """,
+    )
+    fun discardByTargets(
+        targetType: ImageTargetType,
+        targetIds: Collection<String>,
+        discardedAt: Instant,
+        discardedStatus: ImageStatus,
+    ): Int
 }

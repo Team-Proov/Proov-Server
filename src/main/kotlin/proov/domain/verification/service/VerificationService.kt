@@ -70,6 +70,12 @@ class VerificationService(
         return verificationRepository.findByIdAndPromiseId(verificationId, promiseId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
     }
 
+    fun getVerificationIds(
+        promiseId: String,
+    ): List<String> {
+        return verificationRepository.findIdsByPromiseId(promiseId)
+    }
+
     fun getPromiseVerifications(
         command: GetPromiseVerificationsCommand,
     ): CursorPage<VerificationProjection> {

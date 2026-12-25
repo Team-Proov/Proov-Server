@@ -181,6 +181,20 @@ class S3Service(
             .forEach { it.discard() }
     }
 
+    // 여러 대상을 한꺼번에 삭제할 때 연결된 사진을 모두 분리해 정리 대상으로 만든다. 대상 수와 관계없이 UPDATE 한 번이다.
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun detachImagesByTargets(
+        targetType: ImageTargetType,
+        targetIds: Collection<String>,
+        detachedAt: Instant,
+    ) {
+        if (targetIds.isEmpty()) {
+            return
+        }
+
+        imageRepository.discardByTargets(targetType, targetIds, detachedAt, ImageStatus.DISCARDED)
+    }
+
     // 여러 대상의 사진을 SELECT 한 번으로 읽어 대상 ID별로 묶는다. 사진이 없는 대상은 결과에 없다.
     // 조회 주소 서명은 S3로 요청을 보내지 않으므로 대상 수가 늘어도 외부 호출이 생기지 않는다.
     fun getImagesByTargets(

@@ -23,6 +23,10 @@ import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
 import proov.domain.promise.enums.VerificationMethod
+import proov.domain.s3.entity.Image
+import proov.domain.s3.enums.ImageContentType
+import proov.domain.s3.enums.ImageStatus
+import proov.domain.s3.enums.ImageTargetType
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
@@ -423,6 +427,27 @@ class PromiseControllerTest(
             call(HttpMethod.GET, "$basePath/$id/verifications/count", owner.id).status shouldBe 404
         }
 
+        test("공약을 삭제하면 그 공약의 인증 사진만 정리 대상으로 바꾼다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val id = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+            val otherId = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+            val deletedImageIds = listOf(verificationImage(owner.id, verification(id)), verificationImage(owner.id, verification(id)))
+            val keptImageId = verificationImage(owner.id, verification(otherId))
+
+            call(HttpMethod.DELETE, "$basePath/$id", owner.id).status shouldBe 200
+
+            transaction.executeWithoutResult {
+                for (imageId in deletedImageIds) {
+                    val image = entityManager.find(Image::class.java, imageId)
+                    image.status shouldBe ImageStatus.DISCARDED
+                    image.targetType shouldBe null
+                    image.targetId shouldBe null
+                }
+                entityManager.find(Image::class.java, keptImageId).status shouldBe ImageStatus.UPLOADED
+            }
+        }
+
         test("생성 후 하루가 지나도 삭제한 공약의 인증과 응원을 모두 숨긴다") {
             val owner = account("owner")
             val id = createPromise(owner.id, createRequest(group("ABC12345", owner))).path("promiseId").asString()
@@ -755,6 +780,19 @@ class PromiseControllerTest(
                 entityManager.persist(verificationCheerFixture(senderId, verification, CheerType.GREAT_JOB))
             }
             verification.id
+        }
+    }
+
+    private fun verificationImage(
+        uploaderUserId: String,
+        verificationId: String,
+    ): String {
+        return transaction.execute {
+            val image = Image.create(uploaderUserId, ImageContentType.JPEG, 1_000, clock.instant())
+            image.markUploaded()
+            image.attachTo(ImageTargetType.VERIFICATION, verificationId)
+            entityManager.persist(image)
+            image.id
         }
     }
 
