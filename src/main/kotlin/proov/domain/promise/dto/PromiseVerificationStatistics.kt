@@ -58,12 +58,14 @@ class PromiseVerificationStatistics private constructor(
         return VerificationStreakPolicy.currentStreakDays(verificationCountsByDate.keys, today)
     }
 
-    // 이번 주는 홈 달력과 같이 월요일부터다. 하루 목표 횟수를 모두 채운 날만 달성한 날로 센다.
+    // 이번 주는 홈 달력과 같이 월요일부터 일요일까지다. 하루 목표 횟수를 모두 채운 날만 달성한 날로 센다.
+    // 날짜가 더 늦은 시간대로 옮기면 이미 인증한 날짜가 오늘보다 뒤일 수 있어 오늘이 아니라 일요일까지 센다.
     fun thisWeekAchievedDays(): Int {
         val monday = today.with(DayOfWeek.MONDAY)
+        val sunday = today.with(DayOfWeek.SUNDAY)
 
         return verificationCountsByDate.count { (date, verificationCount) ->
-            date in monday..today && verificationCount >= promise.dailyTargetCount
+            date in monday..sunday && verificationCount >= promise.dailyTargetCount
         }
     }
 }
