@@ -815,8 +815,8 @@ class VerificationControllerTest(
                 response.status shouldBe 200
                 val detail = data(response)
                 detail.properties().map { it.key }.toSet() shouldBe setOf(
-                    "verificationId", "promiseId", "promiseTitle", "groupId", "groupName", "ownerNickname", "isMine",
-                    "content", "image", "recordedAtUtc", "authorLocalDate", "cheers", "cheered",
+                    "verificationId", "promiseId", "promiseTitle", "groupId", "groupName", "ownerNickname", "ownerProfileImage",
+                    "isMine", "content", "image", "recordedAtUtc", "authorLocalDate", "cheers", "cheered",
                 )
                 detail.path("verificationId").asString() shouldBe verificationId
                 detail.path("promiseId").asString() shouldBe promiseId
@@ -968,6 +968,19 @@ class VerificationControllerTest(
                 groupRecords[0].path("verificationId").asString() shouldBe imageVerificationId
                 groupRecords[0].path("content").isNull shouldBe true
                 getPage("/api/v1/groups/$groupId", friend.id).status shouldBe 200
+            }
+
+            test("상세는 작성자의 프로필 사진을 담고 설정하지 않은 작성자는 null이다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val groupId = group(owner, friend)
+                val ownerVerificationId = verification(promise(groupId, owner.id))
+                val friendVerificationId = verification(promise(groupId, friend.id))
+                val profileImageId = attachedImage(owner.id, owner.id, ImageTargetType.PROFILE)
+
+                // 보는 사람이 아니라 인증한 사람의 사진이다.
+                assertImage(data(getVerification(ownerVerificationId, friend.id)).path("ownerProfileImage"), profileImageId)
+                data(getVerification(friendVerificationId, owner.id)).path("ownerProfileImage").isNull shouldBe true
             }
 
             test("다른 대상에 연결한 사진과 정리 대상이 된 사진은 인증 사진으로 내려주지 않는다") {
@@ -1130,12 +1143,13 @@ class VerificationControllerTest(
     // 업로드를 마친 사진을 인증에 연결한 상태로 직접 저장한다.
     private fun attachedImage(
         uploaderUserId: String,
-        verificationId: String,
+        targetId: String,
+        targetType: ImageTargetType = ImageTargetType.VERIFICATION,
     ): String {
         return transaction.execute {
             val image = Image.create(uploaderUserId, ImageContentType.JPEG, 1_000, clock.instant())
             image.markUploaded()
-            image.attachTo(ImageTargetType.VERIFICATION, verificationId)
+            image.attachTo(targetType, targetId)
             entityManager.persist(image)
             image.id
         }

@@ -110,11 +110,17 @@ class VerificationFacade(
     ): VerificationDetailResponse {
         userService.getById(userId)
         val detail = verificationService.getVerificationDetail(userId, verificationId)
-        // 인증 한 건에는 사진을 한 장만 붙인다. 사진이 없는 인증은 null이다.
-        val images = getVerificationImages(listOf(verificationId))
-        val image = images[verificationId]?.firstOrNull()
 
-        return VerificationDetailResponse.from(detail, userId, image)
+        // 인증 한 건에는 사진을 한 장만 붙인다. 사진이 없는 인증은 null이다.
+        val verificationIds = listOf(verificationId)
+        val image = getVerificationImages(verificationIds)[verificationId]?.firstOrNull()
+
+        // 화면 위쪽 작성자 카드의 프로필 사진이다. 설정하지 않은 작성자는 null이고 앱이 기본 이미지를 보여준다.
+        val ownerIds = listOf(detail.ownerId)
+        val ownerProfileImages = s3Service.getImagesByTargets(ImageTargetType.PROFILE, ownerIds)
+        val ownerProfileImage = ownerProfileImages[detail.ownerId]?.firstOrNull()
+
+        return VerificationDetailResponse.from(detail, userId, image, ownerProfileImage)
     }
 
     // 인증 ID별 사진이다. 사진이 없는 인증은 결과에 없다.

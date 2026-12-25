@@ -15,6 +15,9 @@ class VerificationDetailResponse private constructor(
     val groupName: String,
     val ownerNickname: String,
 
+    @field:Schema(description = "작성자 프로필 사진. 설정하지 않았으면 null이며 앱이 기본 이미지를 표시")
+    val ownerProfileImage: ImageResponse?,
+
     @field:Schema(description = "요청한 회원이 인증 작성자인지 여부")
     val isMine: Boolean,
 
@@ -40,6 +43,7 @@ class VerificationDetailResponse private constructor(
             detail: VerificationDetailProjection,
             viewerId: String,
             image: ImageResponse?,
+            ownerProfileImage: ImageResponse?,
         ): VerificationDetailResponse {
             return VerificationDetailResponse(
                 verificationId = detail.verificationId,
@@ -48,6 +52,7 @@ class VerificationDetailResponse private constructor(
                 groupId = detail.groupId,
                 groupName = detail.groupName,
                 ownerNickname = detail.ownerNickname,
+                ownerProfileImage = ownerProfileImage,
                 isMine = detail.ownerId == viewerId,
                 content = detail.content,
                 image = image,
