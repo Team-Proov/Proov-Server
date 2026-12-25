@@ -98,12 +98,12 @@ class PromiseService(
         return promiseRepository.findDeletionPreview(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
-    // 홈 온보딩 단계에서 쓴다. 기간이 끝난 공약만 남은 회원은 다시 공약을 만들도록 안내하기 위해 오늘까지 기간이 남은 공약만 센다.
-    fun hasPromiseInOngoingGroup(
+    // 홈 온보딩에서 첫 인증을 남길 공약을 고른다. 기간이 끝난 공약만 남았으면 null이고, 다시 공약을 만들도록 안내한다.
+    fun findFirstVerificationPromiseId(
         userId: String,
         today: LocalDate,
-    ): Boolean {
-        return promiseRepository.existsInOngoingGroupByAuthorId(userId, today)
+    ): String? {
+        return promiseRepository.findFirstUnfinishedPromiseId(userId, today)
     }
 
     // 회원이 진행 중인 모임에서 만든 공약 가운데 조회 기간과 하루라도 겹치는 공약이다. 홈의 기간별 달성 현황에서 쓴다.
