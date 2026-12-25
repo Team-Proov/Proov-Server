@@ -34,12 +34,12 @@ class PromiseFacade(
         groupService.getJoinedGroup(userId, groupId)
 
         // 응원을 저장할 때와 같은 회원 시간대의 오늘로 버튼 상태를 조회한다.
-        // 공약 종료 여부도 같은 오늘로 판단해 자정 근처에도 두 상태가 서로 다른 날짜를 보지 않게 한다.
+        // 공약 종료 여부는 공약마다 작성자의 오늘로 판단하므로 날짜가 아닌 요청 시각을 넘긴다.
         val timeZone = user.timeZone ?: TimeZones.DEFAULT_USER_ZONE
         val today = requestedAt.atZone(timeZone).toLocalDate()
         val friendPromises = groupService.getFriendPromiseCards(groupId, userId, today)
 
-        return FriendGroupPromiseListResponse.from(friendPromises, today)
+        return FriendGroupPromiseListResponse.from(friendPromises, requestedAt)
     }
 
     @Transactional(readOnly = true)
@@ -47,13 +47,14 @@ class PromiseFacade(
         userId: String,
         groupId: String,
     ): MyGroupPromiseListResponse {
+        val requestedAt = clock.instant()
         userService.getById(userId)
 
         // 없는 모임과 현재 참여하지 않은 모임은 똑같이 거절한 뒤 공약을 읽는다.
         groupService.getJoinedGroup(userId, groupId)
         val myPromises = groupService.getMyPromiseAchievements(groupId, userId)
 
-        return MyGroupPromiseListResponse.from(myPromises)
+        return MyGroupPromiseListResponse.from(myPromises, requestedAt)
     }
 
     @Transactional
