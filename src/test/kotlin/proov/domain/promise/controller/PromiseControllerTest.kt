@@ -4,6 +4,8 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManager
+import jakarta.persistence.EntityManagerFactory
+import org.hibernate.SessionFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpMethod
@@ -12,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
@@ -22,22 +25,27 @@ import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ObjectNode
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import proov.fixtures.groupFixture
 import proov.fixtures.groupMemberFixture
+import proov.fixtures.promiseFixture
 import proov.fixtures.userFixture
 import proov.fixtures.verificationCheerFixture
 import proov.fixtures.verificationFixture
@@ -49,14 +57,19 @@ class PromiseControllerTest(
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val transaction: TransactionTemplate,
     @Autowired private val entityManager: EntityManager,
+    @Autowired private val entityManagerFactory: EntityManagerFactory,
     @Autowired private val database: JdbcTemplate,
     @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
     private val today get() = clock.instant().atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
     private val basePath = "/api/v1/promises"
+    private val detailTimeZone = ZoneId.of("Asia/Seoul")
+    private val detailReferenceDate = LocalDate.of(2026, 12, 12)
+    private var detailGroupSequence = 0
 
     init {
         beforeEach {
+            detailGroupSequence = 0
             clock.reset(Instant.parse("2026-12-12T03:00:00Z"))
         }
 
@@ -583,6 +596,338 @@ class PromiseControllerTest(
             }
         }
 
+        test("공약 상세 요약은 세 번, 정보는 인증 방식까지 네 번의 SQL로 인증 수와 무관하게 읽고 외부 회원은 집계 전에 거절한다") {
+            val owner = account("owner")
+            val outsider = account("outsider")
+            val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
+            repeat(30) { createDetailVerification(promiseId, clock.instant().minusSeconds(it.toLong())) }
+
+            val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
+            statistics.isStatisticsEnabled = true
+            try {
+                statistics.clear()
+                getPromiseSummary(owner.id, promiseId).path("verificationCount").asLong() shouldBe 30L
+                statistics.prepareStatementCount shouldBe 3L
+
+                statistics.clear()
+                getPromiseInfo(owner.id, promiseId).path("todayVerificationCount").asLong() shouldBe 30L
+                statistics.prepareStatementCount shouldBe 4L
+
+                for (kind in listOf("summary", "info")) {
+                    statistics.clear()
+                    call(HttpMethod.GET, promiseDetailPath(promiseId, kind), outsider.id).status shouldBe 404
+                    statistics.prepareStatementCount shouldBe 2L
+                }
+            } finally {
+                statistics.isStatisticsEnabled = false
+            }
+        }
+
+        context("공약 상세 요약·정보 조회 API") {
+            test("작성자의 최신 설정과 남은 수정 횟수 및 빈 인증 지표를 반환한다") {
+                val owner = account("owner")
+                val groupId = createDetailGroup(owner)
+                val promiseId = createDetailPromise(groupId, owner.id)
+
+                val summary = getPromiseSummary(owner.id, promiseId)
+                summary.properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId", "promiseTitle", "groupId", "groupName", "isMine", "endsOn", "isEnded",
+                    "verificationCount", "targetVerificationCount", "achievementRate", "currentStreakDays", "remainingRevisionCount",
+                )
+                summary.path("promiseId").asString() shouldBe promiseId
+                summary.path("promiseTitle").asString() shouldBe "책 읽기"
+                summary.path("groupId").asString() shouldBe groupId
+                summary.path("groupName").asString() shouldBe "책 읽는 모임"
+                summary.path("isMine").asBoolean() shouldBe true
+                summary.path("endsOn").asString() shouldBe "2027-01-08"
+                summary.path("isEnded").asBoolean() shouldBe false
+                summary.path("verificationCount").asLong() shouldBe 0L
+                summary.path("targetVerificationCount").asLong() shouldBe 28L
+                summary.path("achievementRate").asInt() shouldBe 0
+                summary.path("currentStreakDays").asInt() shouldBe 0
+                summary.path("remainingRevisionCount").asInt() shouldBe 3
+
+                val info = getPromiseInfo(owner.id, promiseId)
+                info.properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseId", "ownerNickname", "verificationMethods", "startsOn", "endsOn", "weeklyTargetDays", "dailyTargetCount",
+                    "todayVerificationCount", "thisWeekAchievedDays",
+                )
+                info.path("promiseId").asString() shouldBe promiseId
+                info.path("ownerNickname").asString() shouldBe "owner"
+                info.path("verificationMethods").values().map { it.asString() } shouldBe listOf("TEXT")
+                info.path("startsOn").asString() shouldBe "2026-12-12"
+                info.path("endsOn").asString() shouldBe "2027-01-08"
+                info.path("weeklyTargetDays").asInt() shouldBe 7
+                info.path("dailyTargetCount").asInt() shouldBe 1
+                info.path("todayVerificationCount").asLong() shouldBe 0L
+                info.path("thisWeekAchievedDays").asInt() shouldBe 0
+            }
+
+            test("같은 모임 친구는 요약만 조회할 수 있고(isMine은 false) 상세 정보는 403이며 종료된 모임의 공약도 계속 조회할 수 있다") {
+                val owner = account("owner")
+                val friend = account("friend")
+                val groupId = createDetailGroup(owner, friend)
+                val promiseId = createDetailPromise(groupId, owner.id)
+
+                getPromiseSummary(friend.id, promiseId).path("isMine").asBoolean() shouldBe false
+                getPromiseSummary(friend.id, promiseId).path("remainingRevisionCount").isNull shouldBe true
+                getPromiseSummary(owner.id, promiseId).path("remainingRevisionCount").asInt() shouldBe 3
+                val forbidden = call(HttpMethod.GET, promiseDetailPath(promiseId, "info"), friend.id)
+                forbidden.status shouldBe 403
+                jsonMapper.readTree(forbidden.contentAsByteArray).path("code").asString() shouldBe "FORBIDDEN"
+
+                transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
+                getPromiseSummary(friend.id, promiseId).path("promiseId").asString() shouldBe promiseId
+                getPromiseInfo(owner.id, promiseId).path("promiseId").asString() shouldBe promiseId
+            }
+
+            test("종료일 다음 날부터 종료된 공약으로 응답하고 오늘은 조회한 회원이 아닌 작성자의 날짜로 판단한다") {
+                val losAngeles = ZoneId.of("America/Los_Angeles")
+                val owner = account("owner", losAngeles)
+                val seoulFriend = account("friend")
+                val promiseId = createDetailPromise(createDetailGroup(owner, seoulFriend), owner.id)
+
+                // 서울은 이미 9일 낮이지만 작성자가 있는 로스앤젤레스는 아직 종료일인 8일 밤이다. 로스앤젤레스의 9일 0시는 08:00Z다.
+                clock.reset(Instant.parse("2027-01-09T07:59:59Z"))
+                for (viewerId in listOf(owner.id, seoulFriend.id)) {
+                    getPromiseSummary(viewerId, promiseId).path("isEnded").asBoolean() shouldBe false
+                }
+
+                clock.reset(Instant.parse("2027-01-09T08:00:00Z"))
+                for (viewerId in listOf(owner.id, seoulFriend.id)) {
+                    val summary = getPromiseSummary(viewerId, promiseId)
+                    summary.path("isEnded").asBoolean() shouldBe true
+                    summary.path("endsOn").asString() shouldBe "2027-01-08"
+                }
+            }
+
+            test("모임 외부 회원과 없는 공약은 같은 404로 응답한다") {
+                val owner = account("owner")
+                val outsider = account("outsider")
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
+                for (kind in listOf("summary", "info")) {
+                    for ((userId, id) in listOf(outsider.id to promiseId, owner.id to "missing-promise")) {
+                        val response = call(HttpMethod.GET, promiseDetailPath(id, kind), userId)
+                        response.status shouldBe 404
+                        jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "PROMISE_NOT_FOUND"
+                    }
+                }
+            }
+
+            test("로그인하지 않았거나 JWT의 회원이 없으면 401로 응답한다") {
+                for (kind in listOf("summary", "info")) {
+                    call(HttpMethod.GET, promiseDetailPath("missing", kind), null).status shouldBe 401
+                    call(HttpMethod.GET, promiseDetailPath("missing", kind), "missing-user").status shouldBe 401
+                }
+            }
+
+            test("삭제한 공약과 현재 모임 참여를 종료한 회원에게는 상세를 노출하지 않는다") {
+                val owner = account("owner")
+                val friend = account("friend")
+                val groupId = createDetailGroup(owner, friend)
+                val promiseId = createDetailPromise(groupId, owner.id)
+                transaction.executeWithoutResult { entityManager.remove(findDetailGroupMember(groupId, friend.id)) }
+                call(HttpMethod.GET, promiseDetailPath(promiseId, "summary"), friend.id).status shouldBe 404
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Promise::class.java, promiseId)) }
+                call(HttpMethod.GET, promiseDetailPath(promiseId, "info"), owner.id).status shouldBe 404
+            }
+
+            test("수정 전 인증도 누적하고 부분 주차의 목표와 현재 연속 인증 일수를 계산한다") {
+                val owner = account("owner")
+                val start = LocalDate.of(2026, 12, 5)
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, start, start.plusDays(9), 2, 2)
+
+                // 토요일 시작이라 주는 5~6일, 7~13일, 14일로 나뉘어 목표는 (2 + 2 + 1)일 × 2회 = 10회다.
+                // 첫 주의 5, 6일과 이번 주의 10, 11일에 한 번씩 인증해 하루·주간 목표를 넘지 않으므로 4회를 모두 달성률에 넣어 4 / 10으로 40%다.
+                // 같은 날 두 번 인증하면 아래 수정 뒤 하루 목표 1회까지만 넣으므로, 수정 전 인증이 그대로 쌓이는지 보려고 날을 나눈다.
+                for (days in listOf(1L, 2L, 6L, 7L)) {
+                    createDetailVerification(promiseId, detailReferenceDate.minusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant())
+                }
+
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("verificationCount").asLong() shouldBe 4L
+                detail.path("targetVerificationCount").asLong() shouldBe 10L
+                detail.path("achievementRate").asInt() shouldBe 40
+                detail.path("currentStreakDays").asInt() shouldBe 2
+
+                // 하루 목표를 1회로 줄여도 수정 전에 올린 인증 4회는 그대로 세고, 목표와 달성률만 새 설정으로 다시 계산한다.
+                // 목표는 (2 + 2 + 1)일 × 1회 = 5회다. 새 설정의 상한(하루 1회, 주 2일)으로 세도 두 주에 이틀씩 한 번이라 4회를 모두 넣어 4 / 5로 80%다.
+                transaction.executeWithoutResult {
+                    val promise = entityManager.find(Promise::class.java, promiseId)
+                    promise.revise(promise.title, 2, 1, start, start.plusDays(9), detailReferenceDate)
+                }
+                val revised = getPromiseDetail(owner.id, promiseId)
+                revised.path("verificationCount").asLong() shouldBe 4L
+                revised.path("targetVerificationCount").asLong() shouldBe 5L
+                revised.path("achievementRate").asInt() shouldBe 80
+                revised.path("remainingRevisionCount").asInt() shouldBe 2
+            }
+
+            test("연속 인증 일수의 오늘은 조회한 회원이 아닌 작성자의 시간대로 정하고 같은 날은 한 번만 센다") {
+                val losAngeles = ZoneId.of("America/Los_Angeles")
+                val owner = account("owner", losAngeles)
+                val seoulFriend = account("friend")
+                val promiseId = createDetailPromise(createDetailGroup(owner, seoulFriend), owner.id)
+
+                // 서울은 12일 정오지만 작성자가 있는 로스앤젤레스는 11일 저녁이다. 로스앤젤레스의 10일 0시는 08:00Z다.
+                createDetailVerification(promiseId, Instant.parse("2026-12-10T07:59:59Z"), losAngeles)
+                createDetailVerification(promiseId, Instant.parse("2026-12-10T08:00:00Z"), losAngeles)
+                createDetailVerification(promiseId, Instant.parse("2026-12-10T08:00:01Z"), losAngeles)
+
+                // 조회한 친구의 서울 날짜를 오늘로 삼으면 어제인 11일에 인증이 없어 0일이 된다.
+                for (viewerId in listOf(owner.id, seoulFriend.id)) {
+                    val summary = getPromiseSummary(viewerId, promiseId)
+                    summary.path("verificationCount").asLong() shouldBe 3L
+                    summary.path("currentStreakDays").asInt() shouldBe 2
+                }
+            }
+
+            test("작성자가 시간대를 옮겨도 지난 인증의 날짜를 다시 계산하지 않아 연속 인증 일수가 바뀌지 않는다") {
+                val rome = ZoneId.of("Europe/Rome")
+                val owner = account("owner", rome)
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, detailReferenceDate.minusDays(7))
+
+                // 로마에서 9일 밤과 11일 낮에 인증했다. 서울 시각으로 다시 나누면 10일과 11일이 되어 이틀 연속으로 보인다.
+                createDetailVerification(promiseId, Instant.parse("2026-12-09T20:00:00Z"), rome)
+                createDetailVerification(promiseId, Instant.parse("2026-12-11T10:00:00Z"), rome)
+                getPromiseDetail(owner.id, promiseId).path("currentStreakDays").asInt() shouldBe 1
+
+                transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(detailTimeZone) }
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("currentStreakDays").asInt() shouldBe 1
+                detail.path("verificationCount").asLong() shouldBe 2L
+            }
+
+            test("작성자가 날짜가 더 늦은 시간대로 옮겨도 연속 인증 일수와 이번 주 달성 일수가 줄지 않는다") {
+                val owner = account("owner", detailTimeZone)
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
+                for (days in listOf(0L, 1L)) {
+                    createDetailVerification(promiseId, detailReferenceDate.minusDays(days).atStartOfDay(detailTimeZone).toInstant())
+                }
+
+                // 서울은 12일 정오이고, 옮겨 간 로스앤젤레스는 아직 11일 저녁이다.
+                transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("America/Los_Angeles")) }
+
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("currentStreakDays").asInt() shouldBe 2
+                detail.path("thisWeekAchievedDays").asInt() shouldBe 2
+                detail.path("todayVerificationCount").asLong() shouldBe 1L
+            }
+
+            test("시간대를 정하지 않은 작성자는 서울 자정으로 날짜를 나눈다") {
+                // 서울은 12일 0시 30분이고 UTC는 아직 11일이다. 서버가 UTC로 오늘을 정하면 연속 일수와 오늘 인증 수가 달라진다.
+                clock.reset(Instant.parse("2026-12-11T15:30:00Z"))
+                val owner = account("owner")
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id)
+                val seoulMidnight = detailReferenceDate.atStartOfDay(detailTimeZone).toInstant()
+                createDetailVerification(promiseId, seoulMidnight.minusSeconds(1))
+                createDetailVerification(promiseId, seoulMidnight)
+
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("currentStreakDays").asInt() shouldBe 2
+                detail.path("todayVerificationCount").asLong() shouldBe 1L
+            }
+
+            test("오늘 인증이 없어도 어제까지 이어진 일수는 유지하고 어제도 없으면 0으로 돌아간다") {
+                val owner = account("owner")
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, detailReferenceDate.minusDays(7))
+                for (days in listOf(1L, 2L, 3L, 5L)) {
+                    createDetailVerification(promiseId, detailReferenceDate.minusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant())
+                }
+
+                getPromiseDetail(owner.id, promiseId).path("currentStreakDays").asInt() shouldBe 3
+                clock.advance(Duration.ofDays(1))
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("currentStreakDays").asInt() shouldBe 0
+                detail.path("verificationCount").asLong() shouldBe 4L
+            }
+
+            test("이번 주 달성 일수는 월요일부터 하루 목표를 채운 날만 센다") {
+                val owner = account("owner")
+                val monday = detailReferenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val promiseId = createDetailPromise(createDetailGroup(owner), owner.id, monday.minusDays(7), monday.plusDays(20), 3, 2)
+
+                // 지난주 일요일은 두 번 채웠어도 빼고, 이번 주 월요일은 두 번이라 세고, 화요일은 한 번이라 세지 않는다.
+                for (date in listOf(monday.minusDays(1), monday, monday.plusDays(1))) {
+                    val count = if (date == monday.plusDays(1)) 1 else 2
+                    repeat(count) { createDetailVerification(promiseId, date.atTime(12, 0).atZone(detailTimeZone).toInstant()) }
+                }
+                clock.reset(monday.plusDays(2).atTime(12, 0).atZone(detailTimeZone).toInstant())
+
+                getPromiseDetail(owner.id, promiseId).path("thisWeekAchievedDays").asInt() shouldBe 1
+            }
+
+            test("목표 초과 인증을 누적하되 달성률은 100을 넘기지 않고 삭제한 인증은 제외한다") {
+                val owner = account("owner")
+                val groupId = createDetailGroup(owner)
+
+                // 10일부터 오늘인 12일까지 사흘 동안 매일 1회가 목표라 목표는 3회다.
+                val start = detailReferenceDate.minusDays(2)
+                val promiseId = createDetailPromise(groupId, owner.id, start, detailReferenceDate)
+
+                // 10일과 11일에 한 번씩, 오늘 두 번 인증해 누적 4회로 목표 3회를 넘긴다.
+                // 오늘 두 번째 인증은 하루 목표 1회를 넘어 달성률에 넣지 않으므로 3 / 3으로 100%다. 같은 날에만 4회 인증하면 1 / 3으로 33%가 된다.
+                for (days in listOf(2L, 1L)) {
+                    val recordedAtUtc = detailReferenceDate.minusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant()
+                    createDetailVerification(promiseId, recordedAtUtc)
+                }
+                repeat(2) { createDetailVerification(promiseId, clock.instant()) }
+                val removedId = createDetailVerification(promiseId, clock.instant())
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Verification::class.java, removedId)) }
+
+                val detail = getPromiseDetail(owner.id, promiseId)
+                detail.path("verificationCount").asLong() shouldBe 4L
+                detail.path("targetVerificationCount").asLong() shouldBe 3L
+                detail.path("achievementRate").asInt() shouldBe 100
+
+                // 10일부터 오늘까지 사흘 연속 인증했다.
+                detail.path("currentStreakDays").asInt() shouldBe 3
+            }
+
+            test("같은 날 여러 번 인증해도 하루 목표까지만, 한 주(월~일)에는 그 주 목표까지만 달성률에 넣고 누적 인증 횟수는 모두 센다") {
+                val owner = account("owner")
+                val groupId = createDetailGroup(owner)
+
+                // 11월 30일 월요일부터 4주 동안 주 3일, 하루 2회가 목표라 전체 목표는 4주 × 3일 × 2회 = 24회다.
+                val start = LocalDate.of(2026, 11, 30)
+                val end = start.plusDays(27)
+                val promiseId = createDetailPromise(groupId, owner.id, start, end, 3, 2)
+
+                // 첫날 5회 인증해도 하루 목표 2회까지만 넣어 2 / 24로 8%다. 상한이 없으면 5 / 24로 21%가 된다.
+                val firstDayNoon = start.atTime(12, 0).atZone(detailTimeZone).toInstant()
+                repeat(5) { createDetailVerification(promiseId, firstDayNoon) }
+                val firstDay = getPromiseSummary(owner.id, promiseId)
+                firstDay.path("verificationCount").asLong() shouldBe 5L
+                firstDay.path("targetVerificationCount").asLong() shouldBe 24L
+                firstDay.path("achievementRate").asInt() shouldBe 8
+
+                // 다음 주 월요일부터 목요일까지 나흘 동안 하루 목표인 2회씩 8회를 인증해도 그 주 목표 3일 × 2회 = 6회까지만 넣는다.
+                // 2 + 6 = 8회라 8 / 24로 33%다. 상한이 없으면 13 / 24로 54%, 주간 상한이 없으면 10 / 24로 42%가 된다.
+                for (days in 7L..10L) {
+                    val recordedAtUtc = start.plusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant()
+                    repeat(2) { createDetailVerification(promiseId, recordedAtUtc) }
+                }
+                val summary = getPromiseSummary(owner.id, promiseId)
+                summary.path("verificationCount").asLong() shouldBe 13L
+                summary.path("achievementRate").asInt() shouldBe 33
+
+                // 11월 25일 수요일부터 4주 동안 주 3일, 하루 1회인 공약이다. 수요일부터 5일이 걸친 첫 주와 이틀만 걸친 마지막 주를 포함해 목표는 3 + 3 + 3 + 3 + 2 = 14회다.
+                // 수요일부터 다음 주 화요일까지 7일 동안 하루 1회씩 인증하면 첫 주는 주간 목표 3회만, 다음 주는 2회를 넣어 5 / 14로 36%다.
+                // 시작일부터 7일씩 묶으면 3 / 14로 21%, 일요일부터 한 주로 묶으면 6 / 14로 43%가 된다.
+                val midweekStart = LocalDate.of(2026, 11, 25)
+                val midweekEnd = midweekStart.plusDays(27)
+                val midweekPromiseId = createDetailPromise(groupId, owner.id, midweekStart, midweekEnd, 3, 1)
+                for (days in 0L..6L) {
+                    val recordedAtUtc = midweekStart.plusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant()
+                    createDetailVerification(midweekPromiseId, recordedAtUtc)
+                }
+                val midweekSummary = getPromiseSummary(owner.id, midweekPromiseId)
+                midweekSummary.path("targetVerificationCount").asLong() shouldBe 14L
+                midweekSummary.path("verificationCount").asLong() shouldBe 7L
+                midweekSummary.path("achievementRate").asInt() shouldBe 36
+            }
+        }
+
         context("공약 삭제 미리보기 API") {
             test("작성자에게 제목과 함께 사라질 인증 수, 받은 응원 수만 반환하고 삭제한 인증과 다른 공약은 세지 않는다") {
                 val owner = account("owner")
@@ -649,6 +994,92 @@ class PromiseControllerTest(
                     code(call(HttpMethod.GET, deletionPreviewPath(promiseId), viewerId)) shouldBe "PROMISE_NOT_FOUND"
                 }
             }
+        }
+    }
+
+    private fun promiseDetailPath(
+        promiseId: String,
+        kind: String,
+    ): String {
+        return "/api/v1/promises/$promiseId/$kind"
+    }
+
+    private fun getPromiseSummary(
+        userId: String,
+        promiseId: String,
+    ): JsonNode {
+        return getPromiseDetailPart(userId, promiseId, "summary")
+    }
+
+    private fun getPromiseInfo(
+        userId: String,
+        promiseId: String,
+    ): JsonNode {
+        return getPromiseDetailPart(userId, promiseId, "info")
+    }
+
+    // 요약과 정보는 서로 다른 API다. 계산 규칙을 같이 확인하는 테스트는 두 응답의 값을 합쳐 읽는다.
+    private fun getPromiseDetail(
+        userId: String,
+        promiseId: String,
+    ): JsonNode {
+        val merged = jsonMapper.createObjectNode()
+        merged.setAll(getPromiseSummary(userId, promiseId) as ObjectNode)
+        merged.setAll(getPromiseInfo(userId, promiseId) as ObjectNode)
+
+        return merged
+    }
+
+    private fun getPromiseDetailPart(
+        userId: String,
+        promiseId: String,
+        kind: String,
+    ): JsonNode {
+        val response = call(HttpMethod.GET, promiseDetailPath(promiseId, kind), userId)
+        response.status shouldBe 200
+
+        return jsonMapper.readTree(response.contentAsByteArray).path("data")
+    }
+
+    private fun createDetailGroup(
+        vararg users: User,
+    ): String {
+        return group("PD%06d".format(++detailGroupSequence), *users)
+    }
+
+    private fun createDetailPromise(
+        groupId: String,
+        userId: String,
+        start: LocalDate = detailReferenceDate,
+        end: LocalDate = start.plusDays(27),
+        weeklyDays: Int = 7,
+        dailyCount: Int = 1,
+    ): String {
+        return transaction.execute {
+            val promise = promiseFixture(findDetailGroupMember(groupId, userId).id, "책 읽기", start, end, weeklyDays, dailyCount)
+            entityManager.persist(promise)
+            promise.id
+        }
+    }
+
+    private fun findDetailGroupMember(
+        groupId: String,
+        userId: String,
+    ): GroupMember {
+        return entityManager.createQuery("from GroupMember where groupId = :groupId and userId = :userId", GroupMember::class.java)
+            .setParameter("groupId", groupId).setParameter("userId", userId).singleResult
+    }
+
+    private fun createDetailVerification(
+        promiseId: String,
+        recordedAtUtc: Instant,
+        timeZone: ZoneId = detailTimeZone,
+    ): String {
+        return transaction.execute {
+            val authorLocalDate = recordedAtUtc.atZone(timeZone).toLocalDate()
+            val verification = verificationFixture(promiseId, recordedAtUtc, "이전 설정에서도 기록한 책 읽기 인증입니다.", authorLocalDate)
+            entityManager.persist(verification)
+            verification.id
         }
     }
 
@@ -763,14 +1194,6 @@ class PromiseControllerTest(
         promiseId: String,
     ): Long {
         return database.queryForObject("select count(*) from $tableName where promise_id = ? and deleted_at is null", Long::class.java, promiseId)!!
-    }
-
-    private fun findDetailGroupMember(
-        groupId: String,
-        userId: String,
-    ): GroupMember {
-        return entityManager.createQuery("from GroupMember where groupId = :groupId and userId = :userId", GroupMember::class.java)
-            .setParameter("groupId", groupId).setParameter("userId", userId).singleResult
     }
 
     private fun awaitBlockedRequest() {

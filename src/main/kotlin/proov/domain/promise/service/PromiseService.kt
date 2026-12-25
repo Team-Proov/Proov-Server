@@ -5,13 +5,17 @@ import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.group.entity.GroupMember
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.promise.dto.PromiseVerificationStatistics
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.projection.PromiseDetailProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseRepository
+import proov.global.common.time.TimeZones
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 
 @Service
@@ -141,6 +145,40 @@ class PromiseService(
         promiseId: String,
     ): String {
         return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
+    // 공약의 현재 설정과 모임, 작성자를 읽는다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
+    fun getPromiseDetail(
+        viewerUserId: String,
+        promiseId: String,
+    ): PromiseDetailProjection {
+        return promiseRepository.findPromiseDetailByIdAndViewerId(promiseId, viewerUserId)
+            ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
+    // 작성자 본인만 읽을 수 있는 상세다. 같은 모임의 다른 참여자는 403으로 구분한다.
+    fun getAuthorPromiseDetail(
+        userId: String,
+        promiseId: String,
+    ): PromiseDetailProjection {
+        val promiseDetail = getPromiseDetail(userId, promiseId)
+        if (promiseDetail.authorUserId != userId) {
+            throw CustomException(ErrorCode.FORBIDDEN)
+        }
+
+        return promiseDetail
+    }
+
+    // 오늘은 조회한 회원이 아닌 작성자의 시간대로 정한다. 같은 모임의 친구가 봐도 작성자가 보는 연속 인증 일수와 같다.
+    fun getVerificationStatistics(
+        promiseDetail: PromiseDetailProjection,
+        requestedAt: Instant,
+    ): PromiseVerificationStatistics {
+        val authorTimeZone = promiseDetail.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE
+        val today = requestedAt.atZone(authorTimeZone).toLocalDate()
+        val dailyVerificationCounts = promiseRepository.countDailyVerifications(promiseDetail.promise.id)
+
+        return PromiseVerificationStatistics.of(promiseDetail.promise, today, dailyVerificationCounts)
     }
 
     // 참여가 이 모임에 남긴 기록 수를 한 번의 SELECT로 읽으므로 서비스 트랜잭션을 별도로 열지 않는다.

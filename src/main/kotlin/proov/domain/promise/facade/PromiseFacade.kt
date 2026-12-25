@@ -6,6 +6,8 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.response.PromiseInfoResponse
+import proov.domain.promise.dto.response.PromiseSummaryResponse
 import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
 import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
@@ -125,5 +127,33 @@ class PromiseFacade(
 
         // 모임 잠금을 유지한 같은 트랜잭션에서 공약과 연결 기록을 모두 삭제한다.
         promiseService.deletePromise(promiseId)
+    }
+
+    @Transactional(readOnly = true)
+    fun getPromiseSummary(
+        userId: String,
+        promiseId: String,
+    ): PromiseSummaryResponse {
+        // 조회하는 사이 자정이 지나도 오늘이 바뀌지 않게 요청에 진입한 시각을 쓴다.
+        val requestedAt = clock.instant()
+        userService.getById(userId)
+        val promiseDetail = promiseService.getPromiseDetail(userId, promiseId)
+        val verificationStatistics = promiseService.getVerificationStatistics(promiseDetail, requestedAt)
+
+        return PromiseSummaryResponse.from(promiseDetail, verificationStatistics, userId)
+    }
+
+    @Transactional(readOnly = true)
+    fun getPromiseInfo(
+        userId: String,
+        promiseId: String,
+    ): PromiseInfoResponse {
+        // 조회하는 사이 자정이 지나도 오늘이 바뀌지 않게 요청에 진입한 시각을 쓴다.
+        val requestedAt = clock.instant()
+        userService.getById(userId)
+        val promiseDetail = promiseService.getAuthorPromiseDetail(userId, promiseId)
+        val verificationStatistics = promiseService.getVerificationStatistics(promiseDetail, requestedAt)
+
+        return PromiseInfoResponse.from(promiseDetail, verificationStatistics)
     }
 }

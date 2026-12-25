@@ -6,14 +6,19 @@ import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import com.querydsl.jpa.JPAExpressions
 import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.core.types.dsl.BooleanExpression
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.PromiseDetailProjection
+import proov.domain.promise.dto.projection.QPromiseDailyVerificationCountProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.QPromiseDetailProjection
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
+import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
 
@@ -146,6 +151,58 @@ class PromiseRepositoryCustomImpl(
             .where(promise.groupMemberId.eq(groupMemberId))
             .fetch()
             .single()
+    }
+
+    // 작성자의 참여와 요청자의 참여가 같은 모임에 있는 공약만 읽는다.
+    override fun findPromiseDetailByIdAndViewerId(
+        promiseId: String,
+        viewerUserId: String,
+    ): PromiseDetailProjection? {
+        val ownerMembership = QGroupMember("ownerMembership")
+        val viewerMembership = QGroupMember("viewerMembership")
+
+        return queryFactory
+            .select(
+                QPromiseDetailProjection(
+                    promise,
+                    group.id,
+                    group.name,
+                    user.id,
+                    user.nickname,
+                    user.timeZone,
+                ),
+            )
+            .from(promise)
+            .join(ownerMembership).on(ownerMembership.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(ownerMembership.groupId))
+            .join(user).on(user.id.eq(ownerMembership.userId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerUserId),
+            )
+            .where(promise.id.eq(promiseId))
+            .fetchOne()
+    }
+
+    // 저장한 날짜를 시간대로 다시 계산하지 않으므로 작성자가 시간대를 옮겨도 결과가 같다.
+    override fun countDailyVerifications(
+        promiseId: String,
+    ): List<PromiseDailyVerificationCountProjection> {
+        return queryFactory
+            .select(
+                QPromiseDailyVerificationCountProjection(
+                    verification.promiseId,
+                    verification.authorLocalDate,
+                    verification.id.count(),
+                ),
+            )
+            .from(verification)
+            .where(verification.promiseId.eq(promiseId))
+            .groupBy(
+                verification.promiseId,
+                verification.authorLocalDate,
+            )
+            .fetch()
     }
 
     // 주어진 공약 ID가 이 참여가 작성한 공약인지 확인한다. 인증과 받은 응원은 모두 공약 ID로 이어져 같은 조건을 쓴다.

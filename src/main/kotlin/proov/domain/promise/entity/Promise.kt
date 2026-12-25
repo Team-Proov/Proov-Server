@@ -275,4 +275,9 @@ class Promise private constructor(
         this.endsOn = endsOn
         revisionCount++
     }
+
+    // 수정을 거친 현재 기간과 인증 주기로 계산한 공약 전체 기간의 목표 인증 횟수다.
+    fun currentTargetVerificationCount(): Long {
+        return targetVerificationCount(startsOn, endsOn, weeklyTargetDays, dailyTargetCount)
+    }
 }
