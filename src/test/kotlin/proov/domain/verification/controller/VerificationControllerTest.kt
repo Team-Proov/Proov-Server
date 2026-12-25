@@ -432,6 +432,23 @@ class VerificationControllerTest(
                 }
             }
 
+            test("같은 모임에서 다른 인증이나 응원이 저장되는 동안 기다리지 않고 인증한다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+                val promiseId = promise(groupId, owner.id)
+                val executor = Executors.newSingleThreadExecutor()
+                try {
+                    // 응원과 다른 참여자의 인증이 잡는 것과 같은 공유 잠금을 유지한 채 인증을 등록한다.
+                    transaction.executeWithoutResult {
+                        entityManager.find(Group::class.java, groupId, LockModeType.PESSIMISTIC_READ)
+                        val response = executor.submit(Callable { register(owner.id, promiseId) })
+                        response.get(5, TimeUnit.SECONDS).status shouldBe 201
+                    }
+                } finally {
+                    executor.shutdownNow()
+                }
+            }
+
             test("잠금을 기다리는 사이 공약이 삭제되거나 모임이 종료되면 인증을 저장하지 않는다") {
                 val owner = user("owner")
                 val groupId = group(owner)

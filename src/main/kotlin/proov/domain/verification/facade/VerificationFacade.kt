@@ -40,9 +40,10 @@ class VerificationFacade(
         val user = userService.getById(userId)
         val authorLocalDate = recordedAtUtc.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
-        // 작성자 확인 후 모임 한 행을 잠근다. 종료와 참여 변경이 인증 저장과 겹치지 않게 하고 현재 참여를 다시 확인한다.
+        // 작성자 확인 후 모임 한 행을 공유 잠금한다. 종료와 참여 변경은 인증 저장이 끝날 때까지 기다리고, 잠근 뒤 현재 참여를 다시 확인한다.
+        // 공유 잠금이라 같은 모임의 다른 참여자가 동시에 올리는 인증과 응원은 서로 기다리지 않는다.
         val groupId = promiseService.getGroupIdForPromiseAuthor(userId, command.promiseId)
-        val group = groupService.getOngoingGroupForUpdate(groupId)
+        val group = groupService.getOngoingGroupForShare(groupId)
         groupService.getGroupMemberId(userId, group.id)
 
         // 공약 수정과 삭제, 응원과 같은 모임 다음 공약 순서로 잠근다. 기간과 인증 방식은 잠근 뒤의 값으로 검증한다.
