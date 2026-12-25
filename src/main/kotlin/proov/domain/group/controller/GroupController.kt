@@ -95,7 +95,7 @@ class GroupController(
 
     @Operation(
         summary = "모임 상세 조회 API",
-        description = "현재 참여자에게 모임 정보, 멤버와 공약 탭의 개수를 반환합니다. 공약과 오늘의 인증은 각 목록 API로 조회합니다. 종료된 모임도 조회할 수 있습니다.",
+        description = "현재 참여자에게 모임 정보와 평균 달성률, 멤버를 반환합니다. 공약과 탭별 개수, 오늘의 인증은 각 목록 API로 조회합니다. 종료된 모임도 조회할 수 있습니다.",
     )
     @GetMapping("/{groupId}")
     fun getGroupDetail(
