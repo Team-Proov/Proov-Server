@@ -20,6 +20,7 @@ import proov.domain.verification.dto.projection.VerificationDetailProjection
 import proov.domain.verification.dto.projection.VerificationProjection
 import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
+import java.time.LocalDate
 
 class VerificationRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
@@ -76,6 +77,23 @@ class VerificationRepositoryCustomImpl(
                     ),
                 ),
             ).firstOrNull()
+    }
+
+    // 회원이 현재 참여 중인 모임에 남아 있는 내 공약의 인증 날짜를 중복 없이 읽는다. 종료된 모임의 기록도 포함한다.
+    // 삭제된 모임, 참여, 공약, 인증은 각 엔티티의 소프트 삭제 조건으로 빠진다.
+    // 인증한 순간 저장한 날짜를 그대로 읽으므로 SQL에서 시간대를 변환하지 않는다.
+    override fun findVerificationDatesByUserId(
+        userId: String,
+    ): List<LocalDate> {
+        return queryFactory
+            .select(verification.authorLocalDate)
+            .distinct()
+            .from(verification)
+            .join(promise).on(promise.id.eq(verification.promiseId))
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .where(groupMember.userId.eq(userId))
+            .fetch()
     }
 
     // 삭제된 인증, 공약, 참여와 모임은 각 엔티티의 삭제 조건으로 빠진다.
