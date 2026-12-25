@@ -27,7 +27,7 @@ class FriendGroupPromiseListResponse private constructor(
     }
 
     class FriendPromise private constructor(
-        // 카드 필드는 펼쳐서 내려가므로 응답 모양은 cheeredToday와 ended가 더 붙은 카드다.
+        // 카드 필드는 펼쳐서 내려가므로 응답 모양은 cheeredToday와 isEnded가 더 붙은 카드다.
         @get:JsonUnwrapped
         val card: PromiseCardResponse,
 
@@ -35,7 +35,7 @@ class FriendGroupPromiseListResponse private constructor(
         val cheeredToday: Boolean,
 
         @field:Schema(description = "조회한 회원 시간대의 오늘이 공약 종료일(endsOn)을 지났는지 여부. cheeredToday와 같은 날짜 기준이며 종료일 당일은 false. 끝난 공약에도 응원을 보낼 수 있음")
-        val ended: Boolean,
+        val isEnded: Boolean,
     ) {
         companion object {
             fun from(
@@ -46,7 +46,7 @@ class FriendGroupPromiseListResponse private constructor(
                 return FriendPromise(
                     card = PromiseCardResponse.from(promiseAchievement),
                     cheeredToday = promiseAchievement.cheeredToday,
-                    ended = promiseAchievement.endsOn.isBefore(today),
+                    isEnded = promiseAchievement.endsOn.isBefore(today),
                 )
             }
         }
