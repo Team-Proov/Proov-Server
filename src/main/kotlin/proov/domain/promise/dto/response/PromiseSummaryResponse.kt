@@ -20,7 +20,7 @@ class PromiseSummaryResponse private constructor(
     val endsOn: LocalDate,
 
     @field:Schema(description = "공약 작성자의 시간대 날짜 기준 오늘이 종료일(endsOn)을 지났는지 여부. 종료일 당일은 false")
-    val ended: Boolean,
+    val isEnded: Boolean,
 
     @field:Schema(description = "설정 변경 전 기록까지 포함한 누적 인증 횟수")
     val verificationCount: Long,
@@ -60,7 +60,7 @@ class PromiseSummaryResponse private constructor(
                 groupName = promiseDetail.groupName,
                 isMine = isMine,
                 endsOn = promise.endsOn,
-                ended = verificationStatistics.isPromiseEnded(),
+                isEnded = verificationStatistics.isPromiseEnded(),
                 verificationCount = verificationStatistics.verificationCount(),
                 targetVerificationCount = promise.currentTargetVerificationCount(),
                 achievementRate = verificationStatistics.achievementRate(),
