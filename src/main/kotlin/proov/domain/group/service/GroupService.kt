@@ -177,6 +177,13 @@ class GroupService(
             ?: throw CustomException(ErrorCode.FORBIDDEN)
     }
 
+    // 모임을 만들거나 들어간 적이 한 번이라도 있는지 확인한다. 나간 모임, 내보내진 모임, 종료된 모임도 포함한다.
+    fun hasEverJoinedGroup(
+        userId: String,
+    ): Boolean {
+        return groupMemberRepository.existsIncludingDeletedByUserId(userId)
+    }
+
     fun isGroupMember(
         userId: String,
         groupId: String,
