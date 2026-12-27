@@ -12,4 +12,20 @@ interface PromiseRepository : JpaRepository<Promise, String>, PromiseRepositoryC
     fun findByIdForUpdate(
         promiseId: String,
     ): Promise?
+
+    // 엔티티 조회에는 삭제되지 않은 행만 걸리므로, 삭제한 공약과 나간 모임의 공약도 보도록 네이티브 쿼리를 쓴다.
+    @Query(
+        value = """
+            select exists(
+                select 1
+                from promises p
+                join group_members gm on gm.id = p.group_member_id
+                where gm.user_id = :authorId
+            )
+        """,
+        nativeQuery = true,
+    )
+    fun existsIncludingDeletedByAuthorId(
+        authorId: String,
+    ): Boolean
 }

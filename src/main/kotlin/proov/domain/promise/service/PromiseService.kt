@@ -98,6 +98,13 @@ class PromiseService(
         return promiseRepository.findDeletionPreview(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
+    // 공약을 만든 적이 한 번이라도 있는지 확인한다. 기간이 끝난 공약, 삭제한 공약, 나간 모임과 종료된 모임의 공약도 포함한다.
+    fun hasEverCreatedPromise(
+        userId: String,
+    ): Boolean {
+        return promiseRepository.existsIncludingDeletedByAuthorId(userId)
+    }
+
     fun getGroupIdForPromiseAuthor(
         userId: String,
         promiseId: String,
