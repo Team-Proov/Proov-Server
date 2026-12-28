@@ -42,7 +42,7 @@ class VerificationService(
             .groupBy { it.promiseId }
 
         // 인증이 없는 공약은 집계 결과에 없으므로 빈 목록으로 만든다.
-        return promises.map { PromiseAchievementResult(it, dailyCountsByPromiseId[it.id].orEmpty()) }
+        return promises.map { PromiseAchievementResult.of(it, dailyCountsByPromiseId[it.id].orEmpty()) }
     }
 
     @Transactional
