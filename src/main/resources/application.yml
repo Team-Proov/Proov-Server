@@ -62,3 +62,7 @@ management:
 logging:
   level:
     org.springframework.web.servlet.PageNotFound: off
+
+springdoc:
+  # 쿼리 파라미터를 DTO로 받아도 Swagger에는 필드별 입력칸으로 표시한다.
+  default-flat-param-object: true
