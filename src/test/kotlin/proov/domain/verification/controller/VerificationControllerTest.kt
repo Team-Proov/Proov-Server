@@ -1078,7 +1078,15 @@ class VerificationControllerTest(
         vararg dates: String,
         timeZone: ZoneId = TimeZones.DEFAULT_USER_ZONE,
     ): List<String> {
-        return dates.map { verification(promiseId, LocalDate.parse(it).atTime(12, 0).atZone(timeZone).toInstant(), timeZone) }
+        return transaction.execute {
+            dates.map {
+                val verifiedOn = LocalDate.parse(it)
+                val verifiedAt = verifiedOn.atTime(12, 0).atZone(timeZone).toInstant()
+                val verification = verificationFixture(promiseId, verifiedAt, content, verifiedOn)
+                entityManager.persist(verification)
+                verification.id
+            }
+        }
     }
 
     private fun withQueryCount(
@@ -1312,11 +1320,9 @@ class VerificationControllerTest(
     private fun verification(
         promiseId: String,
         recordedAtUtc: Instant = clock.instant(),
-        timeZone: ZoneId = TimeZones.DEFAULT_USER_ZONE,
     ): String {
         return transaction.execute {
-            val authorLocalDate = recordedAtUtc.atZone(timeZone).toLocalDate()
-            val verification = verificationFixture(promiseId, recordedAtUtc, content, authorLocalDate)
+            val verification = verificationFixture(promiseId, recordedAtUtc, content)
             entityManager.persist(verification)
             verification.id
         }
