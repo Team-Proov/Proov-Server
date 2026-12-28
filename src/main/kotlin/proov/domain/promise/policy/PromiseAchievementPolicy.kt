@@ -22,13 +22,7 @@ object PromiseAchievementPolicy {
                 { minOf(it.value, dailyCap) },
             )
 
-        // 한 주에 최대 7일만 비교한다. 인증한 날이 목표 일수 이하면 정렬할 필요가 없다.
-        return cappedCountsByWeek.values.sumOf { dailyCounts ->
-            if (dailyCounts.size <= weeklyTargetDays) {
-                dailyCounts.sum()
-            } else {
-                dailyCounts.sortedDescending().take(weeklyTargetDays).sum()
-            }
-        }
+        // 한 주에서 인증 수가 많은 날부터 주간 목표 일수만큼만 더한다.
+        return cappedCountsByWeek.values.sumOf { dailyCounts -> dailyCounts.sortedDescending().take(weeklyTargetDays).sum() }
     }
 }

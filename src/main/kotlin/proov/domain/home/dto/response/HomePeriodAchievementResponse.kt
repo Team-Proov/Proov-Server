@@ -16,19 +16,14 @@ class HomePeriodAchievementResponse private constructor(
             endDate: LocalDate,
             promiseProgresses: List<PromiseProgress>,
         ): HomePeriodAchievementResponse {
-            return HomePeriodAchievementResponse(averageAchievementRate(startDate, endDate, promiseProgresses))
-        }
-
-        private fun averageAchievementRate(
-            startDate: LocalDate,
-            endDate: LocalDate,
-            promiseProgresses: List<PromiseProgress>,
-        ): Int {
+            // 조회할 공약이 없으면 평균을 낼 수 없어 0으로 둔다.
             if (promiseProgresses.isEmpty()) {
-                return 0
+                return HomePeriodAchievementResponse(0)
             }
 
-            return promiseProgresses.map { it.achievementRateBetween(startDate, endDate) }.average().roundToInt()
+            val averageAchievementRate = promiseProgresses.map { it.achievementRateBetween(startDate, endDate) }.average().roundToInt()
+
+            return HomePeriodAchievementResponse(averageAchievementRate)
         }
     }
 }
