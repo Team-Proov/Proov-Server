@@ -105,6 +105,14 @@ class PromiseService(
         return promiseRepository.existsIncludingDeletedByAuthorId(userId)
     }
 
+    // 회원이 해당 날짜에 하루 목표 횟수를 모두 채운 공약 수를 센다. 하루 세 번이 목표면 세 번을 인증해야 한 개다.
+    fun countDailyTargetMetPromises(
+        userId: String,
+        date: LocalDate,
+    ): Int {
+        return promiseRepository.countDailyTargetMetPromises(userId, date)
+    }
+
     fun getGroupIdForPromiseAuthor(
         userId: String,
         promiseId: String,

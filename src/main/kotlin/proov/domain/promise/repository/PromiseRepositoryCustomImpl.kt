@@ -16,12 +16,36 @@ import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
+import java.time.LocalDate
 
 class PromiseRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : PromiseRepositoryCustom {
     // 인증이나 응원이 달린 공약을 하위 조회로 확인할 때 쓴다. 바깥 조회가 다루는 공약과 별칭이 겹치지 않게 따로 둔다.
     private val targetPromise = QPromise("targetPromise")
+
+    override fun countDailyTargetMetPromises(
+        userId: String,
+        date: LocalDate,
+    ): Int {
+        // 공약마다 그날의 인증을 세고, 하루 목표 횟수에 도달한 공약만 남긴다.
+        return queryFactory.select(promise.id)
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(verification).on(verification.promiseId.eq(promise.id))
+            .where(
+                groupMember.userId.eq(userId),
+                group.endedAt.isNull,
+                promise.startsOn.loe(date),
+                promise.endsOn.goe(date),
+                verification.authorLocalDate.eq(date),
+            )
+            .groupBy(promise.id, promise.dailyTargetCount)
+            .having(verification.id.count().goe(promise.dailyTargetCount))
+            .fetch()
+            .size
+    }
 
     override fun findGroupIdByPromiseIdAndViewerId(
         promiseId: String,

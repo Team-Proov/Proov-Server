@@ -10,10 +10,13 @@ import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.entity.BaseEntity
+import proov.global.common.time.TimeZones
 import proov.global.common.validation.DisplayNamePolicy
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.text.Normalizer
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
@@ -131,6 +134,14 @@ class User(
         timeZone: ZoneId,
     ) {
         this.timeZone = timeZone
+    }
+
+    // UTC 시각을 이 회원이 있는 곳의 날짜로 바꾼다. 시간대를 정하지 않은 회원은 한국 시간으로 계산한다.
+    // 예: 12월 15일 18시(UTC)는 서울 회원에게 12월 16일, 뉴욕 회원에게 12월 15일이다.
+    fun toUserLocalDate(
+        instant: Instant,
+    ): LocalDate {
+        return instant.atZone(timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
     }
 
     fun completeOnboarding() {
