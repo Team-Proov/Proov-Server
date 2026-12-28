@@ -3,6 +3,7 @@ package proov.domain.group.facade
 import proov.domain.promise.service.PromiseService
 import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import java.time.Clock
+import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
@@ -141,6 +142,20 @@ class GroupFacade(
         groupService.replaceInviteCode(group)
 
         return InviteCodeResponse.from(group)
+    }
+
+    // 모임 한 행을 잠근 채 모임장인지 확인하고 종료 시각을 남긴다. 같은 행을 기다린 입장과 응원은 이 커밋 뒤 종료된 모임으로 거절된다.
+    // 응답을 놓친 재요청도 같은 잠금 아래에서 성공으로 응답하고, 최초 종료 시각은 엔티티가 그대로 둔다.
+    @Transactional
+    fun endGroup(
+        userId: String,
+        groupId: String,
+    ) {
+        // 모임 잠금을 기다리는 사이 시간이 흘러도 종료 시각은 요청에 진입한 시각으로 남긴다.
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        userService.getById(userId)
+
+        groupService.endGroup(userId, groupId, requestedAt)
     }
 
     // 조회만 하므로 모임 행을 잠그지 않는다. 미리보기 뒤에 상태가 바뀌어도 실제 나가기가 잠금 아래에서 조건을 다시 판정한다.
