@@ -39,13 +39,13 @@ object VerificationStreakPolicy {
         var streakDays = 0
         var previousDate: LocalDate? = null
 
-        // 이른 날짜부터 한 번만 훑는다. 바로 앞 날짜의 다음 날이면 이어서 세고, 하루라도 비면 1일부터 다시 센다.
+        // 이른 날짜부터 한 번만 훑으며 이어진 일수를 센다.
         for (verifiedDate in verificationDates.toSortedSet()) {
-            streakDays = if (previousDate != null && previousDate.plusDays(1) == verifiedDate) {
-                streakDays + 1
-            } else {
-                1
-            }
+            val isConsecutive = previousDate?.plusDays(1) == verifiedDate
+
+            // 전날에도 인증했으면 하루를 더하고, 하루라도 비었으면 이 날짜를 첫날로 다시 센다.
+            streakDays = if (isConsecutive) streakDays + 1 else 1
+
             longestDays = maxOf(longestDays, streakDays)
             previousDate = verifiedDate
         }
