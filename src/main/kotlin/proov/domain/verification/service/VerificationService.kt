@@ -4,7 +4,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
-import proov.domain.verification.dto.VerificationStreak
+import proov.domain.verification.dto.VerificationStreakResult
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
 import proov.domain.verification.dto.command.GetPromiseVerificationsCommand
@@ -112,7 +112,7 @@ class VerificationService(
     fun getVerificationStreak(
         userId: String,
         today: LocalDate,
-    ): VerificationStreak {
+    ): VerificationStreakResult {
         // 인증한 순간 작성자의 시간대로 저장한 날짜를 그대로 센다. 인증 시각을 지금의 시간대로 다시 바꾸지 않으므로
         // 회원이 시간대를 옮겨도 지난 인증의 날짜와 최고 기록은 달라지지 않는다.
         // 같은 날 여러 번, 여러 공약에 인증해도 날짜는 하나만 온다. 어느 공약이든 하루 한 번 인증하면 그날은 이어진 것으로 센다.
@@ -122,7 +122,7 @@ class VerificationService(
         val currentStreakDays = VerificationStreakPolicy.currentStreakDays(verificationDates, today)
         val longestStreakDays = VerificationStreakPolicy.longestStreakDays(verificationDates)
 
-        return VerificationStreak(currentStreakDays, longestStreakDays)
+        return VerificationStreakResult(currentStreakDays, longestStreakDays)
     }
 
     fun getVerificationDetail(
