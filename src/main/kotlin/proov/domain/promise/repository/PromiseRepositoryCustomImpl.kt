@@ -13,6 +13,7 @@ import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
@@ -45,6 +46,24 @@ class PromiseRepositoryCustomImpl(
             .having(verification.id.count().goe(promise.dailyTargetCount))
             .fetch()
             .size
+    }
+
+    override fun findUserPromisesInPeriod(
+        userId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): List<Promise> {
+        return queryFactory.select(promise)
+            .from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .where(
+                groupMember.userId.eq(userId),
+                group.endedAt.isNull,
+                promise.startsOn.loe(endDate),
+                promise.endsOn.goe(startDate),
+            )
+            .fetch()
     }
 
     override fun findGroupIdByPromiseIdAndViewerId(
