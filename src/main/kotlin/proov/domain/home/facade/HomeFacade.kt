@@ -4,7 +4,7 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.home.dto.command.HomePeriodCommand
-import proov.domain.home.dto.response.HomePeriodAchievementResponse
+import proov.domain.home.dto.response.HomeAverageAchievementResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.OnboardingResponse
 import proov.domain.home.enums.OnboardingStep
@@ -39,10 +39,10 @@ class HomeFacade(
 
     // 기간은 앱이 정해 보내고 인증에는 작성 당시의 날짜가 저장되어 있어 시간대를 변환하지 않는다.
     @Transactional(readOnly = true)
-    fun getPeriodAchievement(
+    fun getAverageAchievement(
         userId: String,
         command: HomePeriodCommand,
-    ): HomePeriodAchievementResponse {
+    ): HomeAverageAchievementResponse {
         // 탈퇴했거나 없는 회원의 토큰으로는 조회하지 않는다.
         userService.getById(userId)
 
@@ -53,7 +53,7 @@ class HomeFacade(
         val promiseAchievements = verificationService.getPromiseAchievementsInPeriod(promises, command.startDate, command.endDate)
 
         // 공약별 달성률을 구해 평균 낸다. 공약이 없으면 0이다.
-        return HomePeriodAchievementResponse.of(command.startDate, command.endDate, promiseAchievements)
+        return HomeAverageAchievementResponse.of(command.startDate, command.endDate, promiseAchievements)
     }
 
     @Transactional(readOnly = true)

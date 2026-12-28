@@ -159,9 +159,9 @@ class HomeControllerTest(
             }
         }
 
-        context("GET /api/v1/home/achievements") {
+        context("GET /api/v1/home/average-achievements") {
             test("공약이 없으면 평균 달성률 0을 받는다") {
-                val response = getData("/api/v1/home/achievements?startDate=2026-12-14&endDate=2026-12-20", fixture.saveUser())
+                val response = getData("/api/v1/home/average-achievements?startDate=2026-12-14&endDate=2026-12-20", fixture.saveUser())
 
                 response.properties().map { it.key }.toSet() shouldBe setOf("averageAchievementRate")
                 response.path("averageAchievementRate").asInt() shouldBe 0
@@ -187,7 +187,7 @@ class HomeControllerTest(
 
             test("API 문서에 시작일과 종료일을 필수로 표시한다") {
                 val response = mockMvc.perform(get("/v3/api-docs")).andReturn().response
-                val parameters = jsonMapper.readTree(response.contentAsByteArray).path("paths").path("/api/v1/home/achievements").path("get").path("parameters").values()
+                val parameters = jsonMapper.readTree(response.contentAsByteArray).path("paths").path("/api/v1/home/average-achievements").path("get").path("parameters").values()
 
                 parameters.associate { it.path("name").asString() to it.path("required").asBoolean() } shouldBe mapOf("startDate" to true, "endDate" to true)
             }
@@ -212,7 +212,7 @@ class HomeControllerTest(
                     "endDate=2026-12-14" to "시작일은 필수입니다.",
                     "startDate=2026-12-14&endDate=20261220" to "올바른 형식이 아닙니다.",
                 )) {
-                    val response = performGet("/api/v1/home/achievements?$period", userId)
+                    val response = performGet("/api/v1/home/average-achievements?$period", userId)
                     val body = jsonMapper.readTree(response.contentAsByteArray)
 
                     response.status shouldBe 400
@@ -459,7 +459,7 @@ class HomeControllerTest(
         test("모든 홈 조회는 로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
             for (path in listOf(
                 "/api/v1/home/today-verification",
-                "/api/v1/home/achievements?startDate=2026-12-14&endDate=2026-12-20",
+                "/api/v1/home/average-achievements?startDate=2026-12-14&endDate=2026-12-20",
                 "/api/v1/home/onboarding",
             )) {
                 for (userId in listOf(null, "0000000000000")) {
@@ -499,6 +499,6 @@ class HomeControllerTest(
         startDate: LocalDate = monday,
         endDate: LocalDate = monday.plusDays(6),
     ): Int {
-        return getData("/api/v1/home/achievements?startDate=$startDate&endDate=$endDate", userId).path("averageAchievementRate").asInt()
+        return getData("/api/v1/home/average-achievements?startDate=$startDate&endDate=$endDate", userId).path("averageAchievementRate").asInt()
     }
 }
