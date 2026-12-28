@@ -115,8 +115,10 @@ class VerificationService(
     ): VerificationStreak {
         // 인증한 순간 작성자의 시간대로 저장한 날짜를 그대로 센다. 인증 시각을 지금의 시간대로 다시 바꾸지 않으므로
         // 회원이 시간대를 옮겨도 지난 인증의 날짜와 최고 기록은 달라지지 않는다.
+        // 같은 날 여러 번, 여러 공약에 인증해도 날짜는 하나만 온다. 어느 공약이든 하루 한 번 인증하면 그날은 이어진 것으로 센다.
         val verificationDates = verificationRepository.findVerificationDatesByUserId(userId)
 
+        // 두 값 모두 위에서 읽은 날짜만으로 계산한다. 추가 조회는 없고, 오늘 날짜는 현재 연속 일수에만 필요하다.
         val currentStreakDays = VerificationStreakPolicy.currentStreakDays(verificationDates, today)
         val longestStreakDays = VerificationStreakPolicy.longestStreakDays(verificationDates)
 
