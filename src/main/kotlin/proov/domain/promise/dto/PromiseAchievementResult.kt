@@ -2,7 +2,7 @@ package proov.domain.promise.dto
 
 import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.entity.Promise
-import proov.domain.promise.policy.PromiseAchievementPolicy
+import proov.domain.promise.policy.WeeklyAchievementPolicy
 import java.time.LocalDate
 
 // 공약 하나와 그 공약의 날짜별 인증 수로 달성 현황을 계산한다. 인증이 하나도 없으면 빈 목록을 넘긴다.
@@ -21,7 +21,7 @@ class PromiseAchievementResult(
     ): Int {
         val firstDate = maxOf(startDate, promise.startsOn)
         val lastDate = minOf(endDate, promise.endsOn)
-        val achievedVerificationCount = PromiseAchievementPolicy.achievedVerificationCount(
+        val achievedVerificationCount = WeeklyAchievementPolicy.achievedVerificationCount(
             startsOn = firstDate,
             endsOn = lastDate,
             weeklyTargetDays = promise.weeklyTargetDays,
