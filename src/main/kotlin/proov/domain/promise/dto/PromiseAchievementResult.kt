@@ -5,8 +5,8 @@ import proov.domain.promise.entity.Promise
 import proov.domain.promise.policy.PromiseAchievementPolicy
 import java.time.LocalDate
 
-// 공약 하나와 그 공약의 날짜별 인증 수로 진행 현황을 계산한다. 인증이 하나도 없으면 빈 목록을 넘긴다.
-class PromiseProgress(
+// 공약 하나와 그 공약의 날짜별 인증 수로 달성 현황을 계산한다. 인증이 하나도 없으면 빈 목록을 넘긴다.
+class PromiseAchievementResult(
     private val promise: Promise,
     dailyVerificationCounts: List<PromiseDailyVerificationCountProjection>,
 ) {

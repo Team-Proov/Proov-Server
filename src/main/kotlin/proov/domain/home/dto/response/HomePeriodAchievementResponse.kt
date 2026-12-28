@@ -1,7 +1,7 @@
 package proov.domain.home.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.promise.dto.PromiseProgress
+import proov.domain.promise.dto.PromiseAchievementResult
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -14,14 +14,14 @@ class HomePeriodAchievementResponse private constructor(
         fun of(
             startDate: LocalDate,
             endDate: LocalDate,
-            promiseProgresses: List<PromiseProgress>,
+            promiseAchievements: List<PromiseAchievementResult>,
         ): HomePeriodAchievementResponse {
             // 조회할 공약이 없으면 평균을 낼 수 없어 0으로 둔다.
-            if (promiseProgresses.isEmpty()) {
+            if (promiseAchievements.isEmpty()) {
                 return HomePeriodAchievementResponse(0)
             }
 
-            val averageAchievementRate = promiseProgresses.map { it.achievementRateBetween(startDate, endDate) }.average().roundToInt()
+            val averageAchievementRate = promiseAchievements.map { it.achievementRateBetween(startDate, endDate) }.average().roundToInt()
 
             return HomePeriodAchievementResponse(averageAchievementRate)
         }
