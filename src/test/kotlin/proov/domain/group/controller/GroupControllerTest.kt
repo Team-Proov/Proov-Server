@@ -24,7 +24,6 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
@@ -48,6 +47,7 @@ import proov.fixtures.verificationFixture
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -773,33 +773,17 @@ class GroupControllerTest(
             }
 
             test("코드 교체가 모임 행을 잠그고 있으면 입장은 기다린 뒤 변경된 코드를 검사한다") {
-                val owner = createUser()
-                val viewer = createUser()
-                val group = data(create(owner))
-                val changed = CountDownLatch(1)
-                val release = CountDownLatch(1)
-                val executor = Executors.newFixedThreadPool(2)
-                try {
-                    val change = executor.submit(Callable {
-                        transactions.executeWithoutResult {
-                            database.update("update groups set invite_code = ? where id = ?", "CHANGED1", group.id())
-                            changed.countDown()
-                            check(release.await(10, TimeUnit.SECONDS))
-                        }
-                    })
-                    changed.await(5, TimeUnit.SECONDS) shouldBe true
-                    val entering = executor.submit(Callable { join(viewer, group.code(), group.id()) })
+                val ownerUserId = createUser("모임장")
+                val group = createGroup(ownerUserId)
+                val newcomerUserId = createUser("새 회원")
 
-                    awaitGroupLockWait()
-                    release.countDown()
-                    change.get(10, TimeUnit.SECONDS)
+                val response = requestDuringGroupChange(
+                    changeGroup = { reissueInviteCode(ownerUserId, group.groupId).status shouldBe 200 },
+                    request = { join(newcomerUserId, group.inviteCode, group.groupId) },
+                )
 
-                    assertJoinError(entering.get(10, TimeUnit.SECONDS), ErrorCode.INVITE_CODE_CHANGED)
-                    memberRepository.findByGroupIdAndUserId(group.id(), viewer) shouldBe null
-                } finally {
-                    release.countDown()
-                    executor.shutdownNow()
-                }
+                assertJoinError(response, ErrorCode.INVITE_CODE_CHANGED)
+                memberRepository.findByGroupIdAndUserId(group.groupId, newcomerUserId) shouldBe null
             }
 
             test("입장은 모임 ID의 형식과 관계없이 일치하는 모임이 없으면 404이다") {
@@ -1702,86 +1686,172 @@ class GroupControllerTest(
                     assertJoinSuccess(join(createUser("새 코드 회원"), inviteCode, group.groupId))
                 }
 
-                test("모임장이 아니거나 종료된 모임이면 코드를 바꾸지 않는다") {
+                test("종료된 모임은 모임장도 초대 코드를 바꿀 수 없다") {
                     val ownerUserId = createUser("모임장")
                     val group = createGroup(ownerUserId)
-                    val memberUserId = createUserInGroup(group.groupId, "참여 회원")
-
-                    reissueInviteCode(null, group.groupId).status shouldBe 401
-                    assertError(reissueInviteCode(memberUserId, group.groupId), ErrorCode.GROUP_OWNER_ONLY)
-                    assertError(reissueInviteCode(createUser("외부 회원"), group.groupId), ErrorCode.GROUP_NOT_FOUND)
                     endGroup(group.groupId, clock.instant())
-                    assertError(reissueInviteCode(ownerUserId, group.groupId), ErrorCode.GROUP_ENDED)
+
+                    val response = reissueInviteCode(ownerUserId, group.groupId)
+
+                    assertError(response, ErrorCode.GROUP_ENDED)
                     groupRepository.findById(group.groupId).orElseThrow().inviteCode shouldBe group.inviteCode
                 }
             }
 
-            context("권한과 대상 확인") {
-                test("모임장이 아닌 참여자의 종료는 403이고 아무것도 바꾸지 않는다") {
-                    val owner = createUser()
-                    val friend = createUser()
-                    val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
-                    join(friend, group.code(), group.id()).status shouldBe 200
+            context("POST /api/v1/groups/{groupId}/end") {
+                test("모임장이 종료하면 종료 시각이 기록되고 기존 참여자는 인증을 계속 조회할 수 있다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val memberUserId = createUserInGroup(group.groupId, "참여 회원")
+                    val promiseId = createPromise(group.ownerGroupMemberId, "책 읽기")
+                    val verificationId = createVerification(promiseId)
 
-                    val stored = groupRepository.findById(group.id()).orElseThrow()
-                    stored.name shouldBe "운동 모임"
-                    stored.capacity shouldBe 3
-                    stored.endedAt shouldBe null
-                    stored.inviteCode shouldBe group.code()
-                    memberRepository.countByGroupId(group.id()) shouldBe 2L
+                    val response = requestGroupEnd(ownerUserId, group.groupId)
+
+                    response.status shouldBe 200
+                    data(response).isNull shouldBe true
+                    groupRepository.findById(group.groupId).orElseThrow().endedAt shouldBe clock.instant()
+                    memberRepository.countByGroupId(group.groupId) shouldBe 2L
+                    todayVerifications(memberUserId, group.groupId).texts("verificationId") shouldBe listOf(verificationId)
                 }
 
-                test("모임 밖 회원과 없는 모임, 형식이 틀린 모임 ID는 모두 404로 응답해 모임의 존재를 드러내지 않는다") {
-                    val owner = createUser()
-                    val friend = createUser()
-                    val stranger = createUser()
-                    val group = data(create(owner))
-                    join(friend, group.code(), group.id()).status shouldBe 200
+                test("종료를 다시 요청해도 최초 종료 시각을 유지한다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val firstEndedAt = clock.instant()
+                    requestGroupEnd(ownerUserId, group.groupId).status shouldBe 200
+                    clock.advance(Duration.ofHours(1))
 
-                    managementRequests(stranger, group.id()).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
-                    for (missingGroupId in listOf("invalid", "0000000000000")) {
-                        managementRequests(owner, missingGroupId).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
-                    }
+                    val response = requestGroupEnd(ownerUserId, group.groupId)
 
-                    // 종료된 모임도 모임 밖 회원에게는 종료 여부를 알려 주지 않는다.
-                    markGroupEnded(group.id())
-                    managementRequests(stranger, group.id()).forEach { assertError(it(), ErrorCode.GROUP_NOT_FOUND) }
-                    memberRepository.countByGroupId(group.id()) shouldBe 2L
+                    response.status shouldBe 200
+                    data(response).isNull shouldBe true
+                    groupRepository.findById(group.groupId).orElseThrow().endedAt shouldBe firstEndedAt
                 }
 
-                test("로그인하지 않았거나 등록되지 않은 회원의 요청은 401이고 아무것도 바꾸지 않는다") {
-                    val owner = createUser()
-                    val friend = createUser()
-                    val group = data(create(owner, createGroupRequestFixture(name = "운동 모임", capacity = 3)))
-                    join(friend, group.code(), group.id()).status shouldBe 200
+                test("모임 종료 후에는 기존 초대 코드로 모임을 조회하거나 입장할 수 없다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val newcomerUserId = createUser("새 회원")
 
-                    for (userId in listOf(null, "unregistered-user")) {
-                        managementRequests(userId, group.id()).forEach { assertError(it(), ErrorCode.UNAUTHORIZED) }
-                    }
+                    requestGroupEnd(ownerUserId, group.groupId).status shouldBe 200
 
-                    val stored = groupRepository.findById(group.id()).orElseThrow()
-                    stored.name shouldBe "운동 모임"
+                    assertError(getInviteCodeInfo(newcomerUserId, group.inviteCode), ErrorCode.INVITE_CODE_NOT_FOUND)
+                    assertJoinError(join(newcomerUserId, group.inviteCode, group.groupId), ErrorCode.GROUP_ENDED)
+                }
+
+                test("모임 종료를 기다린 입장 요청은 GROUP_ENDED로 거절되고 참여가 생기지 않는다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val newcomerUserId = createUser("새 회원")
+
+                    val response = requestDuringGroupChange(
+                        changeGroup = { requestGroupEnd(ownerUserId, group.groupId).status shouldBe 200 },
+                        request = { join(newcomerUserId, group.inviteCode, group.groupId) },
+                    )
+
+                    assertJoinError(response, ErrorCode.GROUP_ENDED)
+                    memberRepository.findByGroupIdAndUserId(group.groupId, newcomerUserId) shouldBe null
+                }
+
+                test("모임 종료를 기다린 공약 응원은 GROUP_ENDED로 거절되고 저장되지 않는다") {
+                    val ownerUserId = createUser("모임장")
+                    val group = createGroup(ownerUserId)
+                    val memberUserId = createUserInGroup(group.groupId, "참여 회원")
+                    val promiseId = createPromise(group.ownerGroupMemberId, "책 읽기")
+
+                    val response = requestDuringGroupChange(
+                        changeGroup = { requestGroupEnd(ownerUserId, group.groupId).status shouldBe 200 },
+                        request = { requestPromiseCheer(memberUserId, promiseId) },
+                    )
+
+                    assertError(response, ErrorCode.GROUP_ENDED)
+                    database.queryForObject(
+                        "select count(*) from cheers where promise_id = ? and sender_user_id = ?",
+                        Long::class.java,
+                        promiseId,
+                        memberUserId,
+                    ) shouldBe 0L
+                }
+            }
+
+            context("모임 종료와 초대 코드 재발급 권한") {
+                test("일반 참여자는 모임을 종료하거나 초대 코드를 변경할 수 없다") {
+                    val group = createGroup(createUser("모임장"))
+                    val memberUserId = createUserInGroup(group.groupId, "참여 회원")
+
+                    assertManagementError(memberUserId, group.groupId, ErrorCode.GROUP_OWNER_ONLY)
+
+                    val stored = groupRepository.findById(group.groupId).orElseThrow()
                     stored.endedAt shouldBe null
-                    stored.inviteCode shouldBe group.code()
-                    memberRepository.countByGroupId(group.id()) shouldBe 2L
+                    stored.inviteCode shouldBe group.inviteCode
+                    memberRepository.countByGroupId(group.groupId) shouldBe 2L
+                }
+
+                test("종료된 모임도 일반 참여자에게는 모임장 권한 오류를 먼저 반환한다") {
+                    val group = createGroup(createUser("모임장"))
+                    val memberUserId = createUserInGroup(group.groupId, "참여 회원")
+                    val endedAt = clock.instant()
+                    endGroup(group.groupId, endedAt)
+                    clock.advance(Duration.ofHours(1))
+
+                    assertManagementError(memberUserId, group.groupId, ErrorCode.GROUP_OWNER_ONLY)
+
+                    val stored = groupRepository.findById(group.groupId).orElseThrow()
+                    stored.endedAt shouldBe endedAt
+                    stored.inviteCode shouldBe group.inviteCode
+                }
+
+                test("참여하지 않은 회원에게는 모임의 존재와 종료 여부를 알리지 않는다") {
+                    val group = createGroup(createUser("모임장"))
+                    val strangerUserId = createUser("외부 회원")
+
+                    assertManagementError(strangerUserId, group.groupId, ErrorCode.GROUP_NOT_FOUND)
+                    endGroup(group.groupId, clock.instant())
+                    assertManagementError(strangerUserId, group.groupId, ErrorCode.GROUP_NOT_FOUND)
+
+                    groupRepository.findById(group.groupId).orElseThrow().inviteCode shouldBe group.inviteCode
+                }
+
+                test("없는 모임과 형식이 잘못된 모임 ID는 모두 404를 반환한다") {
+                    val userId = createUser()
+
+                    assertManagementError(userId, "0000000000000", ErrorCode.GROUP_NOT_FOUND)
+                    assertManagementError(userId, "invalid", ErrorCode.GROUP_NOT_FOUND)
+                }
+
+                test("로그인하지 않았거나 등록되지 않은 회원의 요청은 401이고 모임을 변경하지 않는다") {
+                    val group = createGroup(createUser("모임장"))
+
+                    assertManagementError(null, group.groupId, ErrorCode.UNAUTHORIZED)
+                    assertManagementError("unregistered-user", group.groupId, ErrorCode.UNAUTHORIZED)
+
+                    val stored = groupRepository.findById(group.groupId).orElseThrow()
+                    stored.endedAt shouldBe null
+                    stored.inviteCode shouldBe group.inviteCode
                 }
             }
         }
     }
 
-    private fun markGroupEnded(
-        groupId: String,
-    ) {
-        transactions.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
-    }
-
-    // 모임 종료 API를 같은 회원과 모임으로 호출한다. 공통 권한 응답을 한 번에 확인할 때 쓴다.
-    private fun managementRequests(
+    private fun requestGroupEnd(
         userId: String?,
         groupId: String,
-    ): List<() -> MockHttpServletResponse> {
-        return listOf(
-        )
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/groups/$groupId/end") {
+            if (userId != null) {
+                with(jwt().jwt { it.subject(userId) })
+            }
+        }.andReturn().response
+    }
+
+    private fun assertManagementError(
+        userId: String?,
+        groupId: String,
+        errorCode: ErrorCode,
+    ) {
+        assertError(requestGroupEnd(userId, groupId), errorCode)
+        assertError(reissueInviteCode(userId, groupId), errorCode)
     }
 
     private fun groupMemberId(
@@ -1904,21 +1974,42 @@ class GroupControllerTest(
         )
     }
 
-    // 실제 PostgreSQL에서 입장 SELECT가 해당 모임 행의 잠금을 기다리는지 확인한다.
+    // MockMvc로 실행한 변경을 커밋하기 전에 별도 연결의 후속 요청이 실제로 잠금을 기다리는지 확인한다.
+    private fun requestDuringGroupChange(
+        changeGroup: () -> Unit,
+        request: () -> MockHttpServletResponse,
+    ): MockHttpServletResponse {
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val waitingRequest = transactions.execute {
+                changeGroup()
+                val pending = executor.submit(Callable { request() })
+                awaitGroupLockWait()
+                pending
+            }
+
+            // 변경 트랜잭션이 커밋되어 잠금이 풀린 뒤에만 후속 요청의 결과를 기다린다.
+            return waitingRequest.get(10, TimeUnit.SECONDS)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    // 다른 테스트의 잠금 대기와 구분하기 위해 현재 연결이 직접 막고 있는 요청만 찾는다.
     private fun awaitGroupLockWait() {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (System.nanoTime() < deadline) {
             val waiting = database.queryForObject(
-                "select exists (select 1 from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and query ilike '%groups%')",
+                "select exists (select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))",
                 Boolean::class.java,
             )
             if (waiting == true) {
                 return
             }
-            Thread.yield()
+            Thread.sleep(10)
         }
 
-        error("입장 요청이 모임 행 잠금을 기다리지 않았습니다.")
+        error("후속 요청이 모임 변경 트랜잭션의 잠금을 기다리지 않았습니다.")
     }
 
     private fun parallel(
@@ -2122,11 +2213,18 @@ class GroupControllerTest(
         senderUserId: String,
         promiseId: String,
     ) {
-        mockMvc.post("/api/v1/promises/$promiseId/cheers") {
+        requestPromiseCheer(senderUserId, promiseId).status shouldBe 201
+    }
+
+    private fun requestPromiseCheer(
+        senderUserId: String,
+        promiseId: String,
+    ): MockHttpServletResponse {
+        return mockMvc.post("/api/v1/promises/$promiseId/cheers") {
             with(jwt().jwt { it.subject(senderUserId) })
             contentType = MediaType.APPLICATION_JSON
             content = jsonMapper.writeValueAsString(sendCheerRequestFixture())
-        }.andReturn().response.status shouldBe 201
+        }.andReturn().response
     }
 
     // 공약 카드 배열의 응원 버튼 상태를 공약 ID별로 모은다.
