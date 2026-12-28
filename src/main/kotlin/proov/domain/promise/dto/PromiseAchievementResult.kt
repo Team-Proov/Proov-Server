@@ -29,8 +29,11 @@ class PromiseAchievementResult private constructor(
         startDate: LocalDate,
         endDate: LocalDate,
     ): Int {
+        // 조회 기간과 공약 기간이 겹치는 첫날과 마지막 날이다.
         val firstDate = maxOf(startDate, promise.startsOn)
         val lastDate = minOf(endDate, promise.endsOn)
+
+        // 겹치는 기간에 인정하는 인증 수다. 하루 목표까지만 세고, 한 주에서는 많이 인증한 날부터 주간 목표 일수만큼만 더한다.
         val achievedVerificationCount = WeeklyAchievementPolicy.achievedVerificationCount(
             startsOn = firstDate,
             endsOn = lastDate,
@@ -38,6 +41,8 @@ class PromiseAchievementResult private constructor(
             dailyTargetCount = promise.dailyTargetCount,
             verificationCountsByDate = verificationCountsByDate,
         )
+
+        // 겹치는 기간에 채워야 하는 인증 수다. 공약이 이틀만 걸친 주는 최대 이틀만 목표에 넣는다.
         val targetVerificationCount = Promise.targetVerificationCount(
             startsOn = firstDate,
             endsOn = lastDate,
@@ -45,6 +50,7 @@ class PromiseAchievementResult private constructor(
             dailyTargetCount = promise.dailyTargetCount,
         )
 
+        // 목표 대비 인정한 인증 수를 0~100의 정수로 반올림한다.
         return Promise.achievementRate(achievedVerificationCount, targetVerificationCount)
     }
 }
