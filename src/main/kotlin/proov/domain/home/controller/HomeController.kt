@@ -2,11 +2,15 @@ package proov.domain.home.controller
 
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
+import org.springdoc.core.annotations.ParameterObject
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import proov.domain.home.dto.request.HomePeriodRequest
+import proov.domain.home.dto.response.HomePeriodAchievementResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.OnboardingResponse
 import proov.domain.home.facade.HomeFacade
@@ -30,6 +34,20 @@ class HomeController(
         @AuthenticationPrincipal(expression = "subject") userId: String,
     ): ResponseEntity<ApiResponse<HomeTodayVerificationResponse>> {
         return ApiResponse.ok(homeFacade.getTodayVerification(userId))
+    }
+
+    @Operation(
+        summary = "홈 기간별 달성 현황 조회 API",
+        description = "시작일부터 종료일까지 내 공약의 평균 달성률을 반환합니다. 하루 목표 횟수까지 인정한 뒤 매주 인증 수가 가장 많은 목표 일수만큼만 반영합니다. 주 3일 하루 2회 목표에 6일간 한 번씩 인증하면 그 주의 달성률은 50%입니다. 이번 주 달성률은 그 주의 월요일과 일요일을 보냅니다. 기간은 양 끝 날짜를 포함해 최대 31일이며, 넘거나 종료일이 시작일보다 빠르면 400입니다. 종료된 모임과 나간 모임의 공약은 포함하지 않습니다.",
+    )
+    @GetMapping("/achievements")
+    fun getPeriodAchievement(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @Valid @ParameterObject request: HomePeriodRequest,
+    ): ResponseEntity<ApiResponse<HomePeriodAchievementResponse>> {
+        val homePeriodCommand = request.toCommand()
+
+        return ApiResponse.ok(homeFacade.getPeriodAchievement(userId, homePeriodCommand))
     }
 
     @Operation(

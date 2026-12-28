@@ -44,7 +44,10 @@ class GlobalExceptionHandler {
             exception,
             ErrorCode.INVALID_INPUT,
             exception.bindingResult.allErrors.associate { error ->
-                ((error as? FieldError)?.field ?: error.objectName) to error.defaultMessage.orEmpty()
+                val fieldError = error as? FieldError
+                // 날짜나 숫자로 바꾸지 못한 값의 기본 메시지에는 내부 클래스 이름이 들어 있어 그대로 내보내지 않는다.
+                val message = if (fieldError?.isBindingFailure == true) "올바른 형식이 아닙니다." else error.defaultMessage.orEmpty()
+                (fieldError?.field ?: error.objectName) to message
             },
         )
     }
