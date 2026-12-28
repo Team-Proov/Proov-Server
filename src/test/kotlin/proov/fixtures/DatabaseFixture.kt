@@ -91,6 +91,23 @@ class DatabaseFixture(
         }
     }
 
+    // 시각이 중요하지 않은 테스트에서 서울 기준 그날 정오에 인증한 것으로 저장한다.
+    fun saveVerificationOn(
+        promiseId: String,
+        date: LocalDate,
+    ): String {
+        return saveVerification(promiseId, date.atTime(12, 0).atZone(ZoneId.of("Asia/Seoul")).toInstant())
+    }
+
+    // 첫날부터 하루에 한 번씩 이어서 인증한다.
+    fun saveDailyVerifications(
+        promiseId: String,
+        firstDate: LocalDate,
+        dayCount: Int,
+    ) {
+        repeat(dayCount) { saveVerificationOn(promiseId, firstDate.plusDays(it.toLong())) }
+    }
+
     fun softDelete(
         entityType: Class<*>,
         id: String,
