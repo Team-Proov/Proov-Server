@@ -16,6 +16,13 @@ interface VerificationRepositoryCustom {
         endDate: LocalDate,
     ): List<PromiseDailyVerificationCountProjection>
 
+    // 공약 하나에 조회 기간 동안 남긴 인증 수를 작성자 날짜별로 센다.
+    fun countDailyVerifications(
+        promiseId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): List<PromiseDailyVerificationCountProjection>
+
     // 인증 한 건을 공약, 모임, 작성자, 응원 집계와 함께 읽는다. 조회자가 같은 모임의 현재 참여자가 아니면 null이다.
     fun findVisibleDetail(
         verificationId: String,

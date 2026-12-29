@@ -9,9 +9,11 @@ import com.querydsl.core.types.dsl.Expressions
 import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.core.types.dsl.BooleanExpression
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.PromiseDetailProjection
 import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
 import proov.domain.promise.dto.projection.TodayPromiseProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.QPromiseDetailProjection
 import proov.domain.promise.dto.projection.QPromiseWithGroupEndProjection
 import proov.domain.promise.dto.projection.QTodayPromiseProjection
 import com.querydsl.jpa.JPQLQuery
@@ -235,6 +237,32 @@ class PromiseRepositoryCustomImpl(
             .where(promise.groupMemberId.eq(groupMemberId))
             .fetch()
             .single()
+    }
+
+    // 작성자의 참여와 요청자의 참여가 같은 모임에 있는 공약만 읽는다.
+    override fun findPromiseDetailByIdAndViewerId(
+        promiseId: String,
+        viewerUserId: String,
+    ): PromiseDetailProjection? {
+        val authorMembership = QGroupMember("authorMembership")
+        val viewerMembership = QGroupMember("viewerMembership")
+
+        return queryFactory
+            .select(
+                QPromiseDetailProjection(
+                    promise,
+                    authorMembership.userId,
+                ),
+            )
+            .from(promise)
+            .join(authorMembership).on(authorMembership.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(authorMembership.groupId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerUserId),
+            )
+            .where(promise.id.eq(promiseId))
+            .fetchOne()
     }
 
     // 참여와 진행 기간 조건은 공유하고 모임 종료 여부와 함께 읽을 값은 조회마다 정한다.

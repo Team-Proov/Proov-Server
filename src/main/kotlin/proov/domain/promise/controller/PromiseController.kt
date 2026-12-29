@@ -18,6 +18,7 @@ import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
 import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
 import proov.domain.promise.dto.response.MyGroupPromiseListResponse
+import proov.domain.promise.dto.response.PromiseDetailResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
 import proov.domain.promise.facade.PromiseFacade
 import proov.global.common.response.ApiResponse
@@ -60,6 +61,18 @@ class PromiseController(
         promiseFacade.deletePromise(userId, promiseId)
 
         return ApiResponse.ok()
+    }
+
+    @Operation(
+        summary = "공약 상세 조회 API",
+        description = "공약 상세 화면의 상세 정보 탭에 표시할 값을 반환합니다. 작성자 본인만 조회할 수 있고 같은 모임의 다른 참여자는 403입니다.",
+    )
+    @GetMapping("/promises/{promiseId}")
+    fun getPromiseDetail(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable promiseId: String,
+    ): ResponseEntity<ApiResponse<PromiseDetailResponse>> {
+        return ApiResponse.ok(promiseFacade.getPromiseDetail(userId, promiseId))
     }
 
     @Operation(

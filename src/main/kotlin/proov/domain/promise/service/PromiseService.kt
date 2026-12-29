@@ -190,6 +190,20 @@ class PromiseService(
         return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
+    // 참여 여부와 작성자를 공약과 함께 한 번에 읽는다. 없는 공약과 모임 밖 회원은 404, 같은 모임의 다른 참여자는 403이다.
+    fun getPromiseForAuthor(
+        userId: String,
+        promiseId: String,
+    ): Promise {
+        val promiseDetail = promiseRepository.findPromiseDetailByIdAndViewerId(promiseId, userId)
+            ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+        if (promiseDetail.authorUserId != userId) {
+            throw CustomException(ErrorCode.FORBIDDEN)
+        }
+
+        return promiseDetail.promise
+    }
+
     // 참여가 이 모임에 남긴 기록 수를 한 번의 SELECT로 읽으므로 서비스 트랜잭션을 별도로 열지 않는다.
     fun countGroupMemberRecords(
         groupMember: GroupMember,
