@@ -175,4 +175,30 @@ class GroupFacade(
         // 모임 이름은 모임 도메인에서, 사라질 공약과 인증, 응원 수는 공약 도메인에서 읽어 합친다.
         return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
     }
+
+    // 권한 확인부터 코드 교체, 기록과 참여 삭제까지 한 트랜잭션으로 묶는다. 하나라도 실패하면 코드와 참여, 기록이 모두 그대로 남는다.
+    @Transactional
+    fun expelGroupMember(
+        userId: String,
+        groupId: String,
+        groupMemberId: String,
+    ): InviteCodeResponse {
+        // 공약과 인증, 응원을 숨긴 시각은 모임 잠금을 기다린 시간과 관계없이 요청에 진입한 시각으로 남긴다.
+        // 참여 행은 엔티티의 @SQLDelete가 DB의 statement_timestamp()로 삭제 시각을 따로 남긴다.
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        userService.getById(userId)
+
+        // 모임 한 행을 잠그고 모임장인지 확인한다. 입장과 이 모임의 공약, 응원 쓰기가 같은 행에서 기다리고 커밋이나 롤백 시 풀린다.
+        val group = groupService.getOwnedGroupForUpdate(userId, groupId)
+        val expelledGroupMember = groupService.getGroupMemberToExpel(group, groupMemberId)
+
+        // 내보낸 회원이 알고 있는 코드로 곧바로 돌아오지 못하게 초대 코드를 새로 발급한다.
+        groupService.replaceInviteCode(group)
+
+        // 공약 도메인의 기록을 먼저 숨긴 뒤 참여를 지운다. 새 코드로 다시 입장해도 새 참여라 이전 기록과 이어지지 않는다.
+        promiseService.deleteGroupMemberRecords(expelledGroupMember, requestedAt)
+        groupService.deleteGroupMember(expelledGroupMember)
+
+        return InviteCodeResponse.from(group)
+    }
 }
