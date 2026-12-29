@@ -360,6 +360,220 @@ class HomeControllerTest(
             }
         }
 
+        context("GET /api/v1/home/today-promises") {
+            test("모임과 공약이 없는 신규 회원은 빈 목록을 받는다") {
+                val response = getData("/api/v1/home/today-promises", fixture.saveUser())
+
+                response.properties().map { it.key }.toSet() shouldBe setOf("totalCount", "pendingCount", "completedCount", "promises")
+                listOf("totalCount", "pendingCount", "completedCount").map { response.path(it).asInt() } shouldBe listOf(0, 0, 0)
+                response.path("promises").isEmpty shouldBe true
+            }
+
+            test("상태를 생략하면 전체를 반환하고 인증 전과 완료는 해당 카드만 최근 생성 순으로 반환한다") {
+                val userId = fixture.saveUser()
+                val memberId = fixture.joinGroup(fixture.saveGroup(), userId)
+                val unverified = fixture.savePromise(memberId, monday, monday.plusDays(6))
+                val completedToday = fixture.savePromise(memberId, monday, monday.plusDays(6))
+                val partiallyVerified = fixture.savePromise(memberId, monday, monday.plusDays(6), dailyTargetCount = 2)
+                val completedThisWeek = fixture.savePromise(memberId, monday, monday.plusDays(6), weeklyTargetDays = 2)
+                fixture.saveVerification(completedToday)
+                fixture.saveVerification(partiallyVerified)
+                fixture.saveDailyVerifications(completedThisWeek, monday, 2)
+
+                val all = getData("/api/v1/home/today-promises", userId)
+                val pending = getData("/api/v1/home/today-promises?status=PENDING", userId)
+                val completed = getData("/api/v1/home/today-promises?status=COMPLETED", userId)
+
+                all.findValuesAsString("promiseId") shouldBe listOf(completedThisWeek, partiallyVerified, completedToday, unverified)
+                pending.findValuesAsString("promiseId") shouldBe listOf(partiallyVerified, unverified)
+                completed.findValuesAsString("promiseId") shouldBe listOf(completedThisWeek, completedToday)
+
+                // 탭을 바꿔도 나머지 탭의 건수를 별도로 요청할 필요가 없다.
+                for (response in listOf(all, pending, completed)) {
+                    listOf("totalCount", "pendingCount", "completedCount").map { response.path(it).asInt() } shouldBe listOf(4, 2, 2)
+                }
+            }
+
+            test("선택한 상태의 공약이 없으면 빈 목록과 전체 집계가 함께 내려간다") {
+                val userId = fixture.saveUser()
+                fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), userId), monday, monday.plusDays(6))
+
+                val response = getData("/api/v1/home/today-promises?status=COMPLETED", userId)
+
+                response.path("promises").isEmpty shouldBe true
+                listOf("totalCount", "pendingCount", "completedCount").map { response.path(it).asInt() } shouldBe listOf(1, 1, 0)
+            }
+
+            test("상태는 대소문자를 구분하지 않고 빈 값이나 없는 상태면 400으로 응답한다") {
+                val userId = fixture.saveUser()
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), userId), monday, monday.plusDays(6))
+
+                getData("/api/v1/home/today-promises?status=pending", userId).findValuesAsString("promiseId") shouldBe listOf(promiseId)
+                for (status in listOf("UNKNOWN", "")) {
+                    val response = performGet("/api/v1/home/today-promises?status=$status", userId)
+
+                    response.status shouldBe 400
+                    jsonMapper.readTree(response.contentAsByteArray).path("code").asString() shouldBe "INVALID_INPUT"
+                }
+            }
+
+            test("오늘 진행하는 공약을 모두 담고 시작일과 종료일 당일도 포함한다") {
+                val userId = fixture.saveUser()
+                val groupMemberId = fixture.joinGroup(fixture.saveGroup(), userId)
+                fixture.savePromise(groupMemberId, today.minusDays(3), today.minusDays(1))
+                fixture.savePromise(groupMemberId, today.plusDays(1), today.plusDays(3))
+                val endsToday = fixture.savePromise(groupMemberId, today.minusDays(2), today)
+                val startsToday = fixture.savePromise(groupMemberId, today, today.plusDays(2))
+
+                getData("/api/v1/home/today-promises", userId).findValuesAsString("promiseId") shouldBe listOf(startsToday, endsToday)
+            }
+
+            test("공약을 만든 순서의 내림차순으로 정렬하고 모임 참가 순서는 쓰지 않는다") {
+                val userId = fixture.saveUser()
+                val earlierGroupMemberId = fixture.joinGroup(fixture.saveGroup("먼저 참여한 모임"), userId)
+                val laterGroupMemberId = fixture.joinGroup(fixture.saveGroup("나중에 참여한 모임"), userId)
+
+                // 먼저 참여한 모임의 공약을 가운데에 만들어 모임 순서와 만든 순서가 다르게 한다.
+                val first = fixture.savePromise(laterGroupMemberId, monday, monday.plusDays(6))
+                val second = fixture.savePromise(earlierGroupMemberId, monday, monday.plusDays(6))
+                val third = fixture.savePromise(laterGroupMemberId, monday, monday.plusDays(6))
+                val fourth = fixture.savePromise(earlierGroupMemberId, monday, monday.plusDays(6))
+
+                val response = getData("/api/v1/home/today-promises", userId)
+                response.findValuesAsString("promiseId") shouldBe listOf(fourth, third, second, first)
+                response.path("promises").values().map { it.path("groupName").asString() } shouldBe listOf("먼저 참여한 모임", "나중에 참여한 모임", "먼저 참여한 모임", "나중에 참여한 모임")
+            }
+
+            test("오늘 인증 수가 하루 목표에 못 미치면 인증 전이고 목표를 채우면 완료다") {
+                val userId = fixture.saveUser()
+                val groupId = fixture.saveGroup("아침 모임")
+                val promiseId = fixture.savePromise(fixture.joinGroup(groupId, userId), monday, monday.plusDays(6), dailyTargetCount = 2)
+                fixture.saveVerificationOn(promiseId, today.minusDays(1))
+                fixture.saveVerification(promiseId)
+
+                // 하루 두 번이 목표인 공약에 오늘 한 번만 인증하면 아직 인증 전이다. 어제 인증은 오늘 목표에 넣지 않는다.
+                val pendingCard = getData("/api/v1/home/today-promises", userId).path("promises").single()
+                pendingCard.properties().map { it.key }.toSet() shouldBe setOf("promiseId", "promiseTitle", "groupId", "groupName", "isCompleted")
+                pendingCard.path("promiseId").asString() shouldBe promiseId
+                pendingCard.path("promiseTitle").asString() shouldBe "책 읽기"
+                pendingCard.path("groupId").asString() shouldBe groupId
+                pendingCard.path("groupName").asString() shouldBe "아침 모임"
+                pendingCard.path("isCompleted").asBoolean() shouldBe false
+
+                // 두 번째 인증으로 하루 목표를 채우면 완료가 되고, 목표보다 많이 인증해도 완료를 유지한다.
+                fixture.saveVerification(promiseId)
+                getData("/api/v1/home/today-promises", userId).path("completedCount").asInt() shouldBe 1
+                fixture.saveVerification(promiseId)
+                getData("/api/v1/home/today-promises", userId).path("completedCount").asInt() shouldBe 1
+            }
+
+            test("주간 목표를 채운 공약은 남은 날의 목록에 완료로 남는다") {
+                val userId = fixture.saveUser()
+
+                // 2주 동안 주 3일이 목표다. 월요일부터 수요일까지 3일을 채운다.
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), userId), monday, monday.plusDays(13), weeklyTargetDays = 3)
+                fixture.saveDailyVerifications(promiseId, monday, 3)
+
+                // 목요일부터 일요일까지는 인증하지 않아도 완료이고, 다음 주 월요일에는 다시 인증 전이다.
+                val completions = (0L..7L).map { monday.plusDays(it) }.map { date ->
+                    clock.reset(date.atTime(12, 0).atZone(ZoneId.of("Asia/Seoul")).toInstant())
+                    getData("/api/v1/home/today-promises", userId).path("promises").single().path("isCompleted").asBoolean()
+                }
+                completions shouldBe listOf(true, true, true, true, true, true, true, false)
+            }
+
+            test("하루에 몰아서 한 인증은 하루만 채운 것으로 봐 주간 목표를 채우지 않는다") {
+                val userId = fixture.saveUser()
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), userId), monday, monday.plusDays(6), weeklyTargetDays = 3)
+                repeat(3) { fixture.saveVerificationOn(promiseId, monday) }
+
+                getData("/api/v1/home/today-promises", userId).path("pendingCount").asInt() shouldBe 1
+
+                fixture.saveDailyVerifications(promiseId, monday.plusDays(1), 2)
+                getData("/api/v1/home/today-promises", userId).path("completedCount").asInt() shouldBe 1
+            }
+
+            test("시간대를 바꿔 현지 날짜가 전날이 되어도 이번 주에 이미 채운 목표를 유지한다") {
+                // 서울 수요일 00:30은 LA 화요일 07:30이다. 월요일과 수요일에 각각 하루 목표를 채웠다.
+                clock.reset(Instant.parse("2026-12-15T15:30:00Z"))
+                val userId = fixture.saveUser()
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), userId), monday, monday.plusDays(6), weeklyTargetDays = 2)
+                fixture.saveVerificationOn(promiseId, monday)
+                fixture.saveVerification(promiseId)
+
+                transaction.executeWithoutResult {
+                    entityManager.find(User::class.java, userId).updateTimeZone(ZoneId.of("America/Los_Angeles"))
+                }
+
+                getData("/api/v1/home/today-promises", userId).path("completedCount").asInt() shouldBe 1
+                getData("/api/v1/home/today-promises?status=COMPLETED", userId).findValuesAsString("promiseId") shouldBe listOf(promiseId)
+            }
+
+            test("하루 2회 목표를 6일간 한 번씩 인증하면 채운 날이 없어 주 3일 공약도 완료되지 않는다") {
+                clock.reset(Instant.parse("2026-12-19T03:00:00Z"))
+                val userId = fixture.saveUser()
+                val groupMemberId = fixture.joinGroup(fixture.saveGroup(), userId)
+                val promiseId = fixture.savePromise(groupMemberId, monday, monday.plusDays(6), weeklyTargetDays = 3, dailyTargetCount = 2)
+                fixture.saveDailyVerifications(promiseId, monday, 6)
+
+                getData("/api/v1/home/today-promises", userId).path("pendingCount").asInt() shouldBe 1
+            }
+
+            test("인증은 회원 시간대의 자정으로 나눈 저장된 날짜로 센다") {
+                val userId = fixture.saveUser(ZoneId.of("America/Los_Angeles"))
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), userId), monday, monday.plusDays(6), dailyTargetCount = 2)
+                fixture.saveVerification(promiseId, Instant.parse("2026-12-15T07:59:59.999999Z"))
+                fixture.saveVerification(promiseId, Instant.parse("2026-12-15T08:00:00Z"))
+
+                // 로스앤젤레스의 오늘은 12-15라 자정 뒤의 인증 하나만 오늘 목표에 넣는다.
+                getData("/api/v1/home/today-promises", userId).path("pendingCount").asInt() shouldBe 1
+
+                fixture.saveVerification(promiseId, Instant.parse("2026-12-15T08:00:01Z"))
+                getData("/api/v1/home/today-promises", userId).path("completedCount").asInt() shouldBe 1
+            }
+
+            test("종료된 모임, 나간 모임, 삭제된 공약과 인증, 다른 회원의 공약은 뺀다") {
+                val userId = fixture.saveUser()
+                val friendId = fixture.saveUser()
+                val groupId = fixture.saveGroup()
+                val groupMemberId = fixture.joinGroup(groupId, userId)
+                val visiblePromise = fixture.savePromise(groupMemberId, monday, monday.plusDays(6))
+
+                // 하루 1회가 목표라 삭제한 인증까지 세면 완료로 잘못 나온다.
+                val deletedVerification = fixture.saveVerificationOn(visiblePromise, today)
+                fixture.softDelete(Verification::class.java, deletedVerification)
+
+                val deletedPromise = fixture.savePromise(groupMemberId, monday, monday.plusDays(6))
+                fixture.saveVerification(deletedPromise)
+                fixture.softDelete(Promise::class.java, deletedPromise)
+                fixture.saveVerification(fixture.savePromise(fixture.joinGroup(groupId, friendId), monday, monday.plusDays(6)))
+                val endedGroupId = fixture.saveGroup()
+                fixture.saveVerification(fixture.savePromise(fixture.joinGroup(endedGroupId, userId), monday, monday.plusDays(6)))
+                fixture.endGroup(endedGroupId)
+                val leftGroupMemberId = fixture.joinGroup(fixture.saveGroup(), userId)
+                fixture.saveVerification(fixture.savePromise(leftGroupMemberId, monday, monday.plusDays(6)))
+                fixture.softDelete(GroupMember::class.java, leftGroupMemberId)
+                val deletedGroupId = fixture.saveGroup()
+                fixture.saveVerification(fixture.savePromise(fixture.joinGroup(deletedGroupId, userId), monday, monday.plusDays(6)))
+                fixture.softDelete(Group::class.java, deletedGroupId)
+
+                val card = getData("/api/v1/home/today-promises", userId).path("promises").single()
+                card.path("promiseId").asString() shouldBe visiblePromise
+                card.path("isCompleted").asBoolean() shouldBe false
+            }
+
+            test("공약 수와 무관하게 SQL 두 번으로 읽는다") {
+                val userId = fixture.saveUser()
+                val groupMemberId = fixture.joinGroup(fixture.saveGroup(), userId)
+                repeat(10) { fixture.saveVerification(fixture.savePromise(groupMemberId, monday.minusDays(7), monday.plusDays(6))) }
+
+                // 회원과 오늘의 공약을 한 번씩 읽는다. 완료 여부도 공약과 함께 읽는다. 탭별 건수 조회는 추가하지 않는다.
+                entityManager.countStatements { getData("/api/v1/home/today-promises", userId).path("promises").size() shouldBe 10 } shouldBe 2L
+                entityManager.countStatements { getData("/api/v1/home/today-promises?status=COMPLETED", userId).path("promises").size() shouldBe 10 } shouldBe 2L
+                entityManager.countStatements { getData("/api/v1/home/today-promises?status=PENDING", userId).path("promises").size() shouldBe 0 } shouldBe 2L
+            }
+        }
+
         context("GET /api/v1/home/onboarding") {
             test("신규 회원에게 모임 참여, 공약 만들기, 첫 인증 순서로 다음 온보딩 단계를 안내한다") {
                 val userId = fixture.saveUser()
@@ -653,6 +867,7 @@ class HomeControllerTest(
                 "/api/v1/home/today-verification",
                 "/api/v1/home/average-achievements?startDate=2026-12-14&endDate=2026-12-20",
                 weeklyCalendarPath,
+                "/api/v1/home/today-promises",
                 "/api/v1/home/onboarding",
             )) {
                 for (userId in listOf(null, "0000000000000")) {
