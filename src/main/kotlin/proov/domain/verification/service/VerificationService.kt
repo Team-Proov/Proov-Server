@@ -26,10 +26,12 @@ class VerificationService(
     private val verificationRepository: VerificationRepository,
 ) {
     // 공약마다 조회 기간에 남긴 인증을 모아 달성 현황을 만든다. 인증이 없는 공약도 결과에 넣는다.
+    // 종료된 모임의 공약을 함께 다룰 때만 공약별 모임 종료일을 넘긴다.
     fun getPromiseAchievementsInPeriod(
         promises: List<Promise>,
         startDate: LocalDate,
         endDate: LocalDate,
+        groupEndDates: Map<String, LocalDate?> = emptyMap(),
     ): List<PromiseAchievementResult> {
         // 대상 공약이 없으면 조회를 보내지 않는다.
         if (promises.isEmpty()) {
@@ -42,7 +44,13 @@ class VerificationService(
             .groupBy { it.promiseId }
 
         // 인증이 없는 공약은 집계 결과에 없으므로 빈 목록으로 만든다.
-        return promises.map { PromiseAchievementResult.of(it, dailyCountsByPromiseId[it.id].orEmpty()) }
+        return promises.map { promise ->
+            PromiseAchievementResult.of(
+                promise,
+                dailyCountsByPromiseId[promise.id].orEmpty(),
+                groupEndDates[promise.id],
+            )
+        }
     }
 
     @Transactional

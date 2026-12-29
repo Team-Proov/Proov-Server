@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseRepository
 import proov.global.exception.CustomException
@@ -120,6 +121,15 @@ class PromiseService(
         endDate: LocalDate,
     ): List<Promise> {
         return promiseRepository.findUserPromisesInPeriod(userId, startDate, endDate)
+    }
+
+    // 종료된 모임의 공약도 포함한다. 모임이 끝나기 전의 달성률이 남는 홈 캘린더에서 쓴다.
+    fun getUserPromisesWithGroupEndInPeriod(
+        userId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): List<PromiseWithGroupEndProjection> {
+        return promiseRepository.findUserPromisesWithGroupEndInPeriod(userId, startDate, endDate)
     }
 
     fun getGroupIdForPromiseAuthor(

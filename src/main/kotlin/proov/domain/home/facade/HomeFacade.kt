@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.home.dto.command.HomePeriodCommand
 import proov.domain.home.dto.response.HomeAverageAchievementResponse
+import proov.domain.home.dto.response.HomeCalendarResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.OnboardingResponse
 import proov.domain.home.enums.OnboardingStep
@@ -71,5 +72,36 @@ class HomeFacade(
         }
 
         return OnboardingResponse.of(nextOnboardingStep)
+    }
+
+    @Transactional(readOnly = true)
+    fun getCalendar(
+        userId: String,
+        command: HomePeriodCommand,
+    ): HomeCalendarResponse {
+        // 탈퇴했거나 없는 회원의 토큰으로는 조회하지 않는다.
+        val user = userService.getById(userId)
+
+        // 조회 기간에 하루라도 진행하는 내 공약을 모임의 종료 시각과 함께 읽는다.
+        val promisesWithGroupEnd = promiseService.getUserPromisesWithGroupEndInPeriod(
+            userId,
+            command.startDate,
+            command.endDate,
+        )
+        val promises = promisesWithGroupEnd.map { it.promise }
+
+        // 모임이 종료되어도 종료일 전날까지의 달성률은 남긴다. 종료일은 회원 시간대로 정한다.
+        val groupEndDates = promisesWithGroupEnd.associate { it.promise.id to it.groupEndedAt?.let(user::toUserLocalDate) }
+
+        // 공약마다 조회 기간의 인증을 날짜별로 센다.
+        val promiseAchievements = verificationService.getPromiseAchievementsInPeriod(
+            promises,
+            command.startDate,
+            command.endDate,
+            groupEndDates,
+        )
+
+        // 날짜마다 그날 공약들의 달성률을 평균 낸다.
+        return HomeCalendarResponse.of(command.startDate, command.endDate, promiseAchievements)
     }
 }

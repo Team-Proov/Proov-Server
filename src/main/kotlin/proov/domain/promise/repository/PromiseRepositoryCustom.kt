@@ -2,6 +2,7 @@ package proov.domain.promise.repository
 
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
 import proov.domain.promise.entity.Promise
 import java.time.Instant
 import java.time.LocalDate
@@ -19,6 +20,13 @@ interface PromiseRepositoryCustom {
         startDate: LocalDate,
         endDate: LocalDate,
     ): List<Promise>
+
+    // 종료된 모임의 공약도 모임의 종료 시각과 함께 읽는다. 나간 모임과 삭제된 모임의 공약은 읽지 않는다.
+    fun findUserPromisesWithGroupEndInPeriod(
+        userId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): List<PromiseWithGroupEndProjection>
 
     fun findGroupIdByPromiseIdAndViewerId(
         promiseId: String,
