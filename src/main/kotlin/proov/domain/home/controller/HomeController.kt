@@ -8,9 +8,11 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import proov.domain.home.dto.request.GetHomeTodayPromisesRequest
 import proov.domain.home.dto.request.HomePeriodRequest
 import proov.domain.home.dto.response.HomeAverageAchievementResponse
 import proov.domain.home.dto.response.HomeCalendarResponse
+import proov.domain.home.dto.response.HomeTodayPromiseListResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.OnboardingResponse
 import proov.domain.home.facade.HomeFacade
@@ -18,7 +20,7 @@ import proov.global.common.response.ApiResponse
 
 @Tag(
     name = "Home",
-    description = "홈 API",
+    description = "HOME API",
 )
 @RestController
 @RequestMapping("/api/v1/home")
@@ -48,6 +50,20 @@ class HomeController(
         val homePeriodCommand = request.toCommand()
 
         return ApiResponse.ok(homeFacade.getAverageAchievement(userId, homePeriodCommand))
+    }
+
+    @Operation(
+        summary = "홈 오늘의 내 공약 목록 조회 API",
+        description = "회원 시간대에서 오늘 진행하는 공약을 최근 생성 순으로 반환합니다. status를 생략하면 전체, PENDING은 인증 전, COMPLETED는 완료입니다. 오늘 목표 횟수 또는 이번 주 목표 일수를 채우면 완료입니다. 개수는 필터와 관계없이 각 탭의 전체 건수입니다.",
+    )
+    @GetMapping("/today-promises")
+    fun getTodayPromises(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @Valid request: GetHomeTodayPromisesRequest,
+    ): ResponseEntity<ApiResponse<HomeTodayPromiseListResponse>> {
+        val getHomeTodayPromisesCommand = request.toCommand()
+
+        return ApiResponse.ok(homeFacade.getTodayPromises(userId, getHomeTodayPromisesCommand))
     }
 
     @Operation(
