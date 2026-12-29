@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.home.dto.request.HomePeriodRequest
 import proov.domain.home.dto.response.HomeAverageAchievementResponse
+import proov.domain.home.dto.response.HomeCalendarResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.OnboardingResponse
 import proov.domain.home.facade.HomeFacade
@@ -58,5 +59,19 @@ class HomeController(
         @AuthenticationPrincipal(expression = "subject") userId: String,
     ): ResponseEntity<ApiResponse<OnboardingResponse>> {
         return ApiResponse.ok(homeFacade.getOnboarding(userId))
+    }
+
+    @Operation(
+        summary = "홈 캘린더 조회 API",
+        description = "시작일부터 종료일까지 날짜별 달성률을 반환합니다. 그날 공약들의 하루 목표 대비 달성률을 평균 내며, 하루 목표를 넘긴 인증은 넣지 않습니다. 주 n일 공약은 인증한 날에만 평균에 넣습니다. 주간 캘린더는 그 주의 월요일과 일요일을 보냅니다. 기간은 양 끝 날짜를 포함해 최대 31일이며, 넘거나 종료일이 시작일보다 빠르면 400입니다. 종료된 모임의 공약은 회원 시간대의 종료일 전날까지만 넣고, 나간 모임의 공약은 포함하지 않습니다.",
+    )
+    @GetMapping("/calendar")
+    fun getCalendar(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @Valid request: HomePeriodRequest,
+    ): ResponseEntity<ApiResponse<HomeCalendarResponse>> {
+        val homePeriodCommand = request.toCommand()
+
+        return ApiResponse.ok(homeFacade.getCalendar(userId, homePeriodCommand))
     }
 }
