@@ -7,7 +7,10 @@ import com.querydsl.jpa.JPAExpressions
 import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.core.types.dsl.BooleanExpression
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
+import proov.domain.promise.dto.projection.QPromiseWithGroupEndProjection
+import com.querydsl.jpa.JPQLQuery
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.entity.QGroup.Companion.group
@@ -53,16 +56,18 @@ class PromiseRepositoryCustomImpl(
         startDate: LocalDate,
         endDate: LocalDate,
     ): List<Promise> {
-        return queryFactory.select(promise)
-            .from(promise)
-            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
-            .join(group).on(group.id.eq(groupMember.groupId))
-            .where(
-                groupMember.userId.eq(userId),
-                group.endedAt.isNull,
-                promise.startsOn.loe(endDate),
-                promise.endsOn.goe(startDate),
-            )
+        return userPromisesInPeriod(userId, startDate, endDate)
+            .where(group.endedAt.isNull)
+            .fetch()
+    }
+
+    override fun findUserPromisesWithGroupEndInPeriod(
+        userId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): List<PromiseWithGroupEndProjection> {
+        return userPromisesInPeriod(userId, startDate, endDate)
+            .select(QPromiseWithGroupEndProjection(promise, group.endedAt))
             .fetch()
     }
 
@@ -189,6 +194,22 @@ class PromiseRepositoryCustomImpl(
             .where(promise.groupMemberId.eq(groupMemberId))
             .fetch()
             .single()
+    }
+
+    // 참여와 진행 기간 조건은 공유하고 모임 종료 여부와 함께 읽을 값은 조회마다 정한다.
+    private fun userPromisesInPeriod(
+        userId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): JPQLQuery<Promise> {
+        return queryFactory.selectFrom(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .where(
+                groupMember.userId.eq(userId),
+                promise.startsOn.loe(endDate),
+                promise.endsOn.goe(startDate),
+            )
     }
 
     // 주어진 공약 ID가 이 참여가 작성한 공약인지 확인한다. 인증과 받은 응원은 모두 공약 ID로 이어져 같은 조건을 쓴다.
