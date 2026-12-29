@@ -4,12 +4,16 @@ import proov.domain.promise.entity.QPromise
 import proov.domain.promise.dto.projection.QGroupMemberRecordCountsProjection
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import com.querydsl.jpa.JPAExpressions
+import com.querydsl.core.types.Expression
+import com.querydsl.core.types.dsl.Expressions
 import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.core.types.dsl.BooleanExpression
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
+import proov.domain.promise.dto.projection.TodayPromiseProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.QPromiseWithGroupEndProjection
+import proov.domain.promise.dto.projection.QTodayPromiseProjection
 import com.querydsl.jpa.JPQLQuery
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
@@ -18,6 +22,7 @@ import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.entity.QPromise.Companion.promise
+import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
 import java.time.LocalDate
@@ -27,6 +32,9 @@ class PromiseRepositoryCustomImpl(
 ) : PromiseRepositoryCustom {
     // 인증이나 응원이 달린 공약을 하위 조회로 확인할 때 쓴다. 바깥 조회가 다루는 공약과 별칭이 겹치지 않게 따로 둔다.
     private val targetPromise = QPromise("targetPromise")
+
+    // 인증을 읽는 조회 안에서 같은 날의 인증을 다시 셀 때 쓴다.
+    private val dailyVerification = QVerification("dailyVerification")
 
     override fun countDailyTargetMetPromises(
         userId: String,
@@ -68,6 +76,39 @@ class PromiseRepositoryCustomImpl(
     ): List<PromiseWithGroupEndProjection> {
         return userPromisesInPeriod(userId, startDate, endDate)
             .select(QPromiseWithGroupEndProjection(promise, group.endedAt))
+            .fetch()
+    }
+
+    override fun findTodayPromises(
+        userId: String,
+        today: LocalDate,
+        mondayOfThisWeek: LocalDate,
+        sundayOfThisWeek: LocalDate,
+    ): List<TodayPromiseProjection> {
+        val isDailyTargetMetToday = promise.dailyTargetCount.loe(verificationCountOn(Expressions.constant(today)))
+
+        // 이번 주에 하루 목표 횟수를 채운 날의 수다. 하루에 몰아서 인증해도 하루로 센다.
+        val achievedDayCount = JPAExpressions.select(verification.authorLocalDate.countDistinct())
+            .from(verification)
+            .where(
+                verification.promiseId.eq(promise.id),
+                verification.authorLocalDate.between(mondayOfThisWeek, sundayOfThisWeek),
+                promise.dailyTargetCount.loe(verificationCountOn(verification.authorLocalDate)),
+            )
+        val isWeeklyTargetMet = promise.weeklyTargetDays.loe(achievedDayCount)
+
+        return userPromisesInPeriod(userId, today, today)
+            .select(
+                QTodayPromiseProjection(
+                    promise.id,
+                    promise.title,
+                    group.id,
+                    group.name,
+                    isDailyTargetMetToday.or(isWeeklyTargetMet),
+                ),
+            )
+            .where(group.endedAt.isNull)
+            .orderBy(promise.id.desc())
             .fetch()
     }
 
@@ -209,6 +250,18 @@ class PromiseRepositoryCustomImpl(
                 groupMember.userId.eq(userId),
                 promise.startsOn.loe(endDate),
                 promise.endsOn.goe(startDate),
+            )
+    }
+
+    // 바깥 조회의 공약이 해당 날짜에 남긴 인증 수다.
+    private fun verificationCountOn(
+        date: Expression<LocalDate>,
+    ): Expression<Long> {
+        return JPAExpressions.select(dailyVerification.id.count())
+            .from(dailyVerification)
+            .where(
+                dailyVerification.promiseId.eq(promise.id),
+                dailyVerification.authorLocalDate.eq(date),
             )
     }
 

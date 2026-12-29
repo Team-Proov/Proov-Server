@@ -8,11 +8,13 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
 import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
+import proov.domain.promise.dto.projection.TodayPromiseProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.repository.PromiseRepository
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 @Service
@@ -121,6 +123,17 @@ class PromiseService(
         endDate: LocalDate,
     ): List<Promise> {
         return promiseRepository.findUserPromisesInPeriod(userId, startDate, endDate)
+    }
+
+    fun getTodayPromises(
+        userId: String,
+        today: LocalDate,
+    ): List<TodayPromiseProjection> {
+        // 한 주는 월요일부터 일요일까지다.
+        val mondayOfThisWeek = today.with(DayOfWeek.MONDAY)
+        val sundayOfThisWeek = mondayOfThisWeek.plusDays(6)
+
+        return promiseRepository.findTodayPromises(userId, today, mondayOfThisWeek, sundayOfThisWeek)
     }
 
     // 종료된 모임의 공약도 포함한다. 모임이 끝나기 전의 달성률이 남는 홈 캘린더에서 쓴다.

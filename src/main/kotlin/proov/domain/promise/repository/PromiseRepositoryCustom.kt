@@ -3,6 +3,7 @@ package proov.domain.promise.repository
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
+import proov.domain.promise.dto.projection.TodayPromiseProjection
 import proov.domain.promise.entity.Promise
 import java.time.Instant
 import java.time.LocalDate
@@ -20,6 +21,15 @@ interface PromiseRepositoryCustom {
         startDate: LocalDate,
         endDate: LocalDate,
     ): List<Promise>
+
+    // 진행 중인 모임에 참여 중인 회원의 오늘 공약을 최근에 만든 순서로 읽는다.
+    // 오늘 하루 목표를 채웠거나 이번 주에 하루 목표를 채운 날이 주간 목표 일수에 도달하면 완료다.
+    fun findTodayPromises(
+        userId: String,
+        today: LocalDate,
+        mondayOfThisWeek: LocalDate,
+        sundayOfThisWeek: LocalDate,
+    ): List<TodayPromiseProjection>
 
     // 종료된 모임의 공약도 모임의 종료 시각과 함께 읽는다. 나간 모임과 삭제된 모임의 공약은 읽지 않는다.
     fun findUserPromisesWithGroupEndInPeriod(
