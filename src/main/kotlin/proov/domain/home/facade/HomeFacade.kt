@@ -3,9 +3,11 @@ package proov.domain.home.facade
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
+import proov.domain.home.dto.command.GetHomeTodayPromisesCommand
 import proov.domain.home.dto.command.HomePeriodCommand
 import proov.domain.home.dto.response.HomeAverageAchievementResponse
 import proov.domain.home.dto.response.HomeCalendarResponse
+import proov.domain.home.dto.response.HomeTodayPromiseListResponse
 import proov.domain.home.dto.response.HomeTodayVerificationResponse
 import proov.domain.home.dto.response.OnboardingResponse
 import proov.domain.home.enums.OnboardingStep
@@ -55,6 +57,22 @@ class HomeFacade(
 
         // 공약별 달성률을 구해 평균 낸다. 공약이 없으면 0이다.
         return HomeAverageAchievementResponse.of(command.startDate, command.endDate, promiseAchievements)
+    }
+
+    @Transactional(readOnly = true)
+    fun getTodayPromises(
+        userId: String,
+        command: GetHomeTodayPromisesCommand,
+    ): HomeTodayPromiseListResponse {
+        // 회원을 조회하는 사이 자정이 지나도 날짜가 바뀌지 않게 요청을 받은 시각을 먼저 잡아 둔다.
+        val requestedAt = clock.instant()
+        val user = userService.getById(userId)
+        val todayInUserTimeZone = user.toUserLocalDate(requestedAt)
+
+        // 오늘 진행하는 내 공약을 완료 여부와 함께 읽는다. 탭별 개수도 이 목록에서 센다.
+        val todayPromises = promiseService.getTodayPromises(userId, todayInUserTimeZone)
+
+        return HomeTodayPromiseListResponse.of(command.status, todayPromises)
     }
 
     @Transactional(readOnly = true)
