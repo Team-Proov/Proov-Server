@@ -53,6 +53,15 @@ class VerificationService(
         }
     }
 
+    // 공약 하나만 볼 때 쓴다.
+    fun getPromiseAchievementInPeriod(
+        promise: Promise,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): PromiseAchievementResult {
+        return getPromiseAchievementsInPeriod(listOf(promise), startDate, endDate).single()
+    }
+
     @Transactional
     fun createVerification(
         command: CreateVerificationCommand,
