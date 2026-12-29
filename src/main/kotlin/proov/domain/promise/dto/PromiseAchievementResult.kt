@@ -29,7 +29,8 @@ class PromiseAchievementResult private constructor(
     fun achievementRatioOn(
         date: LocalDate,
     ): Double? {
-        val verificationCount = verificationCountOn(date)
+        // 인증이 없는 날은 Map에 없으므로 0으로 본다.
+        val verificationCount = verificationCountsByDate[date] ?: 0L
         val isEveryday = promise.weeklyTargetDays == Promise.MAX_WEEKLY_TARGET_DAYS
         val isGroupEnded = groupEndsOn != null && date >= groupEndsOn
 
@@ -72,11 +73,5 @@ class PromiseAchievementResult private constructor(
 
         // 목표 대비 인정한 인증 수를 0~100의 정수로 반올림한다.
         return Promise.achievementRate(achievedVerificationCount, targetVerificationCount)
-    }
-
-    private fun verificationCountOn(
-        date: LocalDate,
-    ): Long {
-        return verificationCountsByDate[date] ?: 0L
     }
 }
