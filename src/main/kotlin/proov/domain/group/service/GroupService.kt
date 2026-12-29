@@ -335,12 +335,9 @@ class GroupService(
 
     // 모임에서 나갈 수 있는 참여를 찾는다. 나가기 미리보기가 실제 나가기와 같은 조건으로 거절하도록 여기 한 곳에서 판정한다.
     fun getGroupMemberToLeave(
+        group: Group,
         userId: String,
-        groupId: String,
     ): GroupMember {
-        // 미리보기는 잠금 없이 현재 상태를 읽는다.
-        val group = groupRepository.findById(groupId).orElseThrow { CustomException(ErrorCode.GROUP_NOT_FOUND) }
-
         // 모임 밖 회원에게는 없는 모임과 같은 응답을 주어 모임의 존재를 드러내지 않는다.
         val groupMember = groupMemberRepository.findByGroupIdAndUserId(group.id, userId)
             ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
