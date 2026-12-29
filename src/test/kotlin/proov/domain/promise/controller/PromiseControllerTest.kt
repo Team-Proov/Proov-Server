@@ -626,6 +626,199 @@ class PromiseControllerTest(
             }
         }
 
+        context("GET /api/v1/promises/{promiseId}/summary") {
+            test("작성자는 진행 중인 공약의 인증 횟수와 달성 현황, 남은 수정 횟수를 조회한다") {
+                val authorId = fixture.saveUser()
+                val groupId = fixture.saveGroup()
+                val promiseId = fixture.savePromise(fixture.joinGroup(groupId, authorId), LocalDate.of(2026, 12, 11), LocalDate.of(2026, 12, 20))
+                fixture.saveDailyVerifications(promiseId, LocalDate.of(2026, 12, 11), dayCount = 2)
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", authorId)
+                response.status shouldBe 200
+
+                val summary = data(response)
+                summary.properties().map { it.key }.toSet() shouldBe setOf(
+                    "promiseTitle", "groupId", "groupName", "isMine", "endsOn", "isEnded", "progress", "remainingRevisionCount",
+                )
+                summary.path("promiseTitle").asString() shouldBe "책 읽기"
+                summary.path("groupId").asString() shouldBe groupId
+                summary.path("groupName").asString() shouldBe "책 읽는 모임"
+                summary.path("isMine").asBoolean() shouldBe true
+                summary.path("endsOn").asString() shouldBe "2026-12-20"
+                summary.path("isEnded").asBoolean() shouldBe false
+                summary.path("progress").path("verificationCount").asLong() shouldBe 2L
+                summary.path("remainingRevisionCount").asInt() shouldBe 3
+
+                // 매일 1회씩 10일이 목표라 2 / 10으로 20%다.
+                summary.path("progress").path("achievementRate").asInt() shouldBe 20
+                summary.path("progress").path("currentStreakDays").asInt() shouldBe 2
+                summary.path("progress").path("targetVerificationCount").asLong() shouldBe 10L
+            }
+
+            test("같은 모임의 친구도 조회하지만 남은 수정 횟수는 볼 수 없다") {
+                val authorId = fixture.saveUser()
+                val friendId = fixture.saveUser()
+                val groupId = fixture.saveGroup()
+                fixture.joinGroup(groupId, friendId)
+                val promiseId = fixture.savePromise(fixture.joinGroup(groupId, authorId), today, today.plusDays(6))
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", friendId)
+                response.status shouldBe 200
+                data(response).path("isMine").asBoolean() shouldBe false
+                data(response).path("remainingRevisionCount").isNull shouldBe true
+            }
+
+            test("작성자 날짜로 종료일이 지나면 종료된 공약이 되고 달성 현황은 null이다") {
+                val authorId = fixture.saveUser(ZoneId.of("America/Los_Angeles"))
+                val friendInSeoulId = fixture.saveUser()
+                val groupId = fixture.saveGroup()
+                fixture.joinGroup(groupId, friendInSeoulId)
+                val promiseId = fixture.savePromise(fixture.joinGroup(groupId, authorId), LocalDate.of(2026, 12, 11), LocalDate.of(2026, 12, 17))
+                fixture.saveVerification(promiseId)
+
+                // 서울은 18일이지만 작성자가 있는 로스앤젤레스는 아직 종료일인 17일 밤이다.
+                clock.reset(Instant.parse("2026-12-18T07:59:59Z"))
+                for (viewerId in listOf(authorId, friendInSeoulId)) {
+                    val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", viewerId)
+                    response.status shouldBe 200
+                    data(response).path("isEnded").asBoolean() shouldBe false
+                    data(response).path("progress").isNull shouldBe false
+                }
+
+                clock.reset(Instant.parse("2026-12-18T08:00:00Z"))
+                for (viewerId in listOf(authorId, friendInSeoulId)) {
+                    val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", viewerId)
+                    response.status shouldBe 200
+                    data(response).path("isEnded").asBoolean() shouldBe true
+                    data(response).path("progress").isNull shouldBe true
+                }
+            }
+
+            test("공약 기간이 남았어도 모임이 종료되면 달성률은 null이다") {
+                val authorId = fixture.saveUser()
+                val groupId = fixture.saveGroup()
+                val promiseId = fixture.savePromise(fixture.joinGroup(groupId, authorId), today, today.plusDays(6))
+                fixture.saveVerification(promiseId)
+                fixture.endGroup(groupId)
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", authorId)
+                response.status shouldBe 200
+                data(response).path("progress").path("achievementRate").isNull shouldBe true
+                data(response).path("progress").path("currentStreakDays").asInt() shouldBe 1
+            }
+
+            test("하루 목표와 주간 목표를 넘긴 인증은 인증 횟수에만 세고 달성률에는 넣지 않는다") {
+                val authorId = fixture.saveUser()
+
+                // 12월 7일 월요일부터 2주 동안 주 3일, 하루 2회가 목표라 전체 목표는 2주 × 3일 × 2회 = 12회다.
+                val monday = LocalDate.of(2026, 12, 7)
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), authorId), monday, monday.plusDays(13), 3, 2)
+
+                // 월요일에 5회, 화요일부터 목요일까지 2회씩 모두 11회 인증했다.
+                // 월요일은 2회까지만, 한 주에는 3일까지만 세어 6 / 12로 50%다.
+                repeat(5) { fixture.saveVerificationOn(promiseId, monday) }
+                for (days in 1L..3L) {
+                    repeat(2) { fixture.saveVerificationOn(promiseId, monday.plusDays(days)) }
+                }
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", authorId)
+                response.status shouldBe 200
+                data(response).path("progress").path("verificationCount").asLong() shouldBe 11L
+                data(response).path("progress").path("targetVerificationCount").asLong() shouldBe 12L
+                data(response).path("progress").path("achievementRate").asInt() shouldBe 50
+            }
+
+            test("공약을 수정하면 이전 인증은 그대로 세고 목표와 달성률은 새 설정으로 계산한다") {
+                val authorId = fixture.saveUser()
+                val startsOn = LocalDate.of(2026, 12, 7)
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), authorId), startsOn, startsOn.plusDays(6), 4, 2)
+                fixture.saveDailyVerifications(promiseId, startsOn, dayCount = 2)
+
+                transaction.executeWithoutResult {
+                    val promise = entityManager.find(Promise::class.java, promiseId)
+                    promise.revise(promise.title, 4, 1, startsOn, startsOn.plusDays(6), today)
+                }
+
+                // 목표가 4일 × 2회 = 8회에서 4일 × 1회 = 4회로 줄어 2 / 4로 50%다.
+                val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", authorId)
+                response.status shouldBe 200
+                data(response).path("progress").path("verificationCount").asLong() shouldBe 2L
+                data(response).path("progress").path("targetVerificationCount").asLong() shouldBe 4L
+                data(response).path("progress").path("achievementRate").asInt() shouldBe 50
+                data(response).path("remainingRevisionCount").asInt() shouldBe 2
+            }
+
+            test("친구가 조회해도 연속 인증 일수는 작성자의 오늘로 계산한다") {
+                val authorId = fixture.saveUser(ZoneId.of("America/Los_Angeles"))
+                val friendInSeoulId = fixture.saveUser()
+                val groupId = fixture.saveGroup()
+                fixture.joinGroup(groupId, friendInSeoulId)
+                val promiseId = fixture.savePromise(fixture.joinGroup(groupId, authorId), LocalDate.of(2026, 12, 9), LocalDate.of(2026, 12, 20))
+
+                // 작성자 날짜로 9일과 10일에 인증했다. 작성자의 오늘은 11일이라 이어지지만, 서울의 오늘인 12일로 세면 끊긴다.
+                fixture.saveVerification(promiseId, Instant.parse("2026-12-10T07:59:59Z"))
+                fixture.saveVerification(promiseId, Instant.parse("2026-12-10T08:00:00Z"))
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", friendInSeoulId)
+                response.status shouldBe 200
+                data(response).path("progress").path("currentStreakDays").asInt() shouldBe 2
+            }
+
+            test("시간대를 정하지 않은 작성자의 오늘은 서울 날짜로 정한다") {
+                val authorId = fixture.saveUser()
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), authorId), LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 20))
+                fixture.saveVerificationOn(promiseId, LocalDate.of(2026, 12, 10))
+
+                // 서울은 12일 0시 30분이라 10일에 한 인증은 끊겼다. 아직 11일인 UTC로 정하면 1일로 남는다.
+                clock.reset(Instant.parse("2026-12-11T15:30:00Z"))
+                val response = call(HttpMethod.GET, "$basePath/$promiseId/summary", authorId)
+                response.status shouldBe 200
+                data(response).path("progress").path("currentStreakDays").asInt() shouldBe 0
+            }
+
+            test("모임 밖 회원과 모임을 나간 회원, 없거나 삭제된 공약은 같은 404를 받는다") {
+                val authorId = fixture.saveUser()
+                val outsiderId = fixture.saveUser()
+                val leftMemberId = fixture.saveUser()
+                val groupId = fixture.saveGroup()
+                fixture.softDelete(GroupMember::class.java, fixture.joinGroup(groupId, leftMemberId))
+                val groupMemberId = fixture.joinGroup(groupId, authorId)
+                val promiseId = fixture.savePromise(groupMemberId, today, today.plusDays(6))
+                val deletedPromiseId = fixture.savePromise(groupMemberId, today, today.plusDays(6))
+                fixture.softDelete(Promise::class.java, deletedPromiseId)
+
+                for ((userId, id) in listOf(outsiderId to promiseId, leftMemberId to promiseId, authorId to deletedPromiseId, authorId to "missing-promise")) {
+                    val response = call(HttpMethod.GET, "$basePath/$id/summary", userId)
+                    response.status shouldBe 404
+                    code(response) shouldBe "PROMISE_NOT_FOUND"
+                }
+            }
+
+            test("로그인하지 않았거나 JWT의 회원이 없으면 401을 받는다") {
+                call(HttpMethod.GET, "$basePath/missing/summary", null).status shouldBe 401
+                call(HttpMethod.GET, "$basePath/missing/summary", "missing-user").status shouldBe 401
+            }
+
+            test("진행 중이면 SQL 세 번으로 읽고 종료됐거나 볼 수 없는 공약이면 인증을 조회하지 않는다") {
+                val authorId = fixture.saveUser()
+                val outsiderId = fixture.saveUser()
+                val promiseId = fixture.savePromise(fixture.joinGroup(fixture.saveGroup(), authorId), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 20))
+                fixture.saveDailyVerifications(promiseId, LocalDate.of(2026, 12, 1), dayCount = 12)
+
+                entityManager.countStatements {
+                    call(HttpMethod.GET, "$basePath/$promiseId/summary", authorId).status shouldBe 200
+                } shouldBe 3L
+                entityManager.countStatements {
+                    call(HttpMethod.GET, "$basePath/$promiseId/summary", outsiderId).status shouldBe 404
+                } shouldBe 2L
+
+                clock.reset(Instant.parse("2026-12-21T03:00:00Z"))
+                entityManager.countStatements {
+                    call(HttpMethod.GET, "$basePath/$promiseId/summary", authorId).status shouldBe 200
+                } shouldBe 2L
+            }
+        }
+
         context("GET /api/v1/promises/{promiseId}") {
             test("작성자는 설정한 인증 방식과 공약 기간, 인증 주기와 이번 주 달성 일수를 조회한다") {
                 val owner = account("owner")
