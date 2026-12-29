@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
+import proov.common.countStatements
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.domain.cheer.enums.CheerType
@@ -22,13 +23,16 @@ import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
+import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
+import proov.fixtures.DatabaseFixture
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.sql.Timestamp
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -53,7 +57,10 @@ class PromiseControllerTest(
     @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
     private val today get() = clock.instant().atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
+    private val fixture = DatabaseFixture(transaction, entityManager, clock)
     private val basePath = "/api/v1/promises"
+    private val detailTimeZone = ZoneId.of("Asia/Seoul")
+    private val detailReferenceDate = LocalDate.of(2026, 12, 12)
 
     init {
         beforeEach {
@@ -616,6 +623,164 @@ class PromiseControllerTest(
             } finally {
                 executor.shutdownNow()
                 executor.awaitTermination(15, TimeUnit.SECONDS) shouldBe true
+            }
+        }
+
+        context("GET /api/v1/promises/{promiseId}") {
+            test("작성자는 설정한 인증 방식과 공약 기간, 인증 주기와 이번 주 달성 일수를 조회한다") {
+                val owner = account("owner")
+                val groupId = group("ABC12345", owner)
+                val groupMemberId = findDetailGroupMember(groupId, owner.id).id
+                val promiseId = fixture.savePromise(groupMemberId, detailReferenceDate, detailReferenceDate.plusDays(27), 7, 1)
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId", owner.id)
+                response.status shouldBe 200
+
+                val detail = data(response)
+                detail.properties().map { it.key }.toSet() shouldBe setOf(
+                    "verificationMethods", "startsOn", "endsOn", "weeklyTargetDays", "dailyTargetCount", "thisWeekAchievedDays", "todayVerificationCount",
+                )
+                detail.path("verificationMethods").values().map { it.asString() } shouldBe listOf("TEXT")
+                detail.path("startsOn").asString() shouldBe "2026-12-12"
+                detail.path("endsOn").asString() shouldBe "2027-01-08"
+                detail.path("weeklyTargetDays").asInt() shouldBe 7
+                detail.path("dailyTargetCount").asInt() shouldBe 1
+                detail.path("thisWeekAchievedDays").asInt() shouldBe 0
+                detail.path("todayVerificationCount").asLong() shouldBe 0L
+            }
+
+            test("모임의 다른 참여자는 403이고 모임이 종료된 뒤에도 작성자는 볼 수 있다") {
+                val owner = account("owner")
+                val friend = account("friend")
+                val groupId = group("ABC12345", owner, friend)
+                val groupMemberId = findDetailGroupMember(groupId, owner.id).id
+                val promiseId = fixture.savePromise(groupMemberId, detailReferenceDate, detailReferenceDate.plusDays(27), 7, 1)
+
+                val forbidden = call(HttpMethod.GET, "$basePath/$promiseId", friend.id)
+                forbidden.status shouldBe 403
+                code(forbidden) shouldBe "FORBIDDEN"
+
+                transaction.executeWithoutResult { entityManager.find(Group::class.java, groupId).markAsEnded(clock.instant()) }
+                val response = call(HttpMethod.GET, "$basePath/$promiseId", owner.id)
+                response.status shouldBe 200
+                data(response).path("weeklyTargetDays").asInt() shouldBe 7
+            }
+
+            test("모임 밖 회원과 없거나 삭제된 공약은 같은 404를 받는다") {
+                val owner = account("owner")
+                val outsider = account("outsider")
+                val groupId = group("ABC12345", owner)
+                val groupMemberId = findDetailGroupMember(groupId, owner.id).id
+                val promiseId = fixture.savePromise(groupMemberId, detailReferenceDate, detailReferenceDate.plusDays(27), 7, 1)
+
+                for ((userId, id) in listOf(outsider.id to promiseId, owner.id to "missing-promise")) {
+                    val response = call(HttpMethod.GET, "$basePath/$id", userId)
+                    response.status shouldBe 404
+                    code(response) shouldBe "PROMISE_NOT_FOUND"
+                }
+
+                transaction.executeWithoutResult { entityManager.remove(entityManager.find(Promise::class.java, promiseId)) }
+                call(HttpMethod.GET, "$basePath/$promiseId", owner.id).status shouldBe 404
+            }
+
+            test("인증하지 않았거나 JWT의 회원이 없으면 401을 받는다") {
+                call(HttpMethod.GET, "$basePath/missing", null).status shouldBe 401
+                call(HttpMethod.GET, "$basePath/missing", "missing-user").status shouldBe 401
+            }
+
+            test("인증이 많아도 SQL 네 번으로 읽고 외부 회원이면 집계 전에 거절한다") {
+                val owner = account("owner")
+                val outsider = account("outsider")
+                val groupId = group("ABC12345", owner)
+                val groupMemberId = findDetailGroupMember(groupId, owner.id).id
+                val promiseId = fixture.savePromise(groupMemberId, detailReferenceDate, detailReferenceDate.plusDays(27), 7, 1)
+                repeat(30) { fixture.saveVerification(promiseId, clock.instant().minusSeconds(it.toLong())) }
+
+                entityManager.countStatements {
+                    val response = call(HttpMethod.GET, "$basePath/$promiseId", owner.id)
+                    response.status shouldBe 200
+                    data(response).path("thisWeekAchievedDays").asInt() shouldBe 1
+                } shouldBe 4L
+                entityManager.countStatements {
+                    call(HttpMethod.GET, "$basePath/$promiseId", outsider.id).status shouldBe 404
+                } shouldBe 2L
+            }
+
+            test("현지 날짜가 전날로 돌아가도 같은 주에 달성한 날은 유지하고 오늘 인증 수는 새 날짜로 센다") {
+                val owner = account("owner", detailTimeZone)
+                val groupId = group("ABC12345", owner)
+                val groupMemberId = findDetailGroupMember(groupId, owner.id).id
+                val promiseId = fixture.savePromise(groupMemberId, detailReferenceDate, detailReferenceDate.plusDays(27), 7, 1)
+                for (days in listOf(0L, 1L)) {
+                    fixture.saveVerification(promiseId, detailReferenceDate.minusDays(days).atStartOfDay(detailTimeZone).toInstant())
+                }
+                fixture.saveVerification(promiseId, clock.instant())
+                val responseInSeoul = call(HttpMethod.GET, "$basePath/$promiseId", owner.id)
+                responseInSeoul.status shouldBe 200
+                data(responseInSeoul).path("todayVerificationCount").asLong() shouldBe 2L
+
+                // 서울은 12일 정오이고, 옮겨 간 로스앤젤레스는 아직 11일 저녁이다.
+                transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).updateTimeZone(ZoneId.of("America/Los_Angeles")) }
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId", owner.id)
+                response.status shouldBe 200
+
+                val detail = data(response)
+                detail.path("thisWeekAchievedDays").asInt() shouldBe 2
+                detail.path("todayVerificationCount").asLong() shouldBe 1L
+            }
+
+            test("이번 주 달성 일수는 월요일부터 하루 목표를 채운 날만 센다") {
+                val owner = account("owner")
+                val monday = detailReferenceDate.with(DayOfWeek.MONDAY)
+                val groupId = group("ABC12345", owner)
+                val groupMemberId = findDetailGroupMember(groupId, owner.id).id
+                val promiseId = fixture.savePromise(groupMemberId, monday.minusDays(7), monday.plusDays(20), 3, 2)
+
+                // 지난주 일요일은 두 번 채웠어도 빼고, 이번 주 월요일은 두 번이라 세고, 화요일은 한 번이라 세지 않는다.
+                for (date in listOf(monday.minusDays(1), monday, monday.plusDays(1))) {
+                    val count = if (date == monday.plusDays(1)) 1 else 2
+                    repeat(count) { fixture.saveVerification(promiseId, date.atTime(12, 0).atZone(detailTimeZone).toInstant()) }
+                }
+                clock.reset(monday.plusDays(2).atTime(12, 0).atZone(detailTimeZone).toInstant())
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId", owner.id)
+                response.status shouldBe 200
+                data(response).path("thisWeekAchievedDays").asInt() shouldBe 1
+            }
+
+            test("이번 주에 주간 목표보다 많은 날을 채워도 달성 일수는 주간 목표까지만 센다") {
+                val owner = account("owner")
+                val monday = detailReferenceDate.with(DayOfWeek.MONDAY)
+                val groupId = group("ABC12345", owner)
+                val groupMemberId = findDetailGroupMember(groupId, owner.id).id
+                val promiseId = fixture.savePromise(groupMemberId, monday, monday.plusDays(6), 3, 1)
+
+                // 주 3일이 목표인 공약에 월요일부터 목요일까지 나흘 인증한다.
+                for (days in 0L..3L) {
+                    fixture.saveVerification(promiseId, monday.plusDays(days).atTime(12, 0).atZone(detailTimeZone).toInstant())
+                }
+                clock.reset(monday.plusDays(3).atTime(13, 0).atZone(detailTimeZone).toInstant())
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId", owner.id)
+                response.status shouldBe 200
+                data(response).path("thisWeekAchievedDays").asInt() shouldBe 3
+            }
+
+            test("주 3일 하루 2회인 공약에 6일 동안 한 번씩 인증해도 하루 목표를 채운 날은 없다") {
+                val owner = account("owner", detailTimeZone)
+                val monday = LocalDate.of(2026, 12, 7)
+                val groupId = group("ABC12345", owner)
+                val groupMemberId = findDetailGroupMember(groupId, owner.id).id
+                val promiseId = fixture.savePromise(groupMemberId, monday, monday.plusDays(6), 3, 2)
+                repeat(6) { day ->
+                    val recordedAt = monday.plusDays(day.toLong()).atTime(10, 0).atZone(detailTimeZone).toInstant()
+                    fixture.saveVerification(promiseId, recordedAt)
+                }
+
+                val response = call(HttpMethod.GET, "$basePath/$promiseId", owner.id)
+                response.status shouldBe 200
+                data(response).path("thisWeekAchievedDays").asInt() shouldBe 0
             }
         }
 
