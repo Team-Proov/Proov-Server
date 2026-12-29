@@ -3,6 +3,7 @@ package proov.domain.verification.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.dto.PromiseAchievementResult
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import proov.domain.verification.dto.VerificationStreakResult
@@ -53,13 +54,13 @@ class VerificationService(
         }
     }
 
-    // 공약 하나만 볼 때 쓴다.
-    fun getPromiseAchievementInPeriod(
-        promise: Promise,
+    // 공약 하나에 조회 기간 동안 남긴 인증 수를 날짜별로 센다. 인증이 없는 날짜는 결과에 없다.
+    fun getDailyVerificationCounts(
+        promiseId: String,
         startDate: LocalDate,
         endDate: LocalDate,
-    ): PromiseAchievementResult {
-        return getPromiseAchievementsInPeriod(listOf(promise), startDate, endDate).single()
+    ): List<PromiseDailyVerificationCountProjection> {
+        return verificationRepository.countDailyVerifications(promiseId, startDate, endDate)
     }
 
     @Transactional

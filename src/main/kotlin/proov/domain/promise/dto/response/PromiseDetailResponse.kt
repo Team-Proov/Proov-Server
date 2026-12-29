@@ -1,7 +1,7 @@
 package proov.domain.promise.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
-import proov.domain.promise.dto.PromiseAchievementResult
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
 import java.time.LocalDate
@@ -23,17 +23,23 @@ class PromiseDetailResponse private constructor(
     companion object {
         fun of(
             promise: Promise,
-            promiseAchievementInThisWeek: PromiseAchievementResult,
+            dailyVerificationCounts: List<PromiseDailyVerificationCountProjection>,
             todayInAuthorTimeZone: LocalDate,
         ): PromiseDetailResponse {
+            // 하루 목표 횟수를 모두 채운 날만 달성한 날로 센다.
+            val achievedDays = dailyVerificationCounts.count { it.verificationCount >= promise.dailyTargetCount }
+            val todayVerificationCount = dailyVerificationCounts.find { it.authorLocalDate == todayInAuthorTimeZone }?.verificationCount ?: 0L
+
             return PromiseDetailResponse(
                 verificationMethods = promise.verificationMethods.toSet(),
                 startsOn = promise.startsOn,
                 endsOn = promise.endsOn,
                 weeklyTargetDays = promise.weeklyTargetDays,
                 dailyTargetCount = promise.dailyTargetCount,
-                thisWeekAchievedDays = promiseAchievementInThisWeek.weeklyAchievedDays(),
-                todayVerificationCount = promiseAchievementInThisWeek.verificationCountOn(todayInAuthorTimeZone),
+
+                // 주간 목표보다 많이 채워도 화면에 "주 3일 중 4일 달성"처럼 나오지 않게 목표 일수까지만 센다.
+                thisWeekAchievedDays = minOf(achievedDays, promise.weeklyTargetDays),
+                todayVerificationCount = todayVerificationCount,
             )
         }
     }

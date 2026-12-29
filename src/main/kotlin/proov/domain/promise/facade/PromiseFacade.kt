@@ -148,10 +148,10 @@ class PromiseFacade(
         val mondayOfThisWeek = todayInUserTimeZone.with(DayOfWeek.MONDAY)
         val sundayOfThisWeek = todayInUserTimeZone.with(DayOfWeek.SUNDAY)
 
-        // 이번 주에 남긴 인증을 날짜별로 센다.
+        // 이번 주에 이 공약에 남긴 인증을 날짜별로 센다.
         // 날짜가 더 이른 시간대로 옮기면 이미 인증한 날짜가 오늘보다 뒤일 수 있어 일요일까지 읽는다.
-        val promiseAchievementInThisWeek = verificationService.getPromiseAchievementInPeriod(promise, mondayOfThisWeek, sundayOfThisWeek)
+        val dailyVerificationCounts = verificationService.getDailyVerificationCounts(promise.id, mondayOfThisWeek, sundayOfThisWeek)
 
-        return PromiseDetailResponse.of(promise, promiseAchievementInThisWeek, todayInUserTimeZone)
+        return PromiseDetailResponse.of(promise, dailyVerificationCounts, todayInUserTimeZone)
     }
 }

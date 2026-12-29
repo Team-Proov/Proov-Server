@@ -25,12 +25,6 @@ class PromiseAchievementResult private constructor(
         }
     }
 
-    fun verificationCountOn(
-        date: LocalDate,
-    ): Long {
-        return verificationCountsByDate[date] ?: 0L
-    }
-
     // 캘린더에서 공약 하나의 하루 달성 비율을 구한다. 주 3일 하루 2회 공약도 그날 한 번 인증하면 0.5다.
     fun achievementRatioOn(
         date: LocalDate,
@@ -79,13 +73,5 @@ class PromiseAchievementResult private constructor(
 
         // 목표 대비 인정한 인증 수를 0~100의 정수로 반올림한다.
         return Promise.achievementRate(achievedVerificationCount, targetVerificationCount)
-    }
-
-    // 한 주의 인증으로 만든 결과에서 하루 목표 횟수를 모두 채운 날을 센다.
-    // 주간 목표보다 많이 채워도 목표 일수까지만 세어 화면에 "주 3일 중 4일 달성"처럼 나오지 않게 한다.
-    fun weeklyAchievedDays(): Int {
-        val achievedDays = verificationCountsByDate.values.count { it >= promise.dailyTargetCount }
-
-        return minOf(achievedDays, promise.weeklyTargetDays)
     }
 }

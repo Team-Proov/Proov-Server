@@ -52,6 +52,28 @@ class VerificationRepositoryCustomImpl(
             .fetch()
     }
 
+    override fun countDailyVerifications(
+        promiseId: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): List<PromiseDailyVerificationCountProjection> {
+        return queryFactory
+            .select(
+                QPromiseDailyVerificationCountProjection(
+                    verification.promiseId,
+                    verification.authorLocalDate,
+                    verification.id.count(),
+                ),
+            )
+            .from(verification)
+            .where(
+                verification.promiseId.eq(promiseId),
+                verification.authorLocalDate.between(startDate, endDate),
+            )
+            .groupBy(verification.promiseId, verification.authorLocalDate)
+            .fetch()
+    }
+
     override fun findVisibleDetail(
         verificationId: String,
         viewerId: String,
