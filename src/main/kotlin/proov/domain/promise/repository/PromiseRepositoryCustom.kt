@@ -3,6 +3,7 @@ package proov.domain.promise.repository
 import proov.domain.promise.dto.projection.GroupMemberRecordCountsProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.PromiseDetailProjection
+import proov.domain.promise.dto.projection.PromiseSummaryProjection
 import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
 import proov.domain.promise.dto.projection.TodayPromiseProjection
 import proov.domain.promise.entity.Promise
@@ -69,6 +70,12 @@ interface PromiseRepositoryCustom {
         userId: String,
         deletedAt: Instant,
     )
+
+    // 조회자가 지금 참여 중인 모임의 공약이면 공약과 모임, 작성자를, 공약이 없거나 볼 수 없으면 null을 반환한다.
+    fun findPromiseSummaryByIdAndViewerId(
+        promiseId: String,
+        viewerUserId: String,
+    ): PromiseSummaryProjection?
 
     // 조회자가 공약이 있는 모임에 지금 참여 중이면 공약과 작성자를, 공약이 없거나 볼 수 없으면 null을 반환한다.
     fun findPromiseDetailByIdAndViewerId(

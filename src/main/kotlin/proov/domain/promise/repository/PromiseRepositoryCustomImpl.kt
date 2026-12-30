@@ -10,10 +10,12 @@ import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.core.types.dsl.BooleanExpression
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.PromiseDetailProjection
+import proov.domain.promise.dto.projection.PromiseSummaryProjection
 import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
 import proov.domain.promise.dto.projection.TodayPromiseProjection
 import proov.domain.promise.dto.projection.QPromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.QPromiseDetailProjection
+import proov.domain.promise.dto.projection.QPromiseSummaryProjection
 import proov.domain.promise.dto.projection.QPromiseWithGroupEndProjection
 import proov.domain.promise.dto.projection.QTodayPromiseProjection
 import com.querydsl.jpa.JPQLQuery
@@ -24,6 +26,7 @@ import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.entity.QPromise.Companion.promise
+import proov.domain.user.entity.QUser.Companion.user
 import proov.domain.verification.entity.QVerification
 import proov.domain.verification.entity.QVerification.Companion.verification
 import java.time.Instant
@@ -288,6 +291,37 @@ class PromiseRepositoryCustomImpl(
             .where(promise.groupMemberId.eq(groupMemberId))
             .fetch()
             .single()
+    }
+
+    // 작성자의 참여와 요청자의 참여가 같은 모임에 있는 공약만 읽는다.
+    override fun findPromiseSummaryByIdAndViewerId(
+        promiseId: String,
+        viewerUserId: String,
+    ): PromiseSummaryProjection? {
+        val authorMembership = QGroupMember("authorMembership")
+        val viewerMembership = QGroupMember("viewerMembership")
+
+        return queryFactory
+            .select(
+                QPromiseSummaryProjection(
+                    promise,
+                    group.id,
+                    group.name,
+                    group.endedAt,
+                    user.id,
+                    user.timeZone,
+                ),
+            )
+            .from(promise)
+            .join(authorMembership).on(authorMembership.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(authorMembership.groupId))
+            .join(user).on(user.id.eq(authorMembership.userId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerUserId),
+            )
+            .where(promise.id.eq(promiseId))
+            .fetchOne()
     }
 
     // 작성자의 참여와 요청자의 참여가 같은 모임에 있는 공약만 읽는다.
