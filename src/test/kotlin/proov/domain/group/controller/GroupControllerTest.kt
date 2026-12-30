@@ -959,13 +959,13 @@ class GroupControllerTest(
                 // 4일 동안 매일 1회가 목표인 공약에 1회 인증해 25%다.
                 createVerification(createPromise(group.ownerGroupMemberId, "책 읽기", endsOn = today.plusDays(3)))
 
-                // 3회가 목표인 공약은 4회 인증해도 100%까지만 센다. 두 공약의 평균 62.5%를 반올림한다.
+                // 3회가 목표인 공약에 오늘 4회 인증해도 하루 목표 1회까지만 넣어 33%다. 두 공약의 평균 (25 + 33) / 2를 반올림한다.
                 val friendPromiseId = createPromise(friendGroupMemberId, "아침 달리기", endsOn = today.plusDays(2))
                 repeat(4) { createVerification(friendPromiseId) }
 
                 val groupCards = groupCards(viewerUserId)
                 groupCards.texts("groupName") shouldBe listOf("공약이 없는 모임", "공약이 있는 모임")
-                groupCards.numbers("averageAchievementRate") shouldBe listOf(0, 63)
+                groupCards.numbers("averageAchievementRate") shouldBe listOf(0, 29)
             }
 
             test("참여 중인 모임이 없으면 빈 목록을 반환한다") {
@@ -1051,8 +1051,8 @@ class GroupControllerTest(
                     }
                 }
 
-                // 회원 확인과 모임 요약, 인증 수를 포함한 공약을 각각 한 번씩 읽는다.
-                statementCount shouldBe 3L
+                // 회원 확인, 모임 요약, 공약, 달성률 상한에 쓰는 날짜별 인증 수를 각각 한 번씩 읽는다.
+                statementCount shouldBe 4L
                 countStatements { requestGroups(viewerUserId) } shouldBe statementCount
                 groupCards(viewerUserId).size() shouldBe 4
             }
@@ -1134,10 +1134,11 @@ class GroupControllerTest(
                 val friendPromiseId = createPromise(friendGroupMemberId, "아침 달리기", endsOn = today.plusDays(2))
                 repeat(4) { createVerification(friendPromiseId) }
 
+                // 같은 날 4회 인증한 공약은 하루 목표 1회까지만 넣어 33%이고, 25%인 공약과 평균하면 29%다.
                 val detail = groupDetail(viewerUserId, group.groupId)
                 val groupCard = groupCards(viewerUserId).single()
-                detail.path("averageAchievementRate").asInt() shouldBe 63
-                groupCard.path("averageAchievementRate").asInt() shouldBe 63
+                detail.path("averageAchievementRate").asInt() shouldBe 29
+                groupCard.path("averageAchievementRate").asInt() shouldBe 29
                 detail.path("currentMemberCount").asLong() shouldBe 2L
                 groupCard.path("currentMemberCount").asLong() shouldBe 2L
                 detail.path("members").size() shouldBe 2
@@ -1149,12 +1150,17 @@ class GroupControllerTest(
                 val friendGroupMemberId = joinGroup(group.groupId, createUser("함께하는 친구"))
                 val leftGroupMemberId = joinGroup(group.groupId, createUser("나간 멤버"))
 
-                // 4회가 목표인 내 공약에는 삭제하지 않은 인증 2건만 남긴다.
-                val myPromiseId = createPromise(group.ownerGroupMemberId, "책 읽기", endsOn = today.plusDays(3))
+                // 어제부터 4일 동안 매일 1회가 목표인 내 공약에는 오늘 인증 2건만 남긴다. 같은 날 인증이라 하루 목표 1회까지만 넣어 25%다.
+                // 오늘과 어제 인증을 하나씩 삭제한다. 어제 인증이 남아 있다면 50%가 된다.
+                val myStartsOn = today.minusDays(1)
+                val myEndsOn = today.plusDays(2)
+                val myPromiseId = createPromise(group.ownerGroupMemberId, "책 읽기", 7, 1, myStartsOn, myEndsOn)
                 val verificationIds = listOf(createVerification(myPromiseId), createVerification(myPromiseId))
                 softDelete(Verification::class.java, createVerification(myPromiseId))
+                val yesterdayNoon = clock.instant().minus(Duration.ofDays(1))
+                softDelete(Verification::class.java, createVerification(myPromiseId, yesterdayNoon))
 
-                // 삭제한 공약과 나간 멤버의 공약은 목표를 채웠더라도 화면과 평균에서 빠져야 한다.
+                // 삭제한 공약과 나간 멤버의 공약은 인증이 있어도 화면과 평균에서 빠져야 한다.
                 val deletedPromiseId = createPromise(friendGroupMemberId, "삭제한 공약", endsOn = today.plusDays(2))
                 repeat(3) { createVerification(deletedPromiseId) }
                 softDelete(Promise::class.java, deletedPromiseId)
@@ -1169,18 +1175,19 @@ class GroupControllerTest(
                 promiseCount(viewerUserId, group.groupId, "friends") shouldBe 0
                 val myPromises = myPromises(viewerUserId, group.groupId)
                 myPromises.texts("promiseTitle") shouldBe listOf("책 읽기")
-                myPromises.single().path("achievementRate").asInt() shouldBe 50
+                myPromises.single().path("achievementRate").asInt() shouldBe 25
                 friendPromises(viewerUserId, group.groupId).isEmpty shouldBe true
-                detail.path("averageAchievementRate").asInt() shouldBe 50
+                detail.path("averageAchievementRate").asInt() shouldBe 25
                 todayVerifications(viewerUserId, group.groupId).texts("verificationId") shouldBe verificationIds.reversed()
                 val groupCard = groupCards(viewerUserId).single()
                 groupCard.path("currentMemberCount").asLong() shouldBe 2L
-                groupCard.path("averageAchievementRate").asInt() shouldBe 50
+                groupCard.path("averageAchievementRate").asInt() shouldBe 25
             }
 
-            test("종료된 모임도 현재 참여자는 기록을 조회할 수 있고 초대 코드는 받지 않는다") {
+            test("종료된 모임도 현재 참여자는 기록을 조회할 수 있고 달성률과 초대 코드는 받지 않는다") {
                 val viewerUserId = createUser("조회 회원")
-                val group = createGroup(createUser("성실한 모임장"))
+                val ownerUserId = createUser("성실한 모임장")
+                val group = createGroup(ownerUserId)
                 val viewerGroupMemberId = joinGroup(group.groupId, viewerUserId)
                 val verificationId = createVerification(createPromise(viewerGroupMemberId, "책 읽기", endsOn = today.plusDays(3)))
                 endGroup(group.groupId, clock.instant())
@@ -1189,8 +1196,14 @@ class GroupControllerTest(
                 detail.path("endedAt").asString() shouldBe clock.instant().toString()
                 detail.has("inviteCode") shouldBe false
                 detail.path("members").texts("memberNickname") shouldBe listOf("성실한 모임장", "조회 회원")
-                detail.path("averageAchievementRate").asInt() shouldBe 25
-                myPromises(viewerUserId, group.groupId).single().path("achievementRate").asInt() shouldBe 25
+                detail.path("averageAchievementRate").isNull shouldBe true
+                for (card in listOf(myPromises(viewerUserId, group.groupId).single(), friendPromises(ownerUserId, group.groupId).single())) {
+                    card.path("promiseTitle").asString() shouldBe "책 읽기"
+                    card.path("achievementRate").isNull shouldBe true
+                }
+                // 회원과 모임, 공약만 읽고 인증은 조회하지 않는다.
+                countStatements { requestReadEndpoint(viewerUserId, "/api/v1/groups/${group.groupId}/promises/me") } shouldBe 3L
+                countStatements { requestReadEndpoint(ownerUserId, "/api/v1/groups/${group.groupId}/promises/friends") } shouldBe 3L
                 todayVerifications(viewerUserId, group.groupId).texts("verificationId") shouldBe listOf(verificationId)
             }
 
@@ -1229,6 +1242,10 @@ class GroupControllerTest(
                 val viewerUserId = createUser("조회 회원")
                 val group = createGroup(viewerUserId)
                 createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
+
+                // 공약이 없으면 날짜별 인증 수를 읽지 않으므로, 처음 잴 때도 친구 공약을 하나 둔다.
+                val firstFriendGroupMemberId = joinGroup(group.groupId, createUser("처음 친구"))
+                createVerification(createPromise(firstFriendGroupMemberId, "처음 공약"))
                 val path = "/api/v1/groups/${group.groupId}/promises/friends"
                 val detailStatementCount = countStatements { requestGroupDetail(viewerUserId, group.groupId) }
                 val friendStatementCount = countStatements { requestReadEndpoint(viewerUserId, path) }
@@ -1242,11 +1259,12 @@ class GroupControllerTest(
                 }
 
                 // 상세는 회원, 모임 요약, 멤버, 공약 달성률을, 친구 공약 목록은 회원, 참여 확인, 공약을 한 번씩 읽는다.
-                detailStatementCount shouldBe 4L
-                friendStatementCount shouldBe 3L
+                // 둘 다 달성률 상한에 쓰는 날짜별 인증 수를 한 번 더 읽는다.
+                detailStatementCount shouldBe 5L
+                friendStatementCount shouldBe 4L
                 countStatements { requestGroupDetail(viewerUserId, group.groupId) } shouldBe detailStatementCount
                 countStatements { requestReadEndpoint(viewerUserId, path) } shouldBe friendStatementCount
-                friendPromises(viewerUserId, group.groupId).size() shouldBe 12
+                friendPromises(viewerUserId, group.groupId).size() shouldBe 13
             }
         }
 
@@ -1302,11 +1320,17 @@ class GroupControllerTest(
                 // 첫 주는 3일, 이틀만 포함된 마지막 주는 2일을 세어 목표는 (3 + 2) × 2 = 10회다.
                 val startsOn = LocalDate.of(2026, 12, 7)
                 val weeklyPromiseId = createPromise(group.ownerGroupMemberId, "주간 운동", 3, 2, startsOn, startsOn.plusDays(8))
-                repeat(4) { createVerification(weeklyPromiseId) }
 
-                // 3회가 목표인 공약은 4회 인증해도 100을 넘지 않고, 인증이 없는 공약은 0이다.
-                val exceededPromiseId = createPromise(friendGroupMemberId, "아침 달리기", endsOn = today.plusDays(2))
-                repeat(4) { createVerification(exceededPromiseId) }
+                // 월요일과 화요일에 하루 목표인 2회씩 인증해 4회를 넣는다.
+                val mondayNoon = Instant.parse("2026-12-07T03:00:00Z")
+                val tuesdayNoon = mondayNoon.plus(Duration.ofDays(1))
+                repeat(2) { createVerification(weeklyPromiseId, mondayNoon) }
+                repeat(2) { createVerification(weeklyPromiseId, tuesdayNoon) }
+
+                // 3회가 목표인 친구 공약에 오늘 4회 인증해도 하루 목표 1회만 넣어 1 / 3로 33%이고, 인증이 없는 공약은 0이다.
+                val sameDayEndsOn = today.plusDays(2)
+                val sameDayPromiseId = createPromise(friendGroupMemberId, "아침 달리기", 7, 1, today, sameDayEndsOn)
+                repeat(4) { createVerification(sameDayPromiseId) }
                 createPromise(friendGroupMemberId, "일기 쓰기")
 
                 val weeklyPromiseCard = myPromises(viewerUserId, group.groupId).single()
@@ -1330,7 +1354,74 @@ class GroupControllerTest(
                 weeklyPromiseCard.path("achievementRate").asInt() shouldBe 40
                 val friendPromises = friendPromises(viewerUserId, group.groupId)
                 friendPromises.texts("promiseTitle") shouldBe listOf("일기 쓰기", "아침 달리기")
-                friendPromises.numbers("achievementRate") shouldBe listOf(0, 100)
+                friendPromises.numbers("achievementRate") shouldBe listOf(0, 33)
+            }
+
+            test("주 3일 하루 2회 공약을 6일 한 번씩 인증하면 나와 친구의 카드 및 모임 평균은 50%다") {
+                val ownerId = createUser("모임장")
+                val viewerId = createUser("친구")
+                val group = createGroup(ownerId)
+                joinGroup(group.groupId, viewerId)
+                val monday = LocalDate.of(2026, 12, 7)
+                val promiseId = createPromise(group.ownerGroupMemberId, "매일 운동", 3, 2, monday, monday.plusDays(6))
+                val mondayNoon = Instant.parse("2026-12-07T03:00:00Z")
+                repeat(6) { day ->
+                    createVerification(promiseId, mondayNoon.plus(Duration.ofDays(day.toLong())))
+                }
+
+                myPromises(ownerId, group.groupId).single().path("achievementRate").asInt() shouldBe 50
+                friendPromises(viewerId, group.groupId).single().path("achievementRate").asInt() shouldBe 50
+                groupDetail(viewerId, group.groupId).path("averageAchievementRate").asInt() shouldBe 50
+                groupCards(viewerId).single().path("averageAchievementRate").asInt() shouldBe 50
+            }
+
+            test("같은 날 여러 번 인증해도 하루 목표까지만, 한 주(월~일)에는 그 주 목표까지만 달성률에 넣는다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+
+                // 11월 30일 월요일부터 4주 동안 주 3일, 하루 1회가 목표라 전체 목표는 12회다.
+                // 첫날 전체 목표만큼 12회 인증해도 하루 목표 1회만 넣어 1 / 12로 8%다.
+                val firstDayStartsOn = LocalDate.of(2026, 11, 30)
+                val firstDayNoon = Instant.parse("2026-11-30T03:00:00Z")
+                val firstDayPromiseId = createPromise(group.ownerGroupMemberId, "첫날 몰아 인증", 3, 1, firstDayStartsOn)
+                repeat(12) { createVerification(firstDayPromiseId, firstDayNoon) }
+
+                // 11월 25일 수요일부터 4주 동안 주 3일, 하루 1회 공약이다. 수요일부터 5일이 걸친 첫 주와 이틀만 걸친 마지막 주를 포함해 목표는 3 + 3 + 3 + 3 + 2 = 14회다.
+                // 수요일부터 일요일까지 5일과 다음 주 월요일, 화요일에 인증하면 첫 주는 주간 목표 3회만, 다음 주는 2회를 넣어 5 / 14로 36%다.
+                // 시작일부터 7일씩 묶으면 3 / 14로 21%, 일요일부터 한 주로 묶으면 6 / 14로 43%가 된다.
+                val midweekStartsOn = LocalDate.of(2026, 11, 25)
+                val firstWednesdayNoon = Instant.parse("2026-11-25T03:00:00Z")
+                val midweekPromiseId = createPromise(group.ownerGroupMemberId, "수요일 시작", 3, 1, midweekStartsOn)
+                repeat(7) { day ->
+                    val recordedAtUtc = firstWednesdayNoon.plus(Duration.ofDays(day.toLong()))
+                    createVerification(midweekPromiseId, recordedAtUtc)
+                }
+
+                val myPromises = myPromises(viewerUserId, group.groupId)
+                myPromises.texts("promiseTitle") shouldBe listOf("수요일 시작", "첫날 몰아 인증")
+                myPromises.numbers("achievementRate") shouldBe listOf(36, 8)
+
+                // 모임 평균 달성률도 상한을 적용한 공약별 달성률 36과 8의 평균 22다.
+                groupDetail(viewerUserId, group.groupId).path("averageAchievementRate").asInt() shouldBe 22
+                groupCards(viewerUserId).single().path("averageAchievementRate").asInt() shouldBe 22
+            }
+
+            test("하루 상한은 인증할 때 저장한 작성자 날짜로 나눈다") {
+                val viewerUserId = createUser("조회 회원")
+                val group = createGroup(viewerUserId)
+
+                // 12월 7일 월요일부터 4주 동안 매일 1회가 목표라 전체 목표는 28회다.
+                val startsOn = LocalDate.of(2026, 12, 7)
+                val promiseId = createPromise(group.ownerGroupMemberId, "자정 인증", 7, 1, startsOn)
+
+                // 서울 시각으로 12월 11일 23:59:59와 12월 12일 00:00:00이다. UTC로는 둘 다 12월 11일이지만 작성자 날짜가 달라 이틀로 센다.
+                val beforeSeoulMidnight = Instant.parse("2026-12-11T14:59:59Z")
+                val atSeoulMidnight = Instant.parse("2026-12-11T15:00:00Z")
+                createVerification(promiseId, beforeSeoulMidnight)
+                createVerification(promiseId, atSeoulMidnight)
+
+                // 2 / 28을 반올림해 7%다. UTC 날짜로 나누면 1 / 28로 4%가 된다.
+                myPromises(viewerUserId, group.groupId).single().path("achievementRate").asInt() shouldBe 7
             }
         }
 
@@ -1360,14 +1451,10 @@ class GroupControllerTest(
                 val otherPromiseId = createPromise(friendGroupMemberId, "아침 달리기")
                 val cheeredPromiseId = createPromise(friendGroupMemberId, "저녁 독서")
                 val path = "/api/v1/groups/${group.groupId}/promises/friends"
-                repeat(2) { createVerification(otherPromiseId) }
-                repeat(2) { createVerification(cheeredPromiseId) }
                 sendPromiseCheer(ownerUserId, cheeredPromiseId)
 
                 val promises = data(requestReadEndpoint(ownerUserId, path)).path("promises")
                 promises.cheeredTodayByPromiseId() shouldBe mapOf(cheeredPromiseId to true, otherPromiseId to false)
-                // 응원을 함께 조인해도 인증 수가 늘지 않아, 인증 수가 같은 두 공약의 달성률은 같다.
-                promises.values().map { it.path("achievementRate").asInt() }.toSet().size shouldBe 1
 
                 clock.reset(Instant.parse("2026-12-13T03:00:00Z"))
                 val nextDayPromises = data(requestReadEndpoint(ownerUserId, path)).path("promises")
@@ -1383,7 +1470,6 @@ class GroupControllerTest(
                 val cheeredPromiseId = createPromise(friendGroupMemberId, "책 읽기")
                 val verificationCheeredPromiseId = createPromise(friendGroupMemberId, "달리기")
                 val otherCheeredPromiseId = createPromise(friendGroupMemberId, "일기 쓰기")
-                createVerification(cheeredPromiseId)
                 val verificationId = createVerification(verificationCheeredPromiseId)
                 createPromise(group.ownerGroupMemberId, "내 공약")
 
@@ -1401,9 +1487,6 @@ class GroupControllerTest(
                     verificationCheeredPromiseId to false,
                     otherCheeredPromiseId to false,
                 )
-                // 응원을 함께 조인해도 인증 수가 늘지 않아, 인증이 한 건씩인 두 공약의 달성률은 같다.
-                val rates = friendPromises.values().associate { it.path("promiseId").asString() to it.path("achievementRate").asInt() }
-                rates[cheeredPromiseId] shouldBe rates[verificationCheeredPromiseId]
             }
 
             test("cheeredToday는 회원 시간대의 자정 직전까지 유지되고 자정부터 false다") {
