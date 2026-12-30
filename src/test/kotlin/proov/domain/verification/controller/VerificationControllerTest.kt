@@ -95,6 +95,7 @@ class VerificationControllerTest(
                 val created = data(response)
                 created.properties().map { it.key }.toSet() shouldBe setOf(
                     "verificationId", "promiseId", "recordedAtUtc", "authorLocalDate",
+                    "todayVerificationCount", "dailyTargetCount", "previousAchievementRate", "achievementRate",
                 )
                 created.path("promiseId").asString() shouldBe promiseId
                 created.path("recordedAtUtc").asString() shouldBe "2026-12-12T03:00:00.123456Z"
@@ -121,6 +122,77 @@ class VerificationControllerTest(
                 register(owner.id, promiseId).status shouldBe 201
                 onboardingCompleted(owner.id) shouldBe true
                 database.queryForObject("select updated_at from users where id = ?", Instant::class.java, owner.id) shouldBe updatedAt
+            }
+
+            test("인증 완료 화면에 쓸 오늘 인증 수와 하루 목표 및 등록 전후 달성률을 반환한다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+
+                // 토요일부터 7일 동안 하루 두 번이 목표라 전체 목표는 14번이다. 한 번에 7%, 두 번에 14%가 된다.
+                val promiseId = promise(groupId, owner.id, dailyTargetCount = 2)
+                val otherPromiseId = promise(groupId, owner.id)
+                register(owner.id, otherPromiseId).status shouldBe 201
+
+                // 하루 목표를 넘긴 세 번째 인증은 오늘 인증 수에만 더하고 달성률은 올리지 않는다.
+                val expectedRates = listOf(0 to 7, 7 to 14, 14 to 14)
+                expectedRates.forEachIndexed { index, (previousRate, currentRate) ->
+                    val created = data(register(owner.id, promiseId))
+                    created.path("todayVerificationCount").asInt() shouldBe (index + 1)
+                    created.path("dailyTargetCount").asInt() shouldBe 2
+                    created.path("previousAchievementRate").asInt() shouldBe previousRate
+                    created.path("achievementRate").asInt() shouldBe currentRate
+                }
+
+                // 날짜가 바뀌면 오늘 인증 수는 다시 1부터 세고 달성률은 이어진다.
+                clock.advance(Duration.ofDays(1))
+                val createdNextDay = data(register(owner.id, promiseId))
+                createdNextDay.path("todayVerificationCount").asInt() shouldBe 1
+                createdNextDay.path("previousAchievementRate").asInt() shouldBe 14
+                createdNextDay.path("achievementRate").asInt() shouldBe 21
+            }
+
+            test("주 3일 공약은 넷째 날 인증해도 달성률이 그대로이고 다음 월요일부터 다시 오른다") {
+                val owner = user("owner")
+                val monday = LocalDate.of(2026, 12, 14)
+                val promiseId = promise(group(owner), owner.id, monday, monday.plusDays(13), weeklyTargetDays = 3)
+                clock.reset(Instant.parse("2026-12-14T03:00:00Z"))
+
+                // 2주 동안 총 6회가 목표다. 월요일부터 수요일까지 한 번씩 인증하면 3회가 인정된다.
+                repeat(3) {
+                    register(owner.id, promiseId).status shouldBe 201
+                    clock.advance(Duration.ofDays(1))
+                }
+
+                val thursday = data(register(owner.id, promiseId))
+                thursday.path("todayVerificationCount").asInt() shouldBe 1
+                thursday.path("previousAchievementRate").asInt() shouldBe 50
+                thursday.path("achievementRate").asInt() shouldBe 50
+
+                clock.advance(Duration.ofDays(4))
+                val nextMonday = data(register(owner.id, promiseId))
+                nextMonday.path("previousAchievementRate").asInt() shouldBe 50
+                nextMonday.path("achievementRate").asInt() shouldBe 67
+            }
+
+            test("주간 상위 3일에 새 날짜가 들어오면 등록 전후 달성률이 50%에서 67%로 오른다") {
+                val owner = user("owner")
+                val monday = LocalDate.of(2026, 12, 14)
+                val promiseId = promise(group(owner), owner.id, monday, weeklyTargetDays = 3, dailyTargetCount = 2)
+                clock.reset(Instant.parse("2026-12-14T03:00:00Z"))
+                repeat(5) {
+                    register(owner.id, promiseId).status shouldBe 201
+                    clock.advance(Duration.ofDays(1))
+                }
+
+                // 토요일 첫 인증은 앞선 1회를 대체해도 합이 같다. 두 번째부터 2, 1, 1로 바뀐다.
+                val expectedRates = listOf(50 to 50, 50 to 67, 67 to 67)
+                expectedRates.forEachIndexed { index, (previousRate, currentRate) ->
+                    val created = data(register(owner.id, promiseId))
+                    created.path("todayVerificationCount").asInt() shouldBe (index + 1)
+                    created.path("dailyTargetCount").asInt() shouldBe 2
+                    created.path("previousAchievementRate").asInt() shouldBe previousRate
+                    created.path("achievementRate").asInt() shouldBe currentRate
+                }
             }
 
             test("하루 목표 횟수를 넘겨도 같은 날 같은 공약에 여러 번 인증할 수 있다") {
@@ -1307,11 +1379,21 @@ class VerificationControllerTest(
         startsOn: LocalDate = today,
         endsOn: LocalDate = startsOn.plusDays(6),
         verificationMethods: Set<VerificationMethod> = setOf(VerificationMethod.TEXT),
+        dailyTargetCount: Int = 1,
+        weeklyTargetDays: Int = 7,
     ): String {
         return transaction.execute {
             val membership = entityManager.createQuery("from GroupMember where groupId = :groupId and userId = :userId", GroupMember::class.java)
                 .setParameter("groupId", groupId).setParameter("userId", userId).singleResult
-            val promise = promiseFixture(membership.id, "책 읽기", startsOn, endsOn, verificationMethods = verificationMethods)
+            val promise = promiseFixture(
+                membership.id,
+                "책 읽기",
+                startsOn,
+                endsOn,
+                weeklyTargetDays,
+                dailyTargetCount,
+                verificationMethods = verificationMethods,
+            )
             entityManager.persist(promise)
             promise.id
         }
