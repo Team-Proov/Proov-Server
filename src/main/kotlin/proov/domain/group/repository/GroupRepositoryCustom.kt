@@ -11,9 +11,12 @@ import java.time.Instant
 import java.time.LocalDate
 
 interface GroupRepositoryCustom {
+    // 진행 중은 최근 참여순, 종료는 최근 종료순으로 최대 limit개 읽는다. cursor는 마지막으로 본 모임의 내 참여 ID다.
     fun findJoinedGroupSummaries(
         viewerUserId: String,
         status: GroupStatus,
+        cursor: String?,
+        limit: Int,
     ): List<JoinedGroupSummaryProjection>
 
     fun findJoinedGroupSummary(
