@@ -928,6 +928,92 @@ class GroupControllerTest(
                 ongoingGroupCard.path("endedAt").isNull shouldBe true
             }
 
+            test("모임을 만든 순서와 달라도 내 참여 순서로 이어 읽고 새 모임이 생겨도 중복하지 않는다") {
+                val viewerId = createUser("조회 회원")
+                val ownerId = createUser("모임장")
+                val first = createGroup(ownerId, "먼저 만든 모임")
+                val second = createGroup(ownerId, "나중에 만든 모임")
+                joinGroup(second.groupId, viewerId)
+                val lastJoinedId = joinGroup(first.groupId, viewerId)
+
+                val firstPage = data(requestGroups(viewerId, size = "1"))
+                firstPage.path("groups").texts("groupId") shouldBe listOf(first.groupId)
+                firstPage.path("nextCursor").asString() shouldBe lastJoinedId
+
+                createGroup(viewerId, "페이지 사이에 만든 모임")
+                val lastPage = data(requestGroups(viewerId, cursor = lastJoinedId, size = "1"))
+                lastPage.path("groups").texts("groupId") shouldBe listOf(second.groupId)
+                lastPage.path("nextCursor").isNull shouldBe true
+                countStatements { requestGroups(viewerId, cursor = lastJoinedId) } shouldBe 4L
+            }
+
+            test("종료 시각이 같은 모임은 최근 참여순으로 두고 그다음에 더 일찍 종료된 모임을 읽는다") {
+                val viewerId = createUser("조회 회원")
+                val first = createGroup(viewerId, "첫 모임")
+                val second = createGroup(viewerId, "두 번째 모임")
+                val earlier = createGroup(viewerId, "먼저 종료된 모임")
+                val endedAt = Instant.parse("2026-12-12T02:30:00.123456Z")
+                endGroup(first.groupId, endedAt)
+                endGroup(second.groupId, endedAt)
+                endGroup(earlier.groupId, endedAt.minusNanos(1_000))
+
+                val firstPage = data(requestGroups(viewerId, "ENDED", size = "1"))
+                firstPage.path("groups").texts("groupId") shouldBe listOf(second.groupId)
+                val cursor = firstPage.path("nextCursor").asString()
+                cursor shouldBe second.ownerGroupMemberId
+
+                val lastPage = data(requestGroups(viewerId, "ENDED", cursor, "2"))
+                lastPage.path("groups").texts("groupId") shouldBe listOf(first.groupId, earlier.groupId)
+                lastPage.path("nextCursor").isNull shouldBe true
+                countStatements { requestGroups(viewerId, "ENDED", cursor) } shouldBe 3L
+            }
+
+            test("기본 크기는 20개이고 나머지 한 건을 읽으면 다음 커서는 없다") {
+                val viewerId = createUser("조회 회원")
+                val groups = List(21) { createGroup(viewerId) }.reversed()
+
+                val firstPage = data(requestGroups(viewerId))
+                firstPage.path("groups").texts("groupId") shouldBe groups.take(20).map { it.groupId }
+                val cursor = firstPage.path("nextCursor").asString()
+                cursor shouldBe groups[19].ownerGroupMemberId
+
+                val lastPage = data(requestGroups(viewerId, cursor = cursor))
+                lastPage.path("groups").texts("groupId") shouldBe listOf(groups.last().groupId)
+                lastPage.path("nextCursor").isNull shouldBe true
+            }
+
+            test("진행 중 목록을 넘기는 사이 마지막으로 본 모임이 종료돼도 다음 모임부터 이어 읽는다") {
+                val viewerId = createUser("조회 회원")
+                val earlierGroup = createGroup(viewerId, "먼저 만든 모임")
+                val lastSeenGroup = createGroup(viewerId, "마지막으로 본 모임")
+                endGroup(lastSeenGroup.groupId, clock.instant())
+
+                val nextPage = data(requestGroups(viewerId, cursor = lastSeenGroup.ownerGroupMemberId))
+                nextPage.path("groups").texts("groupId") shouldBe listOf(earlierGroup.groupId)
+            }
+
+            test("종료된 목록에서 진행 중인 모임의 참여나 없는 참여를 커서로 보내면 빈 페이지를 반환한다") {
+                val viewerId = createUser("조회 회원")
+                val ongoingGroup = createGroup(viewerId, "진행 중인 모임")
+                endGroup(createGroup(viewerId, "종료된 모임").groupId, clock.instant())
+
+                for (cursor in listOf(ongoingGroup.ownerGroupMemberId, "0000000000000")) {
+                    val page = data(requestGroups(viewerId, "ENDED", cursor))
+                    page.path("groups").isEmpty shouldBe true
+                    page.path("nextCursor").isNull shouldBe true
+                }
+            }
+
+            test("길이가 잘못된 커서와 1부터 100 사이가 아닌 크기는 400으로 거절한다") {
+                val viewerId = createUser("조회 회원")
+
+                assertError(requestGroups(viewerId, cursor = "short"), ErrorCode.INVALID_INPUT)
+                for (size in listOf("0", "101", "NaN")) {
+                    assertError(requestGroups(viewerId, size = size), ErrorCode.INVALID_INPUT)
+                }
+                requestGroups(viewerId, size = "100").status shouldBe 200
+            }
+
             test("모임 카드에 모임장 닉네임과 모임장을 포함한 현재 인원을 담는다") {
                 val ownerUserId = createUser("성실한 모임장")
                 val viewerUserId = createUser("조회 회원")
@@ -979,6 +1065,37 @@ class GroupControllerTest(
                 groupCards(viewerUserId, "ENDED").isEmpty shouldBe true
             }
 
+            test("어느 탭의 어느 페이지를 조회해도 두 탭의 전체 모임 수를 함께 반환한다") {
+                val viewerUserId = createUser("조회 회원")
+                val ownerUserId = createUser("다른 모임장")
+                val emptyPage = data(requestGroups(viewerUserId))
+                emptyPage.path("ongoingGroupCount").asLong() shouldBe 0L
+                emptyPage.path("endedGroupCount").asLong() shouldBe 0L
+
+                // 내가 만든 모임과 참가한 모임을 모두 세고, 참가자가 여럿이어도 모임은 한 번만 센다.
+                repeat(2) { createGroup(viewerUserId, "내가 만든 모임 $it") }
+                joinGroup(createGroup(ownerUserId, "참가한 모임").groupId, viewerUserId)
+                endGroup(createGroup(viewerUserId, "종료된 모임").groupId, clock.instant())
+
+                // 참여하지 않은 모임, 나간 모임, 삭제된 모임은 세지 않는다.
+                createGroup(ownerUserId, "참여하지 않은 모임")
+                softDelete(GroupMember::class.java, joinGroup(createGroup(ownerUserId, "나간 모임").groupId, viewerUserId))
+                val deletedGroup = createGroup(ownerUserId, "삭제된 모임")
+                joinGroup(deletedGroup.groupId, viewerUserId)
+                softDelete(Group::class.java, deletedGroup.groupId)
+
+                val firstPage = data(requestGroups(viewerUserId, size = "2"))
+                firstPage.path("groups").size() shouldBe 2
+                val lastPage = data(requestGroups(viewerUserId, cursor = firstPage.path("nextCursor").asString(), size = "2"))
+                lastPage.path("groups").size() shouldBe 1
+                val endedPage = data(requestGroups(viewerUserId, "ENDED"))
+
+                for (page in listOf(firstPage, lastPage, endedPage)) {
+                    page.path("ongoingGroupCount").asLong() shouldBe 3L
+                    page.path("endedGroupCount").asLong() shouldBe 1L
+                }
+            }
+
             test("나간 모임과 삭제된 모임은 진행 중인 목록과 종료된 목록 어디에도 없다") {
                 val viewerUserId = createUser("조회 회원")
                 val ownerUserId = createUser("다른 모임장")
@@ -1019,18 +1136,21 @@ class GroupControllerTest(
                 createVerification(createPromise(group.ownerGroupMemberId, "책 읽기"))
                 endGroup(group.groupId, clock.instant())
 
-                // 회원 확인과 모임 요약만 읽는다.
-                countStatements { requestGroups(viewerUserId, "ENDED") } shouldBe 2L
+                // 회원 확인과 모임 요약, 탭별 모임 수만 읽는다.
+                countStatements { requestGroups(viewerUserId, "ENDED") } shouldBe 3L
 
                 val groupCard = groupCards(viewerUserId, "ENDED").single()
                 groupCard.has("averageAchievementRate") shouldBe true
                 groupCard.path("averageAchievementRate").isNull shouldBe true
             }
 
-            test("status 값이 올바르지 않으면 400으로 응답한다") {
-                val response = requestGroups(createUser("조회 회원"), "UNKNOWN")
+            test("status는 대소문자를 구분하지 않고 빈 값이나 없는 상태면 400으로 응답한다") {
+                val viewerUserId = createUser("조회 회원")
 
-                assertError(response, ErrorCode.INVALID_INPUT)
+                requestGroups(viewerUserId, "ended").status shouldBe 200
+                for (status in listOf("UNKNOWN", "")) {
+                    assertError(requestGroups(viewerUserId, status), ErrorCode.INVALID_INPUT)
+                }
             }
 
             test("로그인하지 않았거나 토큰의 회원이 없으면 401로 응답한다") {
@@ -1054,8 +1174,8 @@ class GroupControllerTest(
                     }
                 }
 
-                // 회원 확인, 모임 요약, 공약, 달성률 상한에 쓰는 날짜별 인증 수를 각각 한 번씩 읽는다.
-                statementCount shouldBe 4L
+                // 회원 확인, 모임 요약, 탭별 모임 수, 공약, 달성률 상한에 쓰는 날짜별 인증 수를 각각 한 번씩 읽는다.
+                statementCount shouldBe 5L
                 countStatements { requestGroups(viewerUserId) } shouldBe statementCount
                 groupCards(viewerUserId).size() shouldBe 4
             }
@@ -3053,12 +3173,16 @@ class GroupControllerTest(
     private fun requestGroups(
         userId: String?,
         status: String? = null,
+        cursor: String? = null,
+        size: String? = null,
     ): MockHttpServletResponse {
         return mockMvc.get("/api/v1/groups") {
             if (userId != null) {
                 with(jwt().jwt { it.subject(userId) })
             }
             status?.let { param("status", it) }
+            cursor?.let { param("cursor", it) }
+            size?.let { param("size", it) }
         }.andReturn().response
     }
 
