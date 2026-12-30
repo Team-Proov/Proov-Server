@@ -95,6 +95,7 @@ class VerificationControllerTest(
                 val created = data(response)
                 created.properties().map { it.key }.toSet() shouldBe setOf(
                     "verificationId", "promiseId", "recordedAtUtc", "authorLocalDate",
+                    "todayVerificationCount", "dailyTargetCount", "previousAchievementRate", "achievementRate",
                 )
                 created.path("promiseId").asString() shouldBe promiseId
                 created.path("recordedAtUtc").asString() shouldBe "2026-12-12T03:00:00.123456Z"
@@ -121,6 +122,77 @@ class VerificationControllerTest(
                 register(owner.id, promiseId).status shouldBe 201
                 onboardingCompleted(owner.id) shouldBe true
                 database.queryForObject("select updated_at from users where id = ?", Instant::class.java, owner.id) shouldBe updatedAt
+            }
+
+            test("인증 완료 화면에 쓸 오늘 인증 수와 하루 목표 및 등록 전후 달성률을 반환한다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+
+                // 토요일부터 7일 동안 하루 두 번이 목표라 전체 목표는 14번이다. 한 번에 7%, 두 번에 14%가 된다.
+                val promiseId = promise(groupId, owner.id, dailyTargetCount = 2)
+                val otherPromiseId = promise(groupId, owner.id)
+                register(owner.id, otherPromiseId).status shouldBe 201
+
+                // 하루 목표를 넘긴 세 번째 인증은 오늘 인증 수에만 더하고 달성률은 올리지 않는다.
+                val expectedRates = listOf(0 to 7, 7 to 14, 14 to 14)
+                expectedRates.forEachIndexed { index, (previousRate, currentRate) ->
+                    val created = data(register(owner.id, promiseId))
+                    created.path("todayVerificationCount").asInt() shouldBe (index + 1)
+                    created.path("dailyTargetCount").asInt() shouldBe 2
+                    created.path("previousAchievementRate").asInt() shouldBe previousRate
+                    created.path("achievementRate").asInt() shouldBe currentRate
+                }
+
+                // 날짜가 바뀌면 오늘 인증 수는 다시 1부터 세고 달성률은 이어진다.
+                clock.advance(Duration.ofDays(1))
+                val createdNextDay = data(register(owner.id, promiseId))
+                createdNextDay.path("todayVerificationCount").asInt() shouldBe 1
+                createdNextDay.path("previousAchievementRate").asInt() shouldBe 14
+                createdNextDay.path("achievementRate").asInt() shouldBe 21
+            }
+
+            test("주 3일 공약은 넷째 날 인증해도 달성률이 그대로이고 다음 월요일부터 다시 오른다") {
+                val owner = user("owner")
+                val monday = LocalDate.of(2026, 12, 14)
+                val promiseId = promise(group(owner), owner.id, monday, monday.plusDays(13), weeklyTargetDays = 3)
+                clock.reset(Instant.parse("2026-12-14T03:00:00Z"))
+
+                // 2주 동안 총 6회가 목표다. 월요일부터 수요일까지 한 번씩 인증하면 3회가 인정된다.
+                repeat(3) {
+                    register(owner.id, promiseId).status shouldBe 201
+                    clock.advance(Duration.ofDays(1))
+                }
+
+                val thursday = data(register(owner.id, promiseId))
+                thursday.path("todayVerificationCount").asInt() shouldBe 1
+                thursday.path("previousAchievementRate").asInt() shouldBe 50
+                thursday.path("achievementRate").asInt() shouldBe 50
+
+                clock.advance(Duration.ofDays(4))
+                val nextMonday = data(register(owner.id, promiseId))
+                nextMonday.path("previousAchievementRate").asInt() shouldBe 50
+                nextMonday.path("achievementRate").asInt() shouldBe 67
+            }
+
+            test("주간 상위 3일에 새 날짜가 들어오면 등록 전후 달성률이 50%에서 67%로 오른다") {
+                val owner = user("owner")
+                val monday = LocalDate.of(2026, 12, 14)
+                val promiseId = promise(group(owner), owner.id, monday, weeklyTargetDays = 3, dailyTargetCount = 2)
+                clock.reset(Instant.parse("2026-12-14T03:00:00Z"))
+                repeat(5) {
+                    register(owner.id, promiseId).status shouldBe 201
+                    clock.advance(Duration.ofDays(1))
+                }
+
+                // 토요일 첫 인증은 앞선 1회를 대체해도 합이 같다. 두 번째부터 2, 1, 1로 바뀐다.
+                val expectedRates = listOf(50 to 50, 50 to 67, 67 to 67)
+                expectedRates.forEachIndexed { index, (previousRate, currentRate) ->
+                    val created = data(register(owner.id, promiseId))
+                    created.path("todayVerificationCount").asInt() shouldBe (index + 1)
+                    created.path("dailyTargetCount").asInt() shouldBe 2
+                    created.path("previousAchievementRate").asInt() shouldBe previousRate
+                    created.path("achievementRate").asInt() shouldBe currentRate
+                }
             }
 
             test("하루 목표 횟수를 넘겨도 같은 날 같은 공약에 여러 번 인증할 수 있다") {
@@ -370,9 +442,18 @@ class VerificationControllerTest(
                 val response = getPage(verificationPath(promiseId), friend.id)
                 response.status shouldBe 200
                 val page = data(response)
-                page.properties().map { it.key }.toSet() shouldBe setOf("records", "nextCursor")
+                page.properties().map { it.key }.toSet() shouldBe setOf(
+                    "authorNickname", "isMine", "verificationCount", "records", "nextCursor",
+                )
                 page.path("nextCursor").isNull shouldBe true
                 recordIds(page) shouldBe listOf(newerVerificationId, olderVerificationId)
+
+                // 작성자는 공약을 만든 회원이다. 조회한 친구에게는 내 인증이 아니고, 작성자 본인이 조회하면 내 인증이다.
+                page.path("authorNickname").asString() shouldBe "owner"
+                page.path("isMine").asBoolean() shouldBe false
+                val ownerPage = data(getPage(verificationPath(promiseId), owner.id))
+                ownerPage.path("authorNickname").asString() shouldBe "owner"
+                ownerPage.path("isMine").asBoolean() shouldBe true
 
                 val record = page.path("records")[0]
                 record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAtUtc", "authorLocalDate", "cheers")
@@ -402,6 +483,39 @@ class VerificationControllerTest(
                 val lastPage = data(getPage(verificationPath(promiseId), owner.id, secondPage.path("nextCursor").asString(), "2"))
                 recordIds(lastPage) shouldBe expectedIds.drop(4)
                 lastPage.path("nextCursor").isNull shouldBe true
+            }
+
+            test("페이지와 관계없이 삭제되지 않은 이 공약의 전체 인증 수를 반환하고 인증이 없으면 0이다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val groupId = group(owner, friend)
+                val promiseId = createRecordQueryPromise(groupId, owner.id)
+                val emptyPage = data(getPage(verificationPath(promiseId), friend.id))
+                emptyPage.path("verificationCount").asLong() shouldBe 0L
+                emptyPage.path("authorNickname").asString() shouldBe "owner"
+                emptyPage.path("isMine").asBoolean() shouldBe false
+                emptyPage.path("records").size() shouldBe 0
+
+                val verificationIds = (1..4).map { verification(promiseId) }
+                transaction.executeWithoutResult {
+                    val deletedVerification = entityManager.find(Verification::class.java, verificationIds.first())
+                    entityManager.remove(deletedVerification)
+                }
+                verification(createRecordQueryPromise(groupId, friend.id))
+
+                // 다른 공약의 인증과 이 공약의 인증에 달린 응원은 전체 인증 수에 더하지 않는다.
+                cheer(friend.id, verificationIds.last(), CheerType.CHEER_UP)
+
+                val firstPage = data(getPage(verificationPath(promiseId), friend.id, size = "2"))
+                firstPage.path("records").size() shouldBe 2
+                firstPage.path("verificationCount").asLong() shouldBe 3L
+
+                val nextCursor = firstPage.path("nextCursor").asString()
+                val lastPage = data(getPage(verificationPath(promiseId), friend.id, nextCursor, size = "2"))
+                lastPage.path("authorNickname").asString() shouldBe "owner"
+                lastPage.path("isMine").asBoolean() shouldBe false
+                lastPage.path("records").size() shouldBe 1
+                lastPage.path("verificationCount").asLong() shouldBe 3L
             }
 
             test("size를 생략하면 20건을 읽고 1건부터 100건까지 요청할 수 있다") {
@@ -635,8 +749,8 @@ class VerificationControllerTest(
                     }
                 }
 
-                // 회원 확인 1회와 접근 권한 확인 1회 외에 인증과 응원 조회는 1회다.
-                val promisePage = withQueryCount(3) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
+                // 회원 확인 1회와 접근 권한 확인 1회 외에 인증과 응원 조회 1회, 전체 인증 수 조회 1회다.
+                val promisePage = withQueryCount(4) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
                 promisePage.status shouldBe 200
                 val records = data(promisePage).path("records")
                 records.size() shouldBe 2
@@ -1307,11 +1421,21 @@ class VerificationControllerTest(
         startsOn: LocalDate = today,
         endsOn: LocalDate = startsOn.plusDays(6),
         verificationMethods: Set<VerificationMethod> = setOf(VerificationMethod.TEXT),
+        dailyTargetCount: Int = 1,
+        weeklyTargetDays: Int = 7,
     ): String {
         return transaction.execute {
             val membership = entityManager.createQuery("from GroupMember where groupId = :groupId and userId = :userId", GroupMember::class.java)
                 .setParameter("groupId", groupId).setParameter("userId", userId).singleResult
-            val promise = promiseFixture(membership.id, "책 읽기", startsOn, endsOn, verificationMethods = verificationMethods)
+            val promise = promiseFixture(
+                membership.id,
+                "책 읽기",
+                startsOn,
+                endsOn,
+                weeklyTargetDays,
+                dailyTargetCount,
+                verificationMethods = verificationMethods,
+            )
             entityManager.persist(promise)
             promise.id
         }

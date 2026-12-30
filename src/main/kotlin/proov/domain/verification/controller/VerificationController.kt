@@ -34,7 +34,7 @@ class VerificationController(
 ) {
     @Operation(
         summary = "공약 인증 등록 API",
-        description = "내 공약에 글 인증을 남깁니다. 인증 방식으로 글만 고른 공약에만 등록할 수 있고, 아니면 400 VERIFICATION_METHOD_MISMATCH로 응답합니다. 공약 기간은 회원 시간대의 오늘 날짜로 확인하고, 기간 밖이면 409 VERIFICATION_OUTSIDE_PROMISE_PERIOD로 응답합니다. 같은 날 여러 번 인증할 수 있으며 첫 인증이면 온보딩을 완료합니다.",
+        description = "내 공약에 글 인증을 남깁니다. 인증 방식으로 글만 고른 공약에만 등록할 수 있고, 아니면 400 VERIFICATION_METHOD_MISMATCH로 응답합니다. 공약 기간은 회원 시간대의 오늘 날짜로 확인하고, 기간 밖이면 409 VERIFICATION_OUTSIDE_PROMISE_PERIOD로 응답합니다. 같은 날 여러 번 인증할 수 있으며 첫 인증이면 온보딩을 완료합니다. 오늘 인증 수에는 초과 인증도 포함합니다. 등록 전후의 공약 달성률은 하루 목표와 주간 목표 일수까지만 인정해 전체 기간 기준으로 계산합니다.",
     )
     @PostMapping("/promises/{promiseId}/verifications")
     fun createVerification(
@@ -49,7 +49,7 @@ class VerificationController(
 
     @Operation(
         summary = "공약 인증 내역 조회 API",
-        description = "같은 모임의 현재 참여자가 공약의 인증을 최근에 남긴 순서로 조회합니다. 인증마다 받은 응원의 유형별 건수를 함께 반환합니다. nextCursor는 이 페이지 마지막 인증의 ID이며, 다음 페이지는 그 값을 cursor로 보내 요청합니다.",
+        description = "같은 모임의 현재 참여자가 공약의 인증을 최근에 남긴 순서로 조회합니다. 공약 작성자의 닉네임과 내 인증 여부, 삭제되지 않은 전체 인증 수를 함께 반환합니다. 각 인증에는 받은 응원의 유형별 건수가 포함됩니다. nextCursor는 이 페이지 마지막 인증의 ID이며, 다음 페이지는 그 값을 cursor로 보내 요청합니다.",
     )
     @GetMapping("/promises/{promiseId}/verifications")
     fun getPromiseVerifications(

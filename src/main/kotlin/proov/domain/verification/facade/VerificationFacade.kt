@@ -51,7 +51,14 @@ class VerificationFacade(
             userService.completeOnboarding(userId)
         }
 
-        return VerificationCreatedResponse.from(verification)
+        // 공약을 잠근 채 방금 저장한 인증까지 날짜별로 센다. 동시에 등록해도 등록 전후 달성률이 한 건씩 이어진다.
+        val dailyVerificationCounts = verificationService.getDailyVerificationCounts(
+            promise.id,
+            promise.startsOn,
+            promise.endsOn,
+        )
+
+        return VerificationCreatedResponse.of(verification, promise, dailyVerificationCounts)
     }
 
     // 공약 인증 내역 조회다. 회원과 조회 권한을 확인한 뒤 한 페이지를 읽는다. 읽기만 하므로 행을 잠그지 않는다.
@@ -63,9 +70,13 @@ class VerificationFacade(
         userService.getById(userId)
 
         // 같은 모임의 현재 참여자만 볼 수 있다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
-        promiseService.validatePromiseViewer(userId, command.promiseId)
+        val promiseAuthor = promiseService.getPromiseAuthor(userId, command.promiseId)
+        val verificationPage = verificationService.getPromiseVerifications(command)
 
-        return PromiseVerificationListResponse.from(verificationService.getPromiseVerifications(command))
+        // 응원과 함께 조회한 현재 페이지의 크기로는 전체 인증 수를 알 수 없어 공약 ID로 따로 센다.
+        val verificationCount = verificationService.countPromiseVerifications(command.promiseId)
+
+        return PromiseVerificationListResponse.from(promiseAuthor, userId, verificationCount, verificationPage)
     }
 
     // 나의 인증 기록 조회다. 공약 묶음의 머리 정보와 공약별 최신 인증을 한 번씩 읽어 조립한다.

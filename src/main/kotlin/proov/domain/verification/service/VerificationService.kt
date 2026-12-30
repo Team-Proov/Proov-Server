@@ -115,6 +115,13 @@ class VerificationService(
         return CursorPage.of(fetchedVerifications, command.size) { it.verificationId }
     }
 
+    // 공약에 실제로 남긴 인증을 모두 센다. 달성률 목표를 넘긴 인증과 다른 페이지의 인증도 포함한다.
+    fun countPromiseVerifications(
+        promiseId: String,
+    ): Long {
+        return verificationRepository.countByPromiseId(promiseId)
+    }
+
     // 나의 인증 기록에서 공약 묶음의 머리 정보 한 페이지다. 내가 인증을 남긴 공약을 최근에 인증한 순서로 읽는다.
     fun getMyPromiseSummaries(
         userId: String,

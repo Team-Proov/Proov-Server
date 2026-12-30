@@ -8,11 +8,11 @@ import com.querydsl.jpa.JPQLQuery
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.GroupPromiseProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.projection.QGroupMemberProfileProjection
-import proov.domain.group.dto.projection.QGroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.QGroupPromiseProjection
 import proov.domain.group.dto.projection.QGroupVerificationRecordProjection
 import proov.domain.group.dto.projection.QJoinedGroupSummaryProjection
 import proov.domain.group.entity.Group
@@ -21,6 +21,8 @@ import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
 import proov.domain.group.enums.GroupMemberRole
 import proov.domain.group.enums.GroupStatus
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
+import proov.domain.promise.dto.projection.QPromiseDailyVerificationCountProjection
 import proov.domain.promise.entity.QPromise.Companion.promise
 import proov.domain.user.entity.QUser
 import proov.domain.user.entity.QUser.Companion.user
@@ -103,46 +105,68 @@ class GroupRepositoryCustomImpl(
     }
 
     // 여러 모임의 공약을 한 번에 읽는다. 참여를 조인해 모임을 나간 회원의 공약은 포함하지 않는다.
-    override fun findGroupPromiseAchievements(
+    override fun findGroupPromises(
         groupIds: List<String>,
-    ): List<GroupPromiseAchievementProjection> {
-        return promiseAchievementQuery()
+    ): List<GroupPromiseProjection> {
+        return groupPromiseQuery()
             // 모임 목록과 상세, 내 공약 탭은 응원 여부를 쓰지 않아 묻지 않는다.
-            .select(achievementProjection(Expressions.FALSE))
+            .select(groupPromiseProjection(Expressions.FALSE))
             .where(groupMember.groupId.`in`(groupIds))
             .fetch()
     }
 
     // 친구 공약 카드를 응원 버튼 상태까지 한 번에 읽는다.
-    // 직접 응원은 (보낸 사람, 공약, 날짜)가 유니크해 조인해도 인증 수가 늘지 않는다.
-    override fun findFriendPromiseCards(
+    // 조회한 회원이 오늘 보낸 직접 응원을 조인해 공약마다 세므로 공약 단위로 묶는다.
+    override fun findFriendPromises(
         groupId: String,
         viewerUserId: String,
         cheerDate: LocalDate,
-    ): List<GroupPromiseAchievementProjection> {
-        return promiseAchievementQuery()
+    ): List<GroupPromiseProjection> {
+        return groupPromiseQuery()
             .leftJoin(cheer).on(
                 cheer.promiseId.eq(promise.id),
                 cheer.senderUserId.eq(viewerUserId),
                 cheer.promiseCheerDate.eq(cheerDate),
             )
-            .select(achievementProjection(cheer.id.count().gt(0L)))
+            .select(groupPromiseProjection(cheer.id.count().gt(0L)))
             .where(
                 groupMember.groupId.eq(groupId),
                 groupMember.userId.ne(viewerUserId),
             )
+            .groupBy(promise.id, groupMember.groupId, user.nickname)
             .fetch()
     }
 
-    override fun findMyPromiseAchievements(
+    override fun findMyPromises(
         groupId: String,
         viewerUserId: String,
-    ): List<GroupPromiseAchievementProjection> {
-        return promiseAchievementQuery()
-            .select(achievementProjection(Expressions.FALSE))
+    ): List<GroupPromiseProjection> {
+        return groupPromiseQuery()
+            .select(groupPromiseProjection(Expressions.FALSE))
             .where(
                 groupMember.groupId.eq(groupId),
                 groupMember.userId.eq(viewerUserId),
+            )
+            .fetch()
+    }
+
+    // (promise_id, author_local_date) 인덱스로 공약별 인증만 읽어 날짜마다 센다. 한 행이 공약 하나의 하루다.
+    override fun countDailyVerifications(
+        promiseIds: List<String>,
+    ): List<PromiseDailyVerificationCountProjection> {
+        return queryFactory
+            .select(
+                QPromiseDailyVerificationCountProjection(
+                    verification.promiseId,
+                    verification.authorLocalDate,
+                    verification.id.count(),
+                ),
+            )
+            .from(verification)
+            .where(verification.promiseId.`in`(promiseIds))
+            .groupBy(
+                verification.promiseId,
+                verification.authorLocalDate,
             )
             .fetch()
     }
@@ -211,22 +235,20 @@ class GroupRepositoryCustomImpl(
             .groupBy(group.id, viewerMember.id)
     }
 
-    // 공약마다 작성자와 인증 수를 묶어 최신 생성순으로 읽는 공통 부분이다.
-    private fun promiseAchievementQuery(): JPQLQuery<*> {
+    // 공약과 작성자를 최신 생성순으로 읽는 공통 부분이다. 달성률에 쓰는 인증은 countDailyVerifications로 따로 읽는다.
+    private fun groupPromiseQuery(): JPQLQuery<*> {
         return queryFactory.from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(user).on(user.id.eq(groupMember.userId))
-            .leftJoin(verification).on(verification.promiseId.eq(promise.id))
-            .groupBy(promise.id, groupMember.groupId, user.nickname)
             .orderBy(
                 promise.id.desc(),
             )
     }
 
-    private fun achievementProjection(
+    private fun groupPromiseProjection(
         cheeredToday: Expression<Boolean>,
-    ): QGroupPromiseAchievementProjection {
-        return QGroupPromiseAchievementProjection(
+    ): QGroupPromiseProjection {
+        return QGroupPromiseProjection(
             groupMember.groupId,
             promise.id,
             promise.groupMemberId,
@@ -236,7 +258,6 @@ class GroupRepositoryCustomImpl(
             promise.startsOn,
             promise.endsOn,
             user.nickname,
-            verification.id.count(),
             cheeredToday,
         )
     }
