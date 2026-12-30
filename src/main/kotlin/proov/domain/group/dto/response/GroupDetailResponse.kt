@@ -1,8 +1,8 @@
 package proov.domain.group.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
+import proov.domain.group.dto.GroupPromiseAchievementResult
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.enums.GroupMemberRole
 import java.time.Instant
@@ -21,8 +21,8 @@ class GroupDetailResponse private constructor(
     @field:Schema(description = "현재 참여 인원. 모임장 포함")
     val currentMemberCount: Long,
 
-    @field:Schema(description = "모임 목록과 같은 모임 평균 달성률. 공약이 없으면 0")
-    val averageAchievementRate: Int,
+    @field:Schema(description = "모임 목록과 같은 모임 평균 달성률. 공약이 없으면 0, 종료된 모임은 null")
+    val averageAchievementRate: Int?,
 
     @field:Schema(description = "모임 종료 일시. 진행 중인 모임은 null")
     val endedAt: Instant?,
@@ -40,15 +40,22 @@ class GroupDetailResponse private constructor(
         fun from(
             groupSummary: JoinedGroupSummaryProjection,
             members: List<GroupMemberProfileProjection>,
-            promises: List<GroupPromiseAchievementProjection>,
+            promiseAchievements: List<GroupPromiseAchievementResult>,
         ): GroupDetailResponse {
+            // 종료된 모임은 인증과 응원 기록만 보여 주고 달성률은 제공하지 않는다.
+            val averageAchievementRate = if (groupSummary.endedAt == null) {
+                GroupPromiseAchievementResult.averageAchievementRate(promiseAchievements)
+            } else {
+                null
+            }
+
             return GroupDetailResponse(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
                 ownerNickname = groupSummary.ownerNickname,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,
-                averageAchievementRate = GroupPromiseAchievementProjection.averageAchievementRate(promises),
+                averageAchievementRate = averageAchievementRate,
                 endedAt = groupSummary.endedAt,
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,

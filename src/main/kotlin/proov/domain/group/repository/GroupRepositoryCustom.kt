@@ -1,11 +1,12 @@
 package proov.domain.group.repository
 
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
-import proov.domain.group.dto.projection.GroupPromiseAchievementProjection
+import proov.domain.group.dto.projection.GroupPromiseProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.entity.Group
 import proov.domain.group.enums.GroupStatus
+import proov.domain.promise.dto.projection.PromiseDailyVerificationCountProjection
 import java.time.Instant
 import java.time.LocalDate
 
@@ -29,20 +30,25 @@ interface GroupRepositoryCustom {
         groupId: String,
     ): List<GroupMemberProfileProjection>
 
-    fun findGroupPromiseAchievements(
+    fun findGroupPromises(
         groupIds: List<String>,
-    ): List<GroupPromiseAchievementProjection>
+    ): List<GroupPromiseProjection>
 
-    fun findFriendPromiseCards(
+    fun findFriendPromises(
         groupId: String,
         viewerUserId: String,
         cheerDate: LocalDate,
-    ): List<GroupPromiseAchievementProjection>
+    ): List<GroupPromiseProjection>
 
-    fun findMyPromiseAchievements(
+    fun findMyPromises(
         groupId: String,
         viewerUserId: String,
-    ): List<GroupPromiseAchievementProjection>
+    ): List<GroupPromiseProjection>
+
+    // 여러 공약의 인증을 공약과 작성자 날짜별 개수로 읽는다. 달성률에 하루 목표와 주간 목표 상한을 적용하는 데 쓴다.
+    fun countDailyVerifications(
+        promiseIds: List<String>,
+    ): List<PromiseDailyVerificationCountProjection>
 
     fun findGroupVerifications(
         groupId: String,
