@@ -49,7 +49,7 @@ class VerificationController(
 
     @Operation(
         summary = "공약 인증 내역 조회 API",
-        description = "같은 모임의 현재 참여자가 공약의 인증을 최근에 남긴 순서로 조회합니다. 인증마다 받은 응원의 유형별 건수를 함께 반환합니다. nextCursor는 이 페이지 마지막 인증의 ID이며, 다음 페이지는 그 값을 cursor로 보내 요청합니다.",
+        description = "같은 모임의 현재 참여자가 공약의 인증을 최근에 남긴 순서로 조회합니다. 공약 작성자의 닉네임과 내 인증 여부, 삭제되지 않은 전체 인증 수를 함께 반환합니다. 각 인증에는 받은 응원의 유형별 건수가 포함됩니다. nextCursor는 이 페이지 마지막 인증의 ID이며, 다음 페이지는 그 값을 cursor로 보내 요청합니다.",
     )
     @GetMapping("/promises/{promiseId}/verifications")
     fun getPromiseVerifications(

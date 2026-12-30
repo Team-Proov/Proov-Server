@@ -8,6 +8,8 @@ import com.querydsl.core.types.Expression
 import com.querydsl.core.types.dsl.Expressions
 import com.querydsl.core.types.dsl.StringPath
 import com.querydsl.core.types.dsl.BooleanExpression
+import proov.domain.promise.dto.projection.PromiseAuthorProjection
+import proov.domain.promise.dto.projection.QPromiseAuthorProjection
 import proov.domain.promise.dto.projection.PromiseDeletionPreviewProjection
 import proov.domain.promise.dto.projection.PromiseDetailProjection
 import proov.domain.promise.dto.projection.PromiseSummaryProjection
@@ -121,14 +123,19 @@ class PromiseRepositoryCustomImpl(
         promiseId: String,
         viewerUserId: String,
     ): String? {
-        val viewerMembership = QGroupMember("viewerMembership")
+        return viewablePromiseQuery(promiseId, viewerUserId)
+            .select(group.id)
+            .fetchOne()
+    }
 
-        return queryFactory.select(group.id)
-            .from(promise)
-            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
-            .join(group).on(group.id.eq(groupMember.groupId))
-            .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerUserId))
-            .where(promise.id.eq(promiseId))
+    // 조회자가 같은 모임의 현재 참여자일 때만 공약 작성자의 회원 ID와 닉네임을 한 번의 조회로 읽는다.
+    override fun findAuthorByPromiseIdAndViewerId(
+        promiseId: String,
+        viewerId: String,
+    ): PromiseAuthorProjection? {
+        return viewablePromiseQuery(promiseId, viewerId)
+            .join(user).on(user.id.eq(groupMember.userId))
+            .select(QPromiseAuthorProjection(user.id, user.nickname))
             .fetchOne()
     }
 
@@ -358,5 +365,19 @@ class PromiseRepositoryCustomImpl(
             .exists()
 
         return cheer.senderUserId.eq(userId).and(isOtherGroupMemberPromise)
+    }
+
+    // 모임 ID와 작성자 조회에 같은 참여 조건을 쓴다. 모임이 종료돼도 현재 참여자는 인증 내역을 볼 수 있다.
+    private fun viewablePromiseQuery(
+        promiseId: String,
+        viewerUserId: String,
+    ): JPQLQuery<*> {
+        val viewerMembership = QGroupMember("viewerMembership")
+
+        return queryFactory.from(promise)
+            .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
+            .join(group).on(group.id.eq(groupMember.groupId))
+            .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerUserId))
+            .where(promise.id.eq(promiseId))
     }
 }

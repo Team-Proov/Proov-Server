@@ -442,9 +442,18 @@ class VerificationControllerTest(
                 val response = getPage(verificationPath(promiseId), friend.id)
                 response.status shouldBe 200
                 val page = data(response)
-                page.properties().map { it.key }.toSet() shouldBe setOf("records", "nextCursor")
+                page.properties().map { it.key }.toSet() shouldBe setOf(
+                    "authorNickname", "isMine", "verificationCount", "records", "nextCursor",
+                )
                 page.path("nextCursor").isNull shouldBe true
                 recordIds(page) shouldBe listOf(newerVerificationId, olderVerificationId)
+
+                // 작성자는 공약을 만든 회원이다. 조회한 친구에게는 내 인증이 아니고, 작성자 본인이 조회하면 내 인증이다.
+                page.path("authorNickname").asString() shouldBe "owner"
+                page.path("isMine").asBoolean() shouldBe false
+                val ownerPage = data(getPage(verificationPath(promiseId), owner.id))
+                ownerPage.path("authorNickname").asString() shouldBe "owner"
+                ownerPage.path("isMine").asBoolean() shouldBe true
 
                 val record = page.path("records")[0]
                 record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAtUtc", "authorLocalDate", "cheers")
@@ -474,6 +483,39 @@ class VerificationControllerTest(
                 val lastPage = data(getPage(verificationPath(promiseId), owner.id, secondPage.path("nextCursor").asString(), "2"))
                 recordIds(lastPage) shouldBe expectedIds.drop(4)
                 lastPage.path("nextCursor").isNull shouldBe true
+            }
+
+            test("페이지와 관계없이 삭제되지 않은 이 공약의 전체 인증 수를 반환하고 인증이 없으면 0이다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val groupId = group(owner, friend)
+                val promiseId = createRecordQueryPromise(groupId, owner.id)
+                val emptyPage = data(getPage(verificationPath(promiseId), friend.id))
+                emptyPage.path("verificationCount").asLong() shouldBe 0L
+                emptyPage.path("authorNickname").asString() shouldBe "owner"
+                emptyPage.path("isMine").asBoolean() shouldBe false
+                emptyPage.path("records").size() shouldBe 0
+
+                val verificationIds = (1..4).map { verification(promiseId) }
+                transaction.executeWithoutResult {
+                    val deletedVerification = entityManager.find(Verification::class.java, verificationIds.first())
+                    entityManager.remove(deletedVerification)
+                }
+                verification(createRecordQueryPromise(groupId, friend.id))
+
+                // 다른 공약의 인증과 이 공약의 인증에 달린 응원은 전체 인증 수에 더하지 않는다.
+                cheer(friend.id, verificationIds.last(), CheerType.CHEER_UP)
+
+                val firstPage = data(getPage(verificationPath(promiseId), friend.id, size = "2"))
+                firstPage.path("records").size() shouldBe 2
+                firstPage.path("verificationCount").asLong() shouldBe 3L
+
+                val nextCursor = firstPage.path("nextCursor").asString()
+                val lastPage = data(getPage(verificationPath(promiseId), friend.id, nextCursor, size = "2"))
+                lastPage.path("authorNickname").asString() shouldBe "owner"
+                lastPage.path("isMine").asBoolean() shouldBe false
+                lastPage.path("records").size() shouldBe 1
+                lastPage.path("verificationCount").asLong() shouldBe 3L
             }
 
             test("size를 생략하면 20건을 읽고 1건부터 100건까지 요청할 수 있다") {
@@ -707,8 +749,8 @@ class VerificationControllerTest(
                     }
                 }
 
-                // 회원 확인 1회와 접근 권한 확인 1회 외에 인증과 응원 조회는 1회다.
-                val promisePage = withQueryCount(3) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
+                // 회원 확인 1회와 접근 권한 확인 1회 외에 인증과 응원 조회 1회, 전체 인증 수 조회 1회다.
+                val promisePage = withQueryCount(4) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
                 promisePage.status shouldBe 200
                 val records = data(promisePage).path("records")
                 records.size() shouldBe 2
