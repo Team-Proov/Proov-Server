@@ -7,10 +7,12 @@ import proov.domain.group.dto.GroupPromiseAchievementResult
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
+import proov.domain.group.dto.command.GetMyGroupsCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
+import proov.domain.group.dto.projection.JoinedGroupCountsProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupJoinRejectedResponse
@@ -228,11 +230,25 @@ class GroupService(
         }
     }
 
+    // 마지막 모임 뒤가 더 있는지 알 수 있게 한 건을 더 읽는다.
     fun getJoinedGroupSummaries(
         userId: String,
-        status: GroupStatus,
-    ): List<JoinedGroupSummaryProjection> {
-        return groupRepository.findJoinedGroupSummaries(userId, status)
+        command: GetMyGroupsCommand,
+    ): CursorPage<JoinedGroupSummaryProjection> {
+        val groupSummaries = groupRepository.findJoinedGroupSummaries(
+            userId,
+            command.status,
+            command.cursor,
+            limit = command.size + 1,
+        )
+
+        return CursorPage.of(groupSummaries, command.size) { it.myGroupMemberId }
+    }
+
+    fun countJoinedGroups(
+        userId: String,
+    ): JoinedGroupCountsProjection {
+        return groupRepository.countJoinedGroups(userId)
     }
 
     fun getJoinedGroupSummary(

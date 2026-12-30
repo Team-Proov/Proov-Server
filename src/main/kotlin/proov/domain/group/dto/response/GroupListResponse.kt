@@ -2,25 +2,42 @@ package proov.domain.group.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
 import proov.domain.group.dto.GroupPromiseAchievementResult
+import proov.domain.group.dto.projection.JoinedGroupCountsProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
+import proov.global.common.pagination.CursorPage
 import java.time.Instant
 
+// 선택한 탭의 모임 카드 한 페이지다.
 class GroupListResponse private constructor(
+    @field:Schema(description = "참여 중인 진행 중 모임 전체 수. 조회한 탭과 페이지에 관계없이 같은 값")
+    val ongoingGroupCount: Long,
+
+    @field:Schema(description = "참여 중인 종료된 모임 전체 수. 조회한 탭과 페이지에 관계없이 같은 값")
+    val endedGroupCount: Long,
     val groups: List<GroupSummary>,
+
+    @field:Schema(description = "같은 탭의 다음 조회에 사용할 마지막 참여 ID. 마지막 페이지면 null")
+    val nextCursor: String?,
 ) {
     companion object {
         fun from(
-            summaries: List<JoinedGroupSummaryProjection>,
+            page: CursorPage<JoinedGroupSummaryProjection>,
+            groupCounts: JoinedGroupCountsProjection,
             promiseAchievements: List<GroupPromiseAchievementResult>,
         ): GroupListResponse {
             val achievementsByGroupId = promiseAchievements.groupBy { it.promise.groupId }
-            val groups = summaries.map { groupSummary ->
+            val groups = page.items.map { groupSummary ->
                 val groupAchievements = achievementsByGroupId[groupSummary.groupId].orEmpty()
 
                 GroupSummary.from(groupSummary, groupAchievements)
             }
 
-            return GroupListResponse(groups)
+            return GroupListResponse(
+                ongoingGroupCount = groupCounts.ongoingGroupCount,
+                endedGroupCount = groupCounts.endedGroupCount,
+                groups = groups,
+                nextCursor = page.nextCursor,
+            )
         }
     }
 

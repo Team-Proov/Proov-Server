@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
+import proov.domain.group.dto.command.GetMyGroupsCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
@@ -61,22 +62,25 @@ class GroupFacade(
         return groupService.join(userId, command)
     }
 
+    // 모임 목록의 한 페이지를 조회하고, 화면에 표시할 진행 중 모임만 달성률을 계산한다.
     @Transactional(readOnly = true)
     fun getMyGroups(
         userId: String,
-        status: GroupStatus,
+        command: GetMyGroupsCommand,
     ): GroupListResponse {
         userService.getById(userId)
+        val page = groupService.getJoinedGroupSummaries(userId, command)
 
-        // 먼저 현재 참여한 모임을 고른다. 참여 모임이 없으면 공약 조회도 보내지 않는다.
-        val groupSummaries = groupService.getJoinedGroupSummaries(userId, status)
-        // 종료된 모임 탭은 달성률을 보여 주지 않으므로 공약과 인증 수를 읽지 않는다.
-        val promiseAchievements = when (status) {
-            GroupStatus.ONGOING -> groupService.getGroupPromiseAchievements(groupSummaries.map { it.groupId })
+        // 선택하지 않은 탭에도 개수가 보이므로 두 탭의 모임 수를 함께 센다.
+        val groupCounts = groupService.countJoinedGroups(userId)
+
+        // 다음 페이지 유무를 확인하기 위해 더 읽은 모임과 종료된 모임은 집계하지 않는다.
+        val promiseAchievements = when (command.status) {
+            GroupStatus.ONGOING -> groupService.getGroupPromiseAchievements(page.items.map { it.groupId })
             GroupStatus.ENDED -> emptyList()
         }
 
-        return GroupListResponse.from(groupSummaries, promiseAchievements)
+        return GroupListResponse.from(page, groupCounts, promiseAchievements)
     }
 
     @Transactional(readOnly = true)

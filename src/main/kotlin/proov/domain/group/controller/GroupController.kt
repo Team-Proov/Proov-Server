@@ -12,11 +12,11 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
-import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.group.dto.request.CreateGroupRequest
 import proov.domain.group.dto.request.GetGroupVerificationsRequest
 import proov.domain.group.dto.request.GetInviteCodeInfoRequest
+import proov.domain.group.dto.request.GetMyGroupsRequest
 import proov.domain.group.dto.request.JoinGroupRequest
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
@@ -25,7 +25,6 @@ import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
-import proov.domain.group.enums.GroupStatus
 import proov.domain.group.facade.GroupFacade
 import proov.global.common.response.ApiResponse
 
@@ -84,14 +83,16 @@ class GroupController(
 
     @Operation(
         summary = "내 모임 목록 조회 API",
-        description = "현재 참여 중인 모임을 모두 반환합니다. ONGOING은 참여 최신순, ENDED는 종료 최신순이며 기본값은 ONGOING입니다.",
+        description = "ONGOING(기본)은 최근 참여순, ENDED는 최근 종료순입니다. 기본 20개, 최대 100개입니다. 같은 탭에서 nextCursor를 cursor로 보내면 이어서 조회하고, nextCursor가 null이면 마지막 페이지입니다. 두 탭에 표시할 모임 수(ongoingGroupCount, endedGroupCount)는 어느 탭을 조회해도 함께 반환합니다.",
     )
     @GetMapping
     fun getMyGroups(
         @AuthenticationPrincipal(expression = "subject") userId: String,
-        @RequestParam(defaultValue = "ONGOING") status: GroupStatus,
+        @Valid request: GetMyGroupsRequest,
     ): ResponseEntity<ApiResponse<GroupListResponse>> {
-        return ApiResponse.ok(groupFacade.getMyGroups(userId, status))
+        val command = request.toCommand()
+
+        return ApiResponse.ok(groupFacade.getMyGroups(userId, command))
     }
 
     @Operation(

@@ -2,20 +2,25 @@ package proov.domain.group.repository
 
 import com.querydsl.core.types.Expression
 import com.querydsl.core.types.OrderSpecifier
+import com.querydsl.core.types.dsl.BooleanExpression
 import com.querydsl.core.types.dsl.CaseBuilder
 import com.querydsl.core.types.dsl.Expressions
+import com.querydsl.jpa.JPAExpressions
 import com.querydsl.jpa.JPQLQuery
 import com.querydsl.jpa.JPQLQueryFactory
 import proov.domain.cheer.entity.QCheer.Companion.cheer
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
+import proov.domain.group.dto.projection.JoinedGroupCountsProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.projection.QGroupMemberProfileProjection
 import proov.domain.group.dto.projection.QGroupPromiseProjection
 import proov.domain.group.dto.projection.QGroupVerificationRecordProjection
+import proov.domain.group.dto.projection.QJoinedGroupCountsProjection
 import proov.domain.group.dto.projection.QJoinedGroupSummaryProjection
 import proov.domain.group.entity.Group
+import proov.domain.group.entity.QGroup
 import proov.domain.group.entity.QGroup.Companion.group
 import proov.domain.group.entity.QGroupMember
 import proov.domain.group.entity.QGroupMember.Companion.groupMember
@@ -35,29 +40,58 @@ class GroupRepositoryCustomImpl(
     private val queryFactory: JPQLQueryFactory,
 ) : GroupRepositoryCustom {
     private val viewerMember = QGroupMember("viewerMember")
+    private val cursorMember = QGroupMember("cursorMember")
+    private val cursorGroup = QGroup("cursorGroup")
     private val owner = QUser("owner")
 
     // 진행 중인 모임은 내가 만들거나 참가한 시각, 종료된 모임은 종료 시각이 최근인 것부터 읽는다.
     override fun findJoinedGroupSummaries(
         viewerUserId: String,
         status: GroupStatus,
+        cursor: String?,
+        limit: Int,
     ): List<JoinedGroupSummaryProjection> {
-        return when (status) {
+        val query = when (status) {
             GroupStatus.ONGOING -> joinedGroupSummaryQuery(viewerUserId)
-                .where(group.endedAt.isNull)
-                .orderBy(
-                    viewerMember.id.desc(),
+                .where(
+                    group.endedAt.isNull,
+                    cursor?.let { viewerMember.id.lt(it) },
                 )
-                .fetch()
 
             GroupStatus.ENDED -> joinedGroupSummaryQuery(viewerUserId)
-                .where(group.endedAt.isNotNull)
+                .where(
+                    group.endedAt.isNotNull,
+                    cursor?.let { endedBefore(it) },
+                )
                 .orderBy(
                     group.endedAt.desc(),
-                    group.id.desc(),
                 )
-                .fetch()
         }
+
+        return query.orderBy(viewerMember.id.desc())
+            .limit(limit.toLong())
+            .fetch()
+    }
+
+    // 회원의 참여는 모임마다 한 건이라 참여를 센 값이 모임 수다. 나간 모임과 삭제된 모임은 엔티티의 삭제 조건으로 빠진다.
+    override fun countJoinedGroups(
+        userId: String,
+    ): JoinedGroupCountsProjection {
+        // endedAt이 null인 진행 중 모임은 세지 않으므로 종료된 모임 수가 된다.
+        val endedGroupCount = group.endedAt.count()
+
+        return requireNotNull(
+            queryFactory.select(
+                QJoinedGroupCountsProjection(
+                    group.id.count().subtract(endedGroupCount),
+                    endedGroupCount,
+                ),
+            )
+                .from(groupMember)
+                .join(group).on(group.id.eq(groupMember.groupId))
+                .where(groupMember.userId.eq(userId))
+                .fetchOne(),
+        ) { "그룹 없는 집계는 항상 한 행을 반환합니다." }
     }
 
     // 참여 확인과 모임 정보를 한 SELECT로 읽는다. 참여하지 않은 모임과 없는 모임은 똑같이 결과가 없다.
@@ -204,6 +238,19 @@ class GroupRepositoryCustomImpl(
             .orderBy(verification.id.desc())
             .limit(limit.toLong())
             .fetch()
+    }
+
+    // 커서가 가리키는 모임보다 먼저 종료된 모임을 고른다. 종료 시각이 같으면 목록 순서대로 참여 ID를 비교한다.
+    private fun endedBefore(
+        cursor: String,
+    ): BooleanExpression {
+        val cursorEndedAt = JPAExpressions.select(cursorGroup.endedAt)
+            .from(cursorMember)
+            .join(cursorGroup).on(cursorGroup.id.eq(cursorMember.groupId))
+            .where(cursorMember.id.eq(cursor))
+
+        return group.endedAt.lt(cursorEndedAt)
+            .or(group.endedAt.eq(cursorEndedAt).and(viewerMember.id.lt(cursor)))
     }
 
     // 조회한 회원의 현재 참여에서 출발해 모임을 읽고, 같은 모임의 참여 행으로 현재 인원과 모임장 닉네임을 함께 구한다.
