@@ -3,6 +3,7 @@ package proov.domain.group.repository
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
+import proov.domain.group.dto.projection.JoinedGroupCountsProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.entity.Group
 import proov.domain.group.enums.GroupStatus
@@ -18,6 +19,11 @@ interface GroupRepositoryCustom {
         cursor: String?,
         limit: Int,
     ): List<JoinedGroupSummaryProjection>
+
+    // 회원이 지금 참여 중인 모임을 진행 중과 종료로 나눠 한 번에 센다.
+    fun countJoinedGroups(
+        userId: String,
+    ): JoinedGroupCountsProjection
 
     fun findJoinedGroupSummary(
         viewerUserId: String,

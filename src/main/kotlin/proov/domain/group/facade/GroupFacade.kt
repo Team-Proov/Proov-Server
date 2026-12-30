@@ -71,13 +71,16 @@ class GroupFacade(
         userService.getById(userId)
         val page = groupService.getJoinedGroupSummaries(userId, command)
 
+        // 선택하지 않은 탭에도 개수가 보이므로 두 탭의 모임 수를 함께 센다.
+        val groupCounts = groupService.countJoinedGroups(userId)
+
         // 다음 페이지 유무를 확인하기 위해 더 읽은 모임과 종료된 모임은 집계하지 않는다.
         val promiseAchievements = when (command.status) {
             GroupStatus.ONGOING -> groupService.getGroupPromiseAchievements(page.items.map { it.groupId })
             GroupStatus.ENDED -> emptyList()
         }
 
-        return GroupListResponse.from(page, promiseAchievements)
+        return GroupListResponse.from(page, groupCounts, promiseAchievements)
     }
 
     @Transactional(readOnly = true)

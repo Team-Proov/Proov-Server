@@ -12,6 +12,7 @@ import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.GroupPromiseProjection
 import proov.domain.group.dto.projection.GroupVerificationRecordProjection
+import proov.domain.group.dto.projection.JoinedGroupCountsProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupJoinRejectedResponse
@@ -242,6 +243,12 @@ class GroupService(
         )
 
         return CursorPage.of(groupSummaries, command.size) { it.myGroupMemberId }
+    }
+
+    fun countJoinedGroups(
+        userId: String,
+    ): JoinedGroupCountsProjection {
+        return groupRepository.countJoinedGroups(userId)
     }
 
     fun getJoinedGroupSummary(
