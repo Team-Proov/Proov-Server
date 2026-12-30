@@ -63,9 +63,13 @@ class VerificationFacade(
         userService.getById(userId)
 
         // 같은 모임의 현재 참여자만 볼 수 있다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
-        promiseService.validatePromiseViewer(userId, command.promiseId)
+        val promiseAuthor = promiseService.getPromiseAuthor(userId, command.promiseId)
+        val verificationPage = verificationService.getPromiseVerifications(command)
 
-        return PromiseVerificationListResponse.from(verificationService.getPromiseVerifications(command))
+        // 응원과 함께 조회한 현재 페이지의 크기로는 전체 인증 수를 알 수 없어 공약 ID로 따로 센다.
+        val verificationCount = verificationService.countPromiseVerifications(command.promiseId)
+
+        return PromiseVerificationListResponse.from(promiseAuthor, userId, verificationCount, verificationPage)
     }
 
     // 나의 인증 기록 조회다. 공약 묶음의 머리 정보와 공약별 최신 인증을 한 번씩 읽어 조립한다.
