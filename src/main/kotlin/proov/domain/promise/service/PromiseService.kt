@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.promise.dto.command.CreatePromiseCommand
 import proov.domain.promise.dto.command.UpdatePromiseCommand
+import proov.domain.promise.dto.projection.PromiseSummaryProjection
 import proov.domain.promise.dto.projection.PromiseWithGroupEndProjection
 import proov.domain.promise.dto.projection.TodayPromiseProjection
 import proov.domain.promise.entity.Promise
@@ -198,6 +199,15 @@ class PromiseService(
         promiseId: String,
     ): String {
         return promiseRepository.findGroupIdByPromiseId(promiseId) ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
+    }
+
+    // 모임이 종료되어도 현재 참여자는 읽을 수 있다. 없는 공약과 모임 밖 회원은 같은 404로 응답한다.
+    fun getPromiseSummary(
+        viewerUserId: String,
+        promiseId: String,
+    ): PromiseSummaryProjection {
+        return promiseRepository.findPromiseSummaryByIdAndViewerId(promiseId, viewerUserId)
+            ?: throw CustomException(ErrorCode.PROMISE_NOT_FOUND)
     }
 
     // 참여 여부와 작성자를 공약과 함께 한 번에 읽는다. 없는 공약과 모임 밖 회원은 404, 같은 모임의 다른 참여자는 403이다.
