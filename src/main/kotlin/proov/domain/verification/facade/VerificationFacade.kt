@@ -51,7 +51,14 @@ class VerificationFacade(
             userService.completeOnboarding(userId)
         }
 
-        return VerificationCreatedResponse.from(verification)
+        // 공약을 잠근 채 방금 저장한 인증까지 날짜별로 센다. 동시에 등록해도 등록 전후 달성률이 한 건씩 이어진다.
+        val dailyVerificationCounts = verificationService.getDailyVerificationCounts(
+            promise.id,
+            promise.startsOn,
+            promise.endsOn,
+        )
+
+        return VerificationCreatedResponse.of(verification, promise, dailyVerificationCounts)
     }
 
     // 공약 인증 내역 조회다. 회원과 조회 권한을 확인한 뒤 한 페이지를 읽는다. 읽기만 하므로 행을 잠그지 않는다.
