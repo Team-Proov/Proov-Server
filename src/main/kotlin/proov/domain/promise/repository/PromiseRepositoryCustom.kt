@@ -71,6 +71,13 @@ interface PromiseRepositoryCustom {
         deletedAt: Instant,
     )
 
+    fun deleteGroupMemberRecords(
+        groupMemberId: String,
+        groupId: String,
+        userId: String,
+        deletedAt: Instant,
+    )
+
     // 조회자가 지금 참여 중인 모임의 공약이면 공약과 모임, 작성자를, 공약이 없거나 볼 수 없으면 null을 반환한다.
     fun findPromiseSummaryByIdAndViewerId(
         promiseId: String,

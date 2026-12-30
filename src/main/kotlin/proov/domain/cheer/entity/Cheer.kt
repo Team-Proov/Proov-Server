@@ -8,7 +8,6 @@ import jakarta.persistence.EnumType
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
-import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.SQLDelete
 import proov.domain.cheer.enums.CheerType
 import proov.domain.verification.entity.Verification
@@ -21,13 +20,13 @@ import java.time.LocalDate
 @Table(
     name = "cheers",
     comment = "응원",
-    // 동시에 들어온 중복 전송은 DB 유니크 제약이 막는다. NULL은 서로 다른 값이라 각 제약은 자기 종류의 응원에만 걸린다.
-    uniqueConstraints = [
-        UniqueConstraint(name = Cheer.VERIFICATION_UNIQUE_CONSTRAINT, columnNames = ["sender_user_id", "verification_id"]),
-        UniqueConstraint(name = Cheer.DAILY_PROMISE_UNIQUE_CONSTRAINT, columnNames = ["sender_user_id", "promise_id", "promise_cheer_date"]),
-    ],
+    // 동시에 들어온 중복 전송은 DB 유니크 인덱스가 막는다. NULL은 서로 다른 값이라 각 인덱스는 자기 종류의 응원에만 걸린다.
+    // 삭제된 응원은 중복으로 세지 않는다. 모임을 나가거나 내보내져 보낸 응원이 숨겨진 회원이 다시 입장하면 같은 인증과 공약에 다시 응원할 수 있다.
+    // 보낸 회원과 공약으로 찾는 조회와 삭제도 두 번째 유니크 인덱스를 쓰므로 같은 순서의 인덱스를 따로 두지 않는다.
+    // 표현식 인덱스로 선언해야 Hibernate가 WHERE를 지원하지 않는 UNIQUE 테이블 제약으로 바꾸지 않는다(GroupMember와 같은 방식).
     indexes = [
-        Index(columnList = "sender_user_id, promise_id, verification_id, sent_at DESC, id DESC"),
+        Index(name = Cheer.VERIFICATION_UNIQUE_CONSTRAINT, columnList = "(sender_user_id), verification_id", unique = true, options = "WHERE deleted_at IS NULL"),
+        Index(name = Cheer.DAILY_PROMISE_UNIQUE_CONSTRAINT, columnList = "(sender_user_id), promise_id, promise_cheer_date", unique = true, options = "WHERE deleted_at IS NULL"),
         Index(columnList = "promise_id, type, sent_at DESC, id DESC"),
         Index(columnList = "verification_id, sent_at DESC, id DESC", options = "WHERE verification_id IS NOT NULL"),
     ],
