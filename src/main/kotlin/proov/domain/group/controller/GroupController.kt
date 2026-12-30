@@ -159,6 +159,20 @@ class GroupController(
     }
 
     @Operation(
+        summary = "모임 나가기 API",
+        description = "모임장이 아닌 참여자가 진행 중인 모임에서 나갑니다. 이 모임에 남긴 내 공약과 인증, 주고받은 응원을 삭제하며 초대 코드는 유지합니다. 같은 코드로 다시 입장해도 이전 기록은 복원되지 않습니다.",
+    )
+    @DeleteMapping("/{groupId}/members/me")
+    fun leaveGroup(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable groupId: String,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        groupFacade.leaveGroup(userId, groupId)
+
+        return ApiResponse.ok()
+    }
+
+    @Operation(
         summary = "모임 종료 API",
         description = "모임장이 모임을 종료합니다. 이미 종료된 모임에 다시 요청해도 200이며 최초 종료 시각을 유지합니다. 참여와 공약, 인증은 기록 조회를 위해 그대로 둡니다.",
     )
