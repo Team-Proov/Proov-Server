@@ -1797,7 +1797,8 @@ class GroupControllerTest(
                     join(friend, group.code(), group.id()).status shouldBe 200
                     join(peer, group.code(), group.id()).status shouldBe 200
 
-                    val response = expelGroupMember(owner, group.id(), groupMemberId(group.id(), friend))
+                    val friendGroupMemberId = groupMemberId(group.id(), friend)
+                    val response = call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner)
 
                     response.status shouldBe 200
                     data(response).properties().map { it.key }.toSet() shouldBe setOf("groupId", "inviteCode")
@@ -1825,7 +1826,8 @@ class GroupControllerTest(
                     val records = createGroupRecords()
                     val recordIdsBefore = activeRecordIds()
 
-                    expelGroupMember(records.ownerId, records.groupId, records.friendGroupMemberId).status shouldBe 200
+                    val expelPath = "/api/v1/groups/${records.groupId}/members/${records.friendGroupMemberId}"
+                    call(HttpMethod.DELETE, expelPath, records.ownerId).status shouldBe 200
 
                     assertOnlyFriendRecordsDeleted(records, recordIdsBefore)
                 }
@@ -1840,7 +1842,9 @@ class GroupControllerTest(
                     val formerPromiseId = createPromise(formerGroupMemberId, "책 읽기")
                     val formerVerificationId = createVerification(formerPromiseId)
                     val formerCheerId = createCheer(owner, formerPromiseId)
-                    val newInviteCode = data(expelGroupMember(owner, group.id(), formerGroupMemberId)).code()
+                    val newInviteCode = data(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$formerGroupMemberId", owner),
+                    ).code()
 
                     // 다른 회원이 빈자리를 먼저 채우면 내보낸 회원은 새 코드로도 입장할 수 없다.
                     assertJoinSuccess(join(otherMember, newInviteCode, group.id()))
@@ -1848,7 +1852,9 @@ class GroupControllerTest(
 
                     // 그 회원도 내보내 자리가 다시 비면 그때 발급된 코드로 입장한다.
                     val otherGroupMemberId = groupMemberId(group.id(), otherMember)
-                    val latestInviteCode = data(expelGroupMember(owner, group.id(), otherGroupMemberId)).code()
+                    val latestInviteCode = data(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$otherGroupMemberId", owner),
+                    ).code()
                     assertJoinSuccess(join(friend, latestInviteCode, group.id()))
 
                     val rejoined = requireNotNull(memberRepository.findByGroupIdAndUserId(group.id(), friend))
@@ -1870,7 +1876,10 @@ class GroupControllerTest(
                     clearMocks(codeGenerator)
                     every { codeGenerator.generate() } returns group.code()
 
-                    assertError(expelGroupMember(owner, group.id(), friendGroupMemberId), ErrorCode.INVITE_CODE_GENERATION_FAILED)
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner),
+                        ErrorCode.INVITE_CODE_GENERATION_FAILED,
+                    )
 
                     verify(exactly = 3) { codeGenerator.generate() }
                     groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe group.code()
@@ -1878,7 +1887,9 @@ class GroupControllerTest(
                     isDeleted("promises", promiseId) shouldBe false
 
                     every { codeGenerator.generate() } returns "NEWCODE1"
-                    data(expelGroupMember(owner, group.id(), friendGroupMemberId)).code() shouldBe "NEWCODE1"
+                    data(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner),
+                    ).code() shouldBe "NEWCODE1"
                     isDeleted("promises", promiseId) shouldBe true
 
                     // 교체된 이전 코드는 발급 이력에 남아 다른 모임에도 다시 쓰이지 않는다.
@@ -1896,12 +1907,26 @@ class GroupControllerTest(
                     val ownerGroupMemberId = groupMemberId(group.id(), owner)
                     val anotherGroupMemberId = groupMemberId(anotherGroup.id(), anotherOwner)
                     val expelledGroupMemberId = groupMemberId(group.id(), friend)
-                    val latestInviteCode = data(expelGroupMember(owner, group.id(), expelledGroupMemberId)).code()
+                    val latestInviteCode = data(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$expelledGroupMemberId", owner),
+                    ).code()
 
-                    assertError(expelGroupMember(owner, group.id(), ownerGroupMemberId), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
-                    assertError(expelGroupMember(owner, group.id(), anotherGroupMemberId), ErrorCode.GROUP_MEMBER_NOT_FOUND)
-                    assertError(expelGroupMember(owner, group.id(), expelledGroupMemberId), ErrorCode.GROUP_MEMBER_NOT_FOUND)
-                    assertError(expelGroupMember(owner, group.id(), "invalid"), ErrorCode.GROUP_MEMBER_NOT_FOUND)
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$ownerGroupMemberId", owner),
+                        ErrorCode.GROUP_OWNER_CANNOT_LEAVE,
+                    )
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$anotherGroupMemberId", owner),
+                        ErrorCode.GROUP_MEMBER_NOT_FOUND,
+                    )
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$expelledGroupMemberId", owner),
+                        ErrorCode.GROUP_MEMBER_NOT_FOUND,
+                    )
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/invalid", owner),
+                        ErrorCode.GROUP_MEMBER_NOT_FOUND,
+                    )
 
                     groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe latestInviteCode
                     memberRepository.countByGroupId(group.id()) shouldBe 1L
@@ -1922,7 +1947,7 @@ class GroupControllerTest(
                         val (expelled, rejectedWrite) = sendWhileGroupLocked(
                             group.id(),
                             listOf(
-                                { expelGroupMember(owner, group.id(), friendGroupMemberId) },
+                                { call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner) },
                                 { call(method, "/api/v1/promises/$promiseId", friend, body) },
                             ),
                         ) {
@@ -1950,7 +1975,7 @@ class GroupControllerTest(
                         group.id(),
                         listOf(
                             { call(HttpMethod.PUT, "/api/v1/promises/$promiseId", friend, promiseUpdateRequest()) },
-                            { expelGroupMember(owner, group.id(), friendGroupMemberId) },
+                            { call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner) },
                         ),
                     )
 
@@ -1969,7 +1994,7 @@ class GroupControllerTest(
                     val records = createGroupRecords()
                     val recordIdsBefore = activeRecordIds()
 
-                    val response = leaveGroup(records.friendId, records.groupId)
+                    val response = call(HttpMethod.DELETE, "/api/v1/groups/${records.groupId}/members/me", records.friendId)
 
                     response.status shouldBe 200
                     data(response).isNull shouldBe true
@@ -1985,11 +2010,14 @@ class GroupControllerTest(
                     val formerGroupMemberId = groupMemberId(group.id(), friend)
                     val formerPromiseId = createPromise(formerGroupMemberId, "책 읽기")
 
-                    leaveGroup(friend, group.id()).status shouldBe 200
+                    call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", friend).status shouldBe 200
 
                     groupRepository.findById(group.id()).orElseThrow().inviteCode shouldBe group.code()
                     memberRepository.countByGroupId(group.id()) shouldBe 1L
-                    assertError(leaveGroup(friend, group.id()), ErrorCode.GROUP_NOT_FOUND)
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", friend),
+                        ErrorCode.GROUP_NOT_FOUND,
+                    )
 
                     // 만석이던 모임에 빈자리가 생겨 같은 코드로 다시 입장할 수 있다.
                     data(getInviteCodeInfo(friend, group.code())).path("isAlreadyJoined").asBoolean() shouldBe false
@@ -2002,7 +2030,10 @@ class GroupControllerTest(
                     val owner = createUser()
                     val group = data(create(owner))
 
-                    assertError(leaveGroup(owner, group.id()), ErrorCode.GROUP_OWNER_CANNOT_LEAVE)
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", owner),
+                        ErrorCode.GROUP_OWNER_CANNOT_LEAVE,
+                    )
 
                     memberRepository.findByGroupIdAndUserId(group.id(), owner)?.role shouldBe GroupMemberRole.OWNER
                 }
@@ -2021,8 +2052,8 @@ class GroupControllerTest(
                     val (left, rejectedExpel) = sendWhileGroupLocked(
                         leftFirst.id(),
                         listOf(
-                            { leaveGroup(friend, leftFirst.id()) },
-                            { expelGroupMember(owner, leftFirst.id(), leftGroupMemberId) },
+                            { call(HttpMethod.DELETE, "/api/v1/groups/${leftFirst.id()}/members/me", friend) },
+                            { call(HttpMethod.DELETE, "/api/v1/groups/${leftFirst.id()}/members/$leftGroupMemberId", owner) },
                         ),
                     )
                     left.status shouldBe 200
@@ -2033,8 +2064,8 @@ class GroupControllerTest(
                     val (expelled, rejectedLeave) = sendWhileGroupLocked(
                         expelledFirst.id(),
                         listOf(
-                            { expelGroupMember(owner, expelledFirst.id(), expelledGroupMemberId) },
-                            { leaveGroup(friend, expelledFirst.id()) },
+                            { call(HttpMethod.DELETE, "/api/v1/groups/${expelledFirst.id()}/members/$expelledGroupMemberId", owner) },
+                            { call(HttpMethod.DELETE, "/api/v1/groups/${expelledFirst.id()}/members/me", friend) },
                         ),
                     )
                     expelled.status shouldBe 200
@@ -2050,7 +2081,10 @@ class GroupControllerTest(
                     val group = data(create(owner))
                     join(friend, group.code(), group.id()).status shouldBe 200
 
-                    val responses = parallel({ leaveGroup(friend, group.id()) }, { leaveGroup(friend, group.id()) })
+                    val responses = parallel(
+                        { call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", friend) },
+                        { call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", friend) },
+                    )
 
                     responses.map { it.status }.shouldContainExactlyInAnyOrder(200, 404)
                     memberRepository.countByGroupId(group.id()) shouldBe 1L
@@ -2078,8 +2112,11 @@ class GroupControllerTest(
 
                         val response = when (change) {
                             "종료" -> requestGroupEnd(owner, group.id())
-                            "나가기" -> leaveGroup(friend, group.id())
-                            else -> expelGroupMember(owner, group.id(), groupMemberId(group.id(), friend))
+                            "나가기" -> call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", friend)
+                            else -> {
+                                val friendGroupMemberId = groupMemberId(group.id(), friend)
+                                call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner)
+                            }
                         }
 
                         response.status shouldBe 200
@@ -2104,10 +2141,13 @@ class GroupControllerTest(
                         sendCheer(friend, "/api/v1/verifications/$ownerVerificationId/cheers").status shouldBe 201
 
                         val inviteCode = if (removal == "나가기") {
-                            leaveGroup(friend, group.id()).status shouldBe 200
+                            call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", friend).status shouldBe 200
                             group.code()
                         } else {
-                            data(expelGroupMember(owner, group.id(), groupMemberId(group.id(), friend))).code()
+                            val friendGroupMemberId = groupMemberId(group.id(), friend)
+                            data(
+                                call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner),
+                            ).code()
                         }
                         assertJoinSuccess(join(friend, inviteCode, group.id()))
 
@@ -2136,9 +2176,9 @@ class GroupControllerTest(
                         val friendPromiseId = createPromise(friendGroupMemberId, "책 읽기")
                         val removeFriend = {
                             if (removal == "나가기") {
-                                leaveGroup(friend, group.id())
+                                call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", friend)
                             } else {
-                                expelGroupMember(owner, group.id(), friendGroupMemberId)
+                                call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner)
                             }
                         }
 
@@ -2168,9 +2208,9 @@ class GroupControllerTest(
                         val friendPromiseId = createPromise(friendGroupMemberId, "책 읽기")
                         val removeFriend = {
                             if (removal == "나가기") {
-                                leaveGroup(friend, group.id())
+                                call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", friend)
                             } else {
-                                expelGroupMember(owner, group.id(), friendGroupMemberId)
+                                call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", owner)
                             }
                         }
 
@@ -2199,8 +2239,14 @@ class GroupControllerTest(
                     val recordIdsBefore = activeRecordIds()
                     endGroup(records.groupId, clock.instant())
 
-                    assertError(expelGroupMember(records.ownerId, records.groupId, records.friendGroupMemberId), ErrorCode.GROUP_ENDED)
-                    assertError(leaveGroup(records.friendId, records.groupId), ErrorCode.GROUP_ENDED)
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${records.groupId}/members/${records.friendGroupMemberId}", records.ownerId),
+                        ErrorCode.GROUP_ENDED,
+                    )
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${records.groupId}/members/me", records.friendId),
+                        ErrorCode.GROUP_ENDED,
+                    )
 
                     activeRecordIds() shouldBe recordIdsBefore
                     memberRepository.findByGroupIdAndUserId(records.groupId, records.friendId) shouldNotBe null
@@ -2217,8 +2263,14 @@ class GroupControllerTest(
                     val ownerGroupMemberId = groupMemberId(group.id(), owner)
                     val peerGroupMemberId = groupMemberId(group.id(), peer)
 
-                    assertError(expelGroupMember(friend, group.id(), peerGroupMemberId), ErrorCode.GROUP_OWNER_ONLY)
-                    assertError(expelGroupMember(friend, group.id(), ownerGroupMemberId), ErrorCode.GROUP_OWNER_ONLY)
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$peerGroupMemberId", friend),
+                        ErrorCode.GROUP_OWNER_ONLY,
+                    )
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$ownerGroupMemberId", friend),
+                        ErrorCode.GROUP_OWNER_ONLY,
+                    )
 
                     val stored = groupRepository.findById(group.id()).orElseThrow()
                     stored.name shouldBe "운동 모임"
@@ -2236,17 +2288,35 @@ class GroupControllerTest(
                     join(friend, group.code(), group.id()).status shouldBe 200
                     val friendGroupMemberId = groupMemberId(group.id(), friend)
 
-                    assertError(expelGroupMember(stranger, group.id(), friendGroupMemberId), ErrorCode.GROUP_NOT_FOUND)
-                    assertError(leaveGroup(stranger, group.id()), ErrorCode.GROUP_NOT_FOUND)
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", stranger),
+                        ErrorCode.GROUP_NOT_FOUND,
+                    )
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", stranger),
+                        ErrorCode.GROUP_NOT_FOUND,
+                    )
                     for (missingGroupId in listOf("invalid", "0000000000000")) {
-                        assertError(expelGroupMember(owner, missingGroupId, friendGroupMemberId), ErrorCode.GROUP_NOT_FOUND)
-                        assertError(leaveGroup(owner, missingGroupId), ErrorCode.GROUP_NOT_FOUND)
+                        assertError(
+                            call(HttpMethod.DELETE, "/api/v1/groups/$missingGroupId/members/$friendGroupMemberId", owner),
+                            ErrorCode.GROUP_NOT_FOUND,
+                        )
+                        assertError(
+                            call(HttpMethod.DELETE, "/api/v1/groups/$missingGroupId/members/me", owner),
+                            ErrorCode.GROUP_NOT_FOUND,
+                        )
                     }
 
                     // 종료된 모임도 모임 밖 회원에게는 종료 여부를 알려 주지 않는다.
                     endGroup(group.id(), clock.instant())
-                    assertError(expelGroupMember(stranger, group.id(), friendGroupMemberId), ErrorCode.GROUP_NOT_FOUND)
-                    assertError(leaveGroup(stranger, group.id()), ErrorCode.GROUP_NOT_FOUND)
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", stranger),
+                        ErrorCode.GROUP_NOT_FOUND,
+                    )
+                    assertError(
+                        call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", stranger),
+                        ErrorCode.GROUP_NOT_FOUND,
+                    )
                     memberRepository.countByGroupId(group.id()) shouldBe 2L
                 }
 
@@ -2258,8 +2328,14 @@ class GroupControllerTest(
                     val friendGroupMemberId = groupMemberId(group.id(), friend)
 
                     for (userId in listOf(null, "unregistered-user")) {
-                        assertError(expelGroupMember(userId, group.id(), friendGroupMemberId), ErrorCode.UNAUTHORIZED)
-                        assertError(leaveGroup(userId, group.id()), ErrorCode.UNAUTHORIZED)
+                        assertError(
+                            call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/$friendGroupMemberId", userId),
+                            ErrorCode.UNAUTHORIZED,
+                        )
+                        assertError(
+                            call(HttpMethod.DELETE, "/api/v1/groups/${group.id()}/members/me", userId),
+                            ErrorCode.UNAUTHORIZED,
+                        )
                     }
 
                     val stored = groupRepository.findById(group.id()).orElseThrow()
@@ -2404,21 +2480,6 @@ class GroupControllerTest(
                 }
             }
         }
-    }
-
-    private fun expelGroupMember(
-        userId: String?,
-        groupId: String,
-        groupMemberId: String,
-    ): MockHttpServletResponse {
-        return call(HttpMethod.DELETE, "/api/v1/groups/$groupId/members/$groupMemberId", userId)
-    }
-
-    private fun leaveGroup(
-        userId: String?,
-        groupId: String,
-    ): MockHttpServletResponse {
-        return call(HttpMethod.DELETE, "/api/v1/groups/$groupId/members/me", userId)
     }
 
     private fun requestGroupEnd(
