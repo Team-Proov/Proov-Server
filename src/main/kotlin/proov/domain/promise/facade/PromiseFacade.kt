@@ -10,6 +10,8 @@ import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
 import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseDetailResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
+import proov.domain.promise.dto.response.PromiseSummaryResponse
+import proov.domain.promise.dto.response.PromiseSummaryResponse.PromiseProgressResponse
 import proov.domain.promise.service.PromiseService
 import proov.domain.user.service.UserService
 import proov.domain.verification.service.VerificationService
@@ -129,6 +131,35 @@ class PromiseFacade(
 
         // 모임 잠금을 유지한 같은 트랜잭션에서 공약과 연결 기록을 모두 삭제한다.
         promiseService.deletePromise(promiseId)
+    }
+
+    @Transactional(readOnly = true)
+    fun getPromiseSummary(
+        userId: String,
+        promiseId: String,
+    ): PromiseSummaryResponse {
+        // 조회하는 사이 자정이 지나도 오늘이 바뀌지 않게 요청에 진입한 시각을 쓴다.
+        val requestedAt = clock.instant()
+        userService.getById(userId)
+
+        // 없는 공약과 모임 밖 회원은 같은 404로 거절한다.
+        val promiseSummary = promiseService.getPromiseSummary(userId, promiseId)
+        val promise = promiseSummary.promise
+
+        // 친구가 조회해도 작성자가 보는 연속 일수와 종료 여부가 나오도록 작성자의 오늘을 쓴다.
+        val authorTimeZone = promiseSummary.authorTimeZone ?: TimeZones.DEFAULT_USER_ZONE
+        val todayInAuthorTimeZone = requestedAt.atZone(authorTimeZone).toLocalDate()
+
+        // 종료일 다음 날부터는 종료된 공약이다. 종료 카드에는 달성 현황이 없으므로 인증을 조회하지 않는다.
+        if (promise.endsOn < todayInAuthorTimeZone) {
+            return PromiseSummaryResponse.of(promiseSummary, progress = null, userId)
+        }
+
+        // 공약 전체 기간에 이 공약에 남긴 인증을 날짜별로 센다.
+        val dailyVerificationCounts = verificationService.getDailyVerificationCounts(promise.id, promise.startsOn, promise.endsOn)
+        val progress = PromiseProgressResponse.of(promiseSummary, dailyVerificationCounts, todayInAuthorTimeZone)
+
+        return PromiseSummaryResponse.of(promiseSummary, progress, userId)
     }
 
     @Transactional(readOnly = true)

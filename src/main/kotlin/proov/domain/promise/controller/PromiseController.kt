@@ -20,6 +20,7 @@ import proov.domain.promise.dto.response.FriendGroupPromiseListResponse
 import proov.domain.promise.dto.response.MyGroupPromiseListResponse
 import proov.domain.promise.dto.response.PromiseDetailResponse
 import proov.domain.promise.dto.response.PromiseSavedResponse
+import proov.domain.promise.dto.response.PromiseSummaryResponse
 import proov.domain.promise.facade.PromiseFacade
 import proov.global.common.response.ApiResponse
 
@@ -61,6 +62,18 @@ class PromiseController(
         promiseFacade.deletePromise(userId, promiseId)
 
         return ApiResponse.ok()
+    }
+
+    @Operation(
+        summary = "공약 요약 조회 API",
+        description = "공약 상세 화면 위쪽 카드에 표시할 값을 반환합니다. 같은 모임의 현재 참여자만 조회할 수 있습니다.",
+    )
+    @GetMapping("/promises/{promiseId}/summary")
+    fun getPromiseSummary(
+        @AuthenticationPrincipal(expression = "subject") userId: String,
+        @PathVariable promiseId: String,
+    ): ResponseEntity<ApiResponse<PromiseSummaryResponse>> {
+        return ApiResponse.ok(promiseFacade.getPromiseSummary(userId, promiseId))
     }
 
     @Operation(
