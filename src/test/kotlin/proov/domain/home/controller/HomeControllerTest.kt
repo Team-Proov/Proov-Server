@@ -684,10 +684,29 @@ class HomeControllerTest(
                 val response = getData(weeklyCalendarPath, userId)
                 val days = response.path("days").values()
 
-                response.properties().map { it.key }.toSet() shouldBe setOf("days")
+                response.properties().map { it.key }.toSet() shouldBe setOf("joinedDate", "days")
                 days.first().properties().map { it.key }.toSet() shouldBe setOf("date", "achievementRate")
                 days.map { it.path("date").asString() } shouldBe (0L..6L).map { monday.plusDays(it).toString() }
                 days.map { it.path("achievementRate").asInt() } shouldBe List(7) { 0 }
+            }
+
+            test("가입일은 회원 시간대의 날짜이며 가입 전 기간을 조회해도 같은 값이다") {
+                val seoulUserId = fixture.saveUser()
+                val losAngelesUserId = fixture.saveUser(ZoneId.of("America/Los_Angeles"))
+
+                // 같은 시각이 서울에서는 12월 14일 월요일 00:30이고 로스앤젤레스에서는 12월 13일 일요일 07:30이다.
+                transaction.executeWithoutResult {
+                    entityManager.createNativeQuery("update users set created_at = :createdAt where id in (:userIds)")
+                        .setParameter("createdAt", Instant.parse("2026-12-13T15:30:00Z"))
+                        .setParameter("userIds", listOf(seoulUserId, losAngelesUserId))
+                        .executeUpdate()
+                }
+
+                val previousWeekPath = "/api/v1/home/calendar?startDate=${monday.minusDays(7)}&endDate=${monday.minusDays(1)}"
+                for (path in listOf(weeklyCalendarPath, previousWeekPath)) {
+                    getData(path, seoulUserId).path("joinedDate").asString() shouldBe "2026-12-14"
+                    getData(path, losAngelesUserId).path("joinedDate").asString() shouldBe "2026-12-13"
+                }
             }
 
             test("일 2회 공약과 주 3일 공약의 그날 달성률을 평균 내고 주 3일 공약은 인증한 날에만 넣는다") {

@@ -119,7 +119,10 @@ class HomeFacade(
             groupEndDates,
         )
 
+        // 가입일도 캘린더의 다른 날짜처럼 회원 시간대로 정한다.
+        val joinedDate = user.toUserLocalDate(user.createdAt)
+
         // 날짜마다 그날 공약들의 달성률을 평균 낸다.
-        return HomeCalendarResponse.of(command.startDate, command.endDate, promiseAchievements)
+        return HomeCalendarResponse.of(joinedDate, command.startDate, command.endDate, promiseAchievements)
     }
 }
