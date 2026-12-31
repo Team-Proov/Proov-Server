@@ -30,6 +30,8 @@ proov:
   auth:
     login-attempt:
       ttl: ${LOGIN_ATTEMPT_TTL:5m}
+      cleanup-delay: ${LOGIN_ATTEMPT_CLEANUP_DELAY:1m}
+      cleanup-batch-size: ${LOGIN_ATTEMPT_CLEANUP_BATCH_SIZE:1000}
     refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
     refresh-reuse-grace: ${REFRESH_REUSE_GRACE:10s}
     refresh-cleanup-delay: ${REFRESH_CLEANUP_DELAY:1m}
