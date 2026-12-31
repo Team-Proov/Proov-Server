@@ -1,5 +1,6 @@
 package proov.domain.user.dto.request
 
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import proov.domain.user.dto.command.SignUpCommand
@@ -7,6 +8,8 @@ import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.global.common.extension.ofIgnoreCase
 import proov.global.common.validation.ValidEnum
+import proov.global.common.validation.ValidTimeZone
+import java.time.ZoneId
 
 class SignUpRequest(
     @field:NotBlank
@@ -25,6 +28,10 @@ class SignUpRequest(
     @field:NotBlank
     @field:Size(max = 128)
     val loginToken: String,
+
+    @field:Schema(description = "기기 시간대의 IANA 이름(예: Asia/Seoul). 생략하면 저장하지 않고 한국 시간으로 날짜를 계산")
+    @field:ValidTimeZone
+    val timeZone: String? = null,
 ) {
     fun toCommand(): SignUpCommand {
         return SignUpCommand.of(
@@ -32,6 +39,7 @@ class SignUpRequest(
             idToken,
             nickname,
             loginToken,
+            timeZone?.let { ZoneId.of(it) },
         )
     }
 }
