@@ -374,8 +374,8 @@ class AuthControllerTest(
 
                     val profileProperties = schemas.path("UserProfileResponse").path("properties")
                     profileProperties.properties().map { it.key }
-                        .shouldContainExactlyInAnyOrder("id", "nickname", "createdAt")
-                    profileProperties.path("createdAt").path("format").asString() shouldBe "date-time"
+                        .shouldContainExactlyInAnyOrder("id", "nickname", "signedUpOn")
+                    profileProperties.path("signedUpOn").path("format").asString() shouldBe "date"
 
                     schema.path("required").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("provider", "idToken", "loginToken")
