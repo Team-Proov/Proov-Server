@@ -1,5 +1,6 @@
 package proov.domain.group.controller
 
+import proov.fixtures.DatabaseFixture
 import proov.fixtures.verificationCheerFixture
 import proov.fixtures.sendCheerRequestFixture
 import proov.fixtures.promiseCheerFixture
@@ -39,8 +40,11 @@ import proov.domain.group.policy.InviteCodePolicy
 import proov.domain.group.repository.GroupMemberRepository
 import proov.domain.group.repository.GroupRepository
 import proov.domain.promise.entity.Promise
+import proov.domain.s3.enums.ImageTargetType
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
+import proov.domain.s3.entity.Image
+import proov.domain.s3.enums.ImageStatus
 import proov.domain.verification.entity.Verification
 import proov.fixtures.GroupFixture
 import proov.fixtures.createGroupRequestFixture
@@ -72,6 +76,7 @@ class GroupControllerTest(
     @Autowired private val entityManager: EntityManager,
     @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
+    private val fixture = DatabaseFixture(transactions, entityManager, clock)
     @field:MockkSpyBean
     private lateinit var codeGenerator: InviteCodeGenerator
 
@@ -2245,6 +2250,96 @@ class GroupControllerTest(
                         val streak = data(requestReadEndpoint(friend, "/api/v1/users/me/verification-streak"))
                         streak.path("longestStreakDays").asInt() shouldBe longestStreakDays
                     }
+                }
+            }
+
+            context("나가기와 내보내기의 인증 사진 정리") {
+                listOf("나가기", "내보내기").forEach { removal ->
+                    test("${removal} 시 해당 참여의 인증 사진만 정리하고 재가입해도 다시 연결하지 않는다") {
+                        val records = createGroupRecords()
+                        val removedImageIds = records.friendVerificationIds.map { verificationId ->
+                            fixture.saveAttachedImage(records.friendId, ImageTargetType.VERIFICATION, verificationId)
+                        }
+                        val otherPromise = createPromise(records.friendOtherGroupMemberId, "다른 모임 공약")
+                        val otherVerification = createVerification(otherPromise)
+                        val otherImage = fixture.saveAttachedImage(records.friendId, ImageTargetType.VERIFICATION, otherVerification)
+                        val ownerMemberId = groupMemberId(records.groupId, records.ownerId)
+                        val ownerVerification = createVerification(createPromise(ownerMemberId, "모임장 공약"))
+                        val ownerImage = fixture.saveAttachedImage(records.ownerId, ImageTargetType.VERIFICATION, ownerVerification)
+
+                        val membersPath = "/api/v1/groups/${records.groupId}/members"
+                        val inviteCode = if (removal == "나가기") {
+                            call(HttpMethod.DELETE, "$membersPath/me", records.friendId).status shouldBe 200
+                            records.inviteCode
+                        } else {
+                            val path = "$membersPath/${records.friendGroupMemberId}"
+                            val response = call(HttpMethod.DELETE, path, records.ownerId)
+                            response.status shouldBe 200
+                            data(response).code()
+                        }
+
+                        assertJoinSuccess(join(records.friendId, inviteCode, records.groupId))
+                        transactions.executeWithoutResult {
+                            for (imageId in removedImageIds) {
+                                val image = entityManager.find(Image::class.java, imageId)
+                                image.status shouldBe ImageStatus.DISCARDED
+                                image.targetId shouldBe null
+                                image.targetType shouldBe null
+                            }
+                            entityManager.find(Image::class.java, otherImage).targetId shouldBe otherVerification
+                            entityManager.find(Image::class.java, ownerImage).targetId shouldBe ownerVerification
+                        }
+                    }
+                }
+
+                test("나가기에서 인증 사진이 늘어도 SQL 수는 같고 프로필과 모임 대표 사진은 유지한다") {
+                    val owner = createUser()
+                    val member = createUser()
+                    val group = createGroup(owner)
+                    val profileId = fixture.saveAttachedImage(member, ImageTargetType.PROFILE, member)
+                    val coverId = fixture.saveAttachedImage(owner, ImageTargetType.GROUP_COVER, group.groupId)
+                    val leavePath = "/api/v1/groups/${group.groupId}/members/me"
+
+                    // 같은 모임에 다시 들어가면 새 참여가 생긴다. 사진 수만 바꿔 나가기 요청이 실행한 SQL 수를 비교한다.
+                    val statementCounts = listOf(1, 5).map { imageCount ->
+                        val memberId = joinGroup(group.groupId, member)
+                        val promiseId = createPromise(memberId, "매일 운동하기")
+                        repeat(imageCount) {
+                            val verificationId = createVerification(promiseId)
+                            fixture.saveAttachedImage(member, ImageTargetType.VERIFICATION, verificationId)
+                        }
+
+                        countStatements { call(HttpMethod.DELETE, leavePath, member) }
+                    }
+
+                    statementCounts.last() shouldBe statementCounts.first()
+                    transactions.executeWithoutResult {
+                        entityManager.find(Image::class.java, profileId).targetId shouldBe member
+                        entityManager.find(Image::class.java, coverId).targetId shouldBe group.groupId
+                    }
+                }
+
+                test("내보내기 트랜잭션이 롤백되면 참여와 인증 사진, 초대 코드를 유지한다") {
+                    val records = createGroupRecords()
+                    val verificationId = records.friendVerificationIds.first()
+                    val imageId = fixture.saveAttachedImage(records.friendId, ImageTargetType.VERIFICATION, verificationId)
+
+                    transactions.executeWithoutResult { transaction ->
+                        val path = "/api/v1/groups/${records.groupId}/members/${records.friendGroupMemberId}"
+                        call(HttpMethod.DELETE, path, records.ownerId).status shouldBe 200
+                        entityManager.flush()
+                        entityManager.clear()
+                        entityManager.find(Image::class.java, imageId).status shouldBe ImageStatus.DISCARDED
+                        transaction.setRollbackOnly()
+                    }
+
+                    transactions.executeWithoutResult {
+                        val image = entityManager.find(Image::class.java, imageId)
+                        image.status shouldBe ImageStatus.UPLOADED
+                        image.targetId shouldBe verificationId
+                    }
+                    memberRepository.findByGroupIdAndUserId(records.groupId, records.friendId)?.id shouldBe records.friendGroupMemberId
+                    groupRepository.findById(records.groupId).orElseThrow().inviteCode shouldBe records.inviteCode
                 }
             }
 
