@@ -6,5 +6,5 @@ spring:
 
 logging:
   level:
+    # 쿼리 구조만 확인하고 닉네임이나 소셜 계정 ID 같은 바인딩값은 출력하지 않는다.
     org.hibernate.SQL: debug
-    org.hibernate.orm.jdbc.bind: trace

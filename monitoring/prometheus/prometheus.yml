@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+
+scrape_configs:
+  - job_name: proov-server
+    metrics_path: /actuator/prometheus
+    # 서버는 이 경로를 HTTP Basic으로 보호한다. 계정은 docker-compose.yml이 환경변수에서 읽어 파일로 넣어 준다.
+    basic_auth:
+      username_file: /run/secrets/metrics_username
+      password_file: /run/secrets/metrics_password
+    # 대상 주소와 프로토콜은 docker-compose.yml의 PROOV_SERVER_TARGET, PROOV_SERVER_SCHEME으로 정한다.
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/proov-server.json
