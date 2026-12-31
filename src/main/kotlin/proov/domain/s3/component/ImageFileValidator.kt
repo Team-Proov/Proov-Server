@@ -1,5 +1,6 @@
 package proov.domain.s3.component
 
+import org.springframework.core.io.InputStreamSource
 import org.springframework.web.multipart.MultipartFile
 import proov.domain.s3.enums.ImageContentType
 import proov.domain.s3.policy.ImageUploadPolicy
@@ -11,7 +12,7 @@ import javax.imageio.ImageIO
 import javax.imageio.stream.ImageInputStream
 import javax.imageio.stream.MemoryCacheImageInputStream
 
-// 서버가 직접 받은 파일이 정책에 맞는 실제 사진인지 저장 전에 확인한다. 통과한 파일의 형식을 반환한다.
+// 서버로 받은 파일과 S3에서 읽은 파일에 같은 크기, 형식, 해상도와 디코딩 검사를 적용한다.
 object ImageFileValidator {
     // 압축된 파일은 작아도 펼친 픽셀 수가 클 수 있어 해상도에도 상한을 둔다.
     private const val MAX_SIDE_PIXELS = 16_384
@@ -41,31 +42,42 @@ object ImageFileValidator {
     private const val JPEG_LENGTH_FIELD_BYTES = 2
     private const val END_OF_STREAM = -1
 
+    // 서버 업로드는 앱이 보낸 원본 파일 이름과 파트의 형식을 확인한다.
     fun validate(
         file: MultipartFile,
     ): ImageContentType {
+        return validate(file.originalFilename, file.contentType, file.size, file)
+    }
+
+    // 직접 업로드는 원본 파일 이름 대신 서버가 발급한 객체 키의 확장자를 실제 형식과 대조한다.
+    fun validate(
+        fileName: String?,
+        mimeType: String?,
+        fileSize: Long,
+        content: InputStreamSource,
+    ): ImageContentType {
         // 파일을 읽기 전에 크기를 제한해 과도한 메모리 사용과 디코딩 비용을 막는다.
-        if (file.size > ImageUploadPolicy.MAX_SIZE_BYTES) {
+        if (fileSize > ImageUploadPolicy.MAX_SIZE_BYTES) {
             throw CustomException(ErrorCode.IMAGE_SIZE_EXCEEDED)
         }
-        if (file.isEmpty) {
+        if (fileSize <= 0) {
             throw CustomException(ErrorCode.INVALID_INPUT)
         }
 
         // 요청 헤더의 형식, 파일 이름의 확장자와 실제 디코더가 인식한 형식이 모두 같아야 저장한다.
-        val contentType = file.contentType?.let(ImageContentType::fromMimeType)
+        val contentType = mimeType?.let(ImageContentType::fromMimeType)
             ?: throw CustomException(ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
         val formatName = contentType.mimeType.substringAfter('/')
-        val fileExtension = file.originalFilename.orEmpty().substringAfterLast('.', "").lowercase()
+        val fileExtension = fileName.orEmpty().substringAfterLast('.', "").lowercase()
         if (fileExtension != contentType.extension && fileExtension != formatName) {
             throw CustomException(ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
         }
 
         // 이름과 헤더가 맞아도 내용의 형식이 다르거나 중간에 잘렸거나 깨진 파일일 수 있어 실제로 디코딩해 본다.
         try {
-            file.inputStream.use { fileInput ->
+            content.inputStream.use { fileInput ->
                 MemoryCacheImageInputStream(fileInput).use { imageInput ->
-                    validateImage(imageInput, contentType, formatName, file.size)
+                    validateImage(imageInput, contentType, formatName, fileSize)
                 }
             }
         } catch (exception: CustomException) {

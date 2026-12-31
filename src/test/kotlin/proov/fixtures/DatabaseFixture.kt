@@ -5,6 +5,9 @@ import org.springframework.transaction.support.TransactionTemplate
 import proov.domain.group.entity.Group
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.entity.Promise
+import proov.domain.s3.entity.Image
+import proov.domain.s3.enums.ImageContentType
+import proov.domain.s3.enums.ImageTargetType
 import proov.domain.user.entity.User
 import java.time.Clock
 import java.time.Instant
@@ -106,6 +109,33 @@ class DatabaseFixture(
         dayCount: Int,
     ) {
         repeat(dayCount) { saveVerificationOn(promiseId, firstDate.plusDays(it.toLong())) }
+    }
+
+    // 업로드 주소 발급과 완료 확인을 거친 것과 같은 상태의 사진이다. 아직 어느 대상에도 연결하지 않는다.
+    fun saveImage(
+        uploaderUserId: String,
+        uploaded: Boolean = true,
+        contentType: ImageContentType = ImageContentType.JPEG,
+    ): String {
+        val image = Image.create(uploaderUserId, contentType, 1_000, clock.instant())
+        if (uploaded) {
+            image.markUploaded()
+        }
+        save(image)
+
+        return image.id
+    }
+
+    // 업로드를 마치고 프로필, 모임, 인증 가운데 한 대상에 연결한 사진이다.
+    fun saveAttachedImage(
+        uploaderUserId: String,
+        targetType: ImageTargetType,
+        targetId: String,
+    ): String {
+        val imageId = saveImage(uploaderUserId)
+        transaction.executeWithoutResult { entityManager.find(Image::class.java, imageId).attachTo(targetType, targetId) }
+
+        return imageId
     }
 
     fun softDelete(
