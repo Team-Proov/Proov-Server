@@ -541,49 +541,19 @@ class UserControllerTest(
             )
         }
 
-        test("가입 후 날짜가 하루 느린 시간대로 바꿔도 프로필에는 가입 당시의 날짜가 남는다") {
-            // 같은 시각이면 키리티마티(UTC+14)는 호놀룰루(UTC-10)보다 항상 하루 앞선다.
-            val signUpZone = ZoneId.of("Pacific/Kiritimati")
-            val newZone = ZoneId.of("Pacific/Honolulu")
-            val user = User.create(SocialProvider.KAKAO, "travel-account", "여행자")
-            user.updateTimeZone(signUpZone)
-            userRepository.saveAndFlush(user)
-            val signedUpOn = user.createdAt.atZone(signUpZone).toLocalDate()
-
-            user.updateTimeZone(newZone)
-            userRepository.saveAndFlush(user)
-
-            val saved = userRepository.findById(user.id).orElseThrow()
-            saved.timeZone shouldBe newZone
-            saved.toUserLocalDate(saved.createdAt) shouldBe signedUpOn.minusDays(1)
-            saved.signedUpOn shouldBe signedUpOn
-
-            val response = mockMvc.get("/api/v1/users/me") {
-                with(jwt().jwt { it.subject(user.id) })
-            }.andReturn().response
-
-            response.status shouldBe 200
-            data(response).path("signedUpOn").asString() shouldBe signedUpOn.toString()
-        }
-
         context("PATCH /api/v1/users/me") {
-            test("시간대를 생략하면 서울 기준 가입일이 저장되고 닉네임을 바꿔도 유지된다") {
+            test("공백을 정리한 닉네임으로 바꿔 ID와 닉네임을 반환하고 이전 닉네임은 바로 사용할 수 있다") {
                 val accessToken = signUpAndGetAccessToken("update-account", "기존 이름")
-                val originalProfile = data(me(accessToken))
-                val userId = originalProfile.path("id").asString()
-                val createdAt = userRepository.findById(userId).orElseThrow().createdAt
-                val signedUpOn = createdAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()
-                originalProfile.path("signedUpOn").asString() shouldBe signedUpOn.toString()
+                val userId = data(me(accessToken)).path("id").asString()
 
                 val response = updateNickname(accessToken, "  갱신   이름  ")
 
                 response.status shouldBe 200
                 val profile = data(response)
-                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "signedUpOn")
+                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname")
                 profile.path("id").asString() shouldBe userId
                 profile.path("nickname").asString() shouldBe "갱신 이름"
-                profile.path("signedUpOn").asString() shouldBe signedUpOn.toString()
-                data(me(accessToken)) shouldBe profile
+                data(me(accessToken)).path("nickname").asString() shouldBe "갱신 이름"
                 data(availability("기존 이름")).path("available").asBoolean() shouldBe true
                 data(availability("갱신 이름")).path("available").asBoolean() shouldBe false
             }
