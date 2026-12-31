@@ -1,10 +1,15 @@
 package proov.domain.user.facade
 
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.oidc.SocialTokenVerifier
 import proov.domain.auth.service.LoginAttemptService
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.service.S3Service
 import proov.domain.user.dto.command.SignUpCommand
+import proov.domain.user.dto.command.UpdateProfileCommand
+import proov.domain.user.dto.response.UserProfileResponse
 import proov.domain.user.service.UserService
 
 @Component
@@ -12,6 +17,7 @@ class UserFacade(
     private val userService: UserService,
     private val socialTokenVerifier: SocialTokenVerifier,
     private val loginAttemptService: LoginAttemptService,
+    private val s3Service: S3Service,
 ) {
     fun signUp(
         command: SignUpCommand,
@@ -24,5 +30,39 @@ class UserFacade(
         val verifiedSocialAccount = socialTokenVerifier.verify(command.provider, command.idToken, loginAttempt.nonceHash)
 
         return userService.signUp(verifiedSocialAccount, command.nickname, loginAttempt.id)
+    }
+
+    // 회원 조회와 사진 조회가 각각 SELECT 한 번이므로 별도 트랜잭션으로 묶지 않는다.
+    fun getProfile(
+        userId: String,
+    ): UserProfileResponse {
+        val user = userService.getById(userId)
+        val profileImage = s3Service.getImageByTarget(ImageTargetType.PROFILE, userId)
+
+        return UserProfileResponse.from(user, profileImage)
+    }
+
+    // 닉네임과 사진을 한 트랜잭션에서 바꾼다. 중복 닉네임이나 쓸 수 없는 사진으로 한쪽이 실패하면 모두 원래대로 남는다.
+    @Transactional
+    fun updateProfile(
+        userId: String,
+        command: UpdateProfileCommand,
+    ): UserProfileResponse {
+        // 사진 교체는 스스로 동시 요청을 막지 못하므로, 바꿀 것이 사진뿐이어도 회원 행을 잠가 같은 회원의 저장을 차례로 처리한다.
+        // 사진 행은 회원 행 다음에 잠기고, 두 잠금 모두 이 트랜잭션이 끝날 때 풀린다.
+        val user = userService.updateProfile(userId, command)
+
+        // 교체와 초기화는 결과를 이미 안다. 닉네임만 바꾼 경우에만 현재 사진을 조회한다.
+        val profileImage = when {
+            command.imageId != null -> s3Service.replaceImage(userId, command.imageId, ImageTargetType.PROFILE, userId)
+            command.resetImage -> {
+                s3Service.detachAllImages(ImageTargetType.PROFILE, userId)
+                null
+            }
+
+            else -> s3Service.getImageByTarget(ImageTargetType.PROFILE, userId)
+        }
+
+        return UserProfileResponse.from(user, profileImage)
     }
 }

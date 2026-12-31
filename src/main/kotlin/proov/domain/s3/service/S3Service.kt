@@ -117,7 +117,7 @@ class S3Service(
         imageId: String,
         targetType: ImageTargetType,
         targetId: String,
-    ) {
+    ): Image {
         // 사진 한 행을 잠근다. 같은 사진을 여러 대상에 동시에 연결하는 요청이 차례를 기다리고, 호출한 트랜잭션이 끝날 때 풀린다.
         // 모임과 공약 행을 잠그는 도메인에서는 그 잠금들 다음에 호출한다.
         val image = imageRepository.findByIdForUpdate(imageId)
@@ -136,7 +136,7 @@ class S3Service(
 
         // 응답을 놓친 앱이 같은 대상에 다시 요청한 경우는 그대로 성공이다.
         if (image.isAttachedTo(targetType, targetId)) {
-            return
+            return image
         }
 
         // 한 사진은 한 대상에만 쓴다. 이미 다른 대상에 연결된 사진은 옮기지 않는다.
@@ -145,6 +145,8 @@ class S3Service(
         }
 
         image.attachTo(targetType, targetId)
+
+        return image
     }
 
     // 프로필 사진이나 모임 대표 이미지처럼 한 장만 갖는 대상에 쓴다. 새 사진을 연결한 뒤 이전 사진을 분리해 정리 대상으로 만든다.
@@ -155,13 +157,16 @@ class S3Service(
         imageId: String,
         targetType: ImageTargetType,
         targetId: String,
-    ) {
-        attachImage(uploaderUserId, imageId, targetType, targetId)
+    ): ImageResponse {
+        val image = attachImage(uploaderUserId, imageId, targetType, targetId)
 
         val targetIds = listOf(targetId)
         imageRepository.findByTargetTypeAndTargetIdInOrderById(targetType, targetIds)
             .filter { it.id != imageId }
             .forEach { it.discard() }
+
+        // 연결할 때 잠근 사진으로 응답을 만든다. 교체 직후 같은 대상의 사진을 다시 조회할 필요가 없다.
+        return createImageResponse(image)
     }
 
     // 기본 이미지로 되돌리거나 대상을 삭제할 때 연결된 사진을 모두 분리해 정리 대상으로 만든다.
@@ -252,10 +257,14 @@ class S3Service(
     private fun createImageResponses(
         images: List<Image>,
     ): Map<String, ImageResponse> {
-        return images.associate { image ->
-            val viewUrl = imageStorage.presignView(image.objectKey())
+        return images.associate { image -> checkNotNull(image.targetId) to createImageResponse(image) }
+    }
 
-            checkNotNull(image.targetId) to ImageResponse.of(image.id, viewUrl)
-        }
+    private fun createImageResponse(
+        image: Image,
+    ): ImageResponse {
+        val viewUrl = imageStorage.presignView(image.objectKey())
+
+        return ImageResponse.of(image.id, viewUrl)
     }
 }
