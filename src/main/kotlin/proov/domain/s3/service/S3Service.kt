@@ -175,6 +175,19 @@ class S3Service(
             .forEach { it.discard() }
     }
 
+    // 참여 기록을 삭제하는 트랜잭션에 포함한다. 참여 삭제가 롤백되면 사진도 그대로 남는다.
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun detachGroupMemberVerificationImages(
+        groupMemberIds: Collection<String>,
+        detachedAt: Instant,
+    ) {
+        if (groupMemberIds.isEmpty()) {
+            return
+        }
+
+        imageRepository.discardGroupMemberVerificationImages(groupMemberIds, detachedAt)
+    }
+
     // 공약 삭제 트랜잭션에서 해당 공약의 인증 사진만 분리한다. 인증 수와 관계없이 UPDATE 한 번으로 처리한다.
     @Transactional(propagation = Propagation.MANDATORY)
     fun detachPromiseVerificationImages(
