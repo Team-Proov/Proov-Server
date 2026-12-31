@@ -27,7 +27,13 @@ class CheerService(
         sentAt: Instant,
         senderTimeZone: ZoneId,
     ): Cheer {
-        val cheer = Cheer.createForPromise(senderUserId, promiseId, cheerType, sentAt, sentAt.atZone(senderTimeZone).toLocalDate())
+        val cheer = Cheer.createForPromise(
+            senderUserId,
+            promiseId,
+            cheerType,
+            sentAt,
+            sentAt.atZone(senderTimeZone).toLocalDate(),
+        )
 
         return saveUnlessDuplicated(cheer, Cheer.DAILY_PROMISE_UNIQUE_CONSTRAINT, ErrorCode.CHEER_ALREADY_SENT_TODAY)
     }
@@ -76,7 +82,10 @@ class CheerService(
                 throw exception
             }
 
-            throw CustomException(errorCode, cause = exception)
+            throw CustomException(
+                errorCode,
+                cause = exception,
+            )
         }
     }
 }

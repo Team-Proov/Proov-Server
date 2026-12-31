@@ -11,7 +11,10 @@ class GroupVerificationListResponse private constructor(
         fun from(
             page: CursorPage<GroupVerificationRecordProjection>,
         ): GroupVerificationListResponse {
-            return GroupVerificationListResponse(page.items.map(GroupVerificationResponse::from), page.nextCursor)
+            return GroupVerificationListResponse(
+                page.items.map(GroupVerificationResponse::from),
+                page.nextCursor,
+            )
         }
     }
 }

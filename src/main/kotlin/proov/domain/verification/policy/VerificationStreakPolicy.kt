@@ -44,7 +44,11 @@ object VerificationStreakPolicy {
             val isConsecutive = previousDate?.plusDays(1) == verifiedDate
 
             // 전날에도 인증했으면 하루를 더하고, 하루라도 비었으면 이 날짜를 첫날로 다시 센다.
-            streakDays = if (isConsecutive) streakDays + 1 else 1
+            streakDays = if (isConsecutive) {
+                streakDays + 1
+            } else {
+                1
+            }
 
             longestDays = maxOf(longestDays, streakDays)
             previousDate = verifiedDate

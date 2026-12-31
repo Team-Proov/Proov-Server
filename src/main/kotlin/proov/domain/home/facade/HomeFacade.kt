@@ -53,7 +53,11 @@ class HomeFacade(
         val promises = promiseService.getUserPromisesInPeriod(userId, command.startDate, command.endDate)
 
         // 고른 공약마다 조회 기간의 인증을 날짜별로 센다. 인증이 없는 공약도 0%로 평균에 들어가도록 남긴다.
-        val promiseAchievements = verificationService.getPromiseAchievementsInPeriod(promises, command.startDate, command.endDate)
+        val promiseAchievements = verificationService.getPromiseAchievementsInPeriod(
+            promises,
+            command.startDate,
+            command.endDate,
+        )
 
         // 공약별 달성률을 구해 평균 낸다. 공약이 없으면 0이다.
         return HomeAverageAchievementResponse.of(command.startDate, command.endDate, promiseAchievements)

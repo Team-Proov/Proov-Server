@@ -22,7 +22,15 @@ class CreatePromiseCommand private constructor(
             endsOn: LocalDate,
             verificationMethods: Set<VerificationMethod>,
         ): CreatePromiseCommand {
-            return CreatePromiseCommand(groupId, title, weeklyTargetDays, dailyTargetCount, startsOn, endsOn, verificationMethods)
+            return CreatePromiseCommand(
+                groupId,
+                title,
+                weeklyTargetDays,
+                dailyTargetCount,
+                startsOn,
+                endsOn,
+                verificationMethods,
+            )
         }
     }
 }

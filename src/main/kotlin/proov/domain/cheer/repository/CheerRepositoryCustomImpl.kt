@@ -32,15 +32,25 @@ class CheerRepositoryCustomImpl(
             .otherwise(CheerType.entries.size)
 
         return queryFactory
-            .select(QReceivedCheerSummaryProjection(cheer.type, cheer.id.count(), cheer.sentAt.max()))
+            .select(QReceivedCheerSummaryProjection(
+                cheer.type,
+                cheer.id.count(),
+                cheer.sentAt.max(),
+            ))
             .from(promise)
             .join(promiseOwner).on(promiseOwner.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(promiseOwner.groupId))
-            .join(viewerMember).on(viewerMember.groupId.eq(group.id), viewerMember.userId.eq(viewerUserId))
+            .join(viewerMember).on(
+                viewerMember.groupId.eq(group.id),
+                viewerMember.userId.eq(viewerUserId),
+            )
             .leftJoin(cheer).on(cheer.promiseId.eq(promise.id))
             .where(promise.id.eq(promiseId))
             .groupBy(cheer.type)
-            .orderBy(cheer.sentAt.max().desc(), cardOrder.asc())
+            .orderBy(
+                cheer.sentAt.max().desc(),
+                cardOrder.asc(),
+            )
             .fetch()
     }
 }

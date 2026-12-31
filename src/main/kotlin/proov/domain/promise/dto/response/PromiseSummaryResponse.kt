@@ -46,7 +46,11 @@ class PromiseSummaryResponse private constructor(
                 endsOn = promise.endsOn,
                 isEnded = progress == null,
                 progress = progress,
-                remainingRevisionCount = if (isMine) Promise.MAX_REVISIONS - promise.revisionCount else null,
+                remainingRevisionCount = if (isMine) {
+                    Promise.MAX_REVISIONS - promise.revisionCount
+                } else {
+                    null
+                },
             )
         }
     }
@@ -74,7 +78,8 @@ class PromiseSummaryResponse private constructor(
 
                 // 종료된 모임은 인증과 응원 기록만 보여 주고 달성률은 제공하지 않는다.
                 val achievementRate = if (promiseSummary.groupEndedAt == null) {
-                    PromiseAchievementResult.of(promise, dailyVerificationCounts).achievementRateBetween(promise.startsOn, promise.endsOn)
+                    PromiseAchievementResult.of(promise, dailyVerificationCounts)
+                        .achievementRateBetween(promise.startsOn, promise.endsOn)
                 } else {
                     null
                 }

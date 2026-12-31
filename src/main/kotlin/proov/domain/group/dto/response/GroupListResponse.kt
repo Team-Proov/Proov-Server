@@ -14,6 +14,7 @@ class GroupListResponse private constructor(
 
     @field:Schema(description = "참여 중인 종료된 모임 전체 수. 조회한 탭과 페이지에 관계없이 같은 값")
     val endedGroupCount: Long,
+
     val groups: List<GroupSummary>,
 
     @field:Schema(description = "같은 탭의 다음 조회에 사용할 마지막 참여 ID. 마지막 페이지면 null")

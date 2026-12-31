@@ -6,7 +6,6 @@ import java.time.Instant
 // 자동 toString에 토큰이 노출되지 않도록 data class를 사용하지 않는다.
 class TokenDto private constructor(
     val value: String,
-
     val expiresAt: Instant,
 ) {
     companion object {

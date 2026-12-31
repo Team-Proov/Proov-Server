@@ -46,7 +46,11 @@ class GlobalExceptionHandler {
             exception.bindingResult.allErrors.associate { error ->
                 val fieldError = error as? FieldError
                 // 날짜나 숫자로 바꾸지 못한 값의 기본 메시지에는 내부 클래스 이름이 들어 있어 그대로 내보내지 않는다.
-                val message = if (fieldError?.isBindingFailure == true) "올바른 형식이 아닙니다." else error.defaultMessage.orEmpty()
+                val message = if (fieldError?.isBindingFailure == true) {
+                    "올바른 형식이 아닙니다."
+                } else {
+                    error.defaultMessage.orEmpty()
+                }
                 (fieldError?.field ?: error.objectName) to message
             },
         )
@@ -182,7 +186,11 @@ class GlobalExceptionHandler {
         }
 
         return ResponseEntity.status(errorCode.status).headers(headers).body(
-            ErrorResponse.from(errorCode, errors, data = (exception as? CustomException)?.data),
+            ErrorResponse.from(
+                errorCode,
+                errors,
+                data = (exception as? CustomException)?.data,
+            ),
         )
     }
 

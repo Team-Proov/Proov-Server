@@ -64,7 +64,10 @@ class Promise private constructor(
 
     // TEXT와 PHOTO를 중복 없이 함께 선택할 수 있다. 조합마다 별도 enum 값을 만들지 않는다.
     @ElementCollection
-    @CollectionTable(name = "promise_verification_methods", joinColumns = [JoinColumn(name = "promise_id")])
+    @CollectionTable(
+        name = "promise_verification_methods",
+        joinColumns = [JoinColumn(name = "promise_id")],
+    )
     @Enumerated(EnumType.STRING)
     @Column(name = "method", nullable = false, length = 5, comment = "공약 인증 방식")
     var verificationMethods: Set<VerificationMethod> = verificationMethods.toSet()
@@ -129,9 +132,15 @@ class Promise private constructor(
 
             // 첫 주와 마지막 주는 공약에 포함된 날짜 수만큼만 목표에 넣는다.
             while (!weekStart.isAfter(endsOn)) {
-                val weekEnd = minOf(weekStart.with(DayOfWeek.SUNDAY), endsOn)
+                val weekEnd = minOf(
+                    weekStart.with(DayOfWeek.SUNDAY),
+                    endsOn,
+                )
                 val daysInPromise = ChronoUnit.DAYS.between(weekStart, weekEnd) + 1
-                targetDays += minOf(weeklyTargetDays.toLong(), daysInPromise)
+                targetDays += minOf(
+                    weeklyTargetDays.toLong(),
+                    daysInPromise,
+                )
                 weekStart = weekEnd.plusDays(1)
             }
 
@@ -241,7 +250,12 @@ class Promise private constructor(
             throw CustomException(ErrorCode.PROMISE_START_DATE_IMMUTABLE)
         }
 
-        validateTargetsAndPeriod(weeklyTargetDays, dailyTargetCount, this.startsOn, endsOn)
+        validateTargetsAndPeriod(
+            weeklyTargetDays,
+            dailyTargetCount,
+            this.startsOn,
+            endsOn,
+        )
 
         // 종료일을 바꾸는 경우 오늘보다 앞선 날짜로 소급하지 못한다. 같은 설정의 재전송은 허용한다.
         if (endsOn != this.endsOn && endsOn.isBefore(today)) {

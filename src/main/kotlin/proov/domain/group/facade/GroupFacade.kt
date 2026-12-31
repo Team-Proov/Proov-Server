@@ -181,7 +181,10 @@ class GroupFacade(
         val leavingGroupMember = groupService.getGroupMemberToLeave(group, userId)
 
         // 모임 이름은 모임 도메인에서, 사라질 공약과 인증, 응원 수는 공약 도메인에서 읽어 합친다.
-        return GroupLeavePreviewResponse.from(group.name, promiseService.countGroupMemberRecords(leavingGroupMember))
+        return GroupLeavePreviewResponse.from(
+            group.name,
+            promiseService.countGroupMemberRecords(leavingGroupMember),
+        )
     }
 
     // 권한 확인부터 코드 교체, 기록과 참여 삭제까지 한 트랜잭션으로 묶는다. 하나라도 실패하면 코드와 참여, 기록이 모두 그대로 남는다.

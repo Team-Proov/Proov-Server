@@ -28,6 +28,14 @@ data class UpdatePromiseRequest(
     fun toCommand(
         promiseId: String,
     ): UpdatePromiseCommand {
-        return UpdatePromiseCommand.of(promiseId, title, weeklyTargetDays, dailyTargetCount, startsOn, endsOn, verificationMethods)
+        return UpdatePromiseCommand.of(
+            promiseId,
+            title,
+            weeklyTargetDays,
+            dailyTargetCount,
+            startsOn,
+            endsOn,
+            verificationMethods,
+        )
     }
 }
