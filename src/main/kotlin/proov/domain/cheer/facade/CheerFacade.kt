@@ -5,7 +5,7 @@ import org.springframework.transaction.annotation.Transactional
 import proov.domain.cheer.dto.command.SendPromiseCheerCommand
 import proov.domain.cheer.dto.command.SendVerificationCheerCommand
 import proov.domain.cheer.dto.response.CheerSentResponse
-import proov.domain.cheer.dto.response.ReceivedCheerResponse
+import proov.domain.cheer.dto.response.ReceivedCheerListResponse
 import proov.domain.cheer.service.CheerService
 import proov.domain.group.service.GroupService
 import proov.domain.promise.service.PromiseService
@@ -74,9 +74,12 @@ class CheerFacade(
     fun getPromiseReceivedCheers(
         viewerUserId: String,
         promiseId: String,
-    ): List<ReceivedCheerResponse> {
+    ): ReceivedCheerListResponse {
         userService.getById(viewerUserId)
 
-        return ReceivedCheerResponse.listFrom(cheerService.getPromiseReceivedCheers(viewerUserId, promiseId))
+        // 회원 확인 후 모임 참여 조건과 유형별 응원 수를 같은 쿼리로 조회한다.
+        val summaries = cheerService.getPromiseReceivedCheers(viewerUserId, promiseId)
+
+        return ReceivedCheerListResponse.from(summaries)
     }
 }
