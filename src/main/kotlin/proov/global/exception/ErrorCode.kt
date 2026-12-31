@@ -54,6 +54,7 @@ enum class ErrorCode(
     PROMISE_REVISION_LIMIT(HttpStatus.CONFLICT, "공약은 세 번까지 수정할 수 있습니다."),
     VERIFICATION_OUTSIDE_PROMISE_PERIOD(HttpStatus.CONFLICT, "공약 기간에만 인증할 수 있어요. 공약 시작일과 종료일을 확인해 주세요."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
+    TIME_ZONE_CHANGE_TOO_SOON(HttpStatus.CONFLICT, "시간대를 바꾼 지 얼마 되지 않아 아직 다시 바꿀 수 없어요. 다시 바꿀 수 있는 시각이 지난 뒤 시도해 주세요."),
     GROUP_CAPACITY_REACHED(HttpStatus.CONFLICT, "정원이 가득 차 입장할 수 없어요. 다른 모임에 참여하거나 새 모임을 만들어 주세요."),
     INVITE_CODE_CHANGED(HttpStatus.CONFLICT, "초대 코드가 변경되어 입장할 수 없어요. 모임장에게 새 초대 코드를 받아 주세요."),
     GROUP_ENDED(HttpStatus.CONFLICT, "종료된 모임에서는 요청을 처리할 수 없어요."),
