@@ -29,8 +29,11 @@ import java.time.Instant
     ],
 )
 class Image private constructor(
-    @Column(nullable = false, length = 13, updatable = false, comment = "업로드한 회원 IDX")
-    val uploaderUserId: String,
+    uploaderUserId: String?,
+
+    // 가입 사진은 회원 IDX가 생기기 전에 발급한다. 가입 시도와 검증한 소셜 계정을 묶은 해시만 저장한다.
+    @Column(length = 64, updatable = false, comment = "가입 사진 소유자 확인용 해시")
+    private val signUpOwnerHash: String?,
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, updatable = false, comment = "사진 형식")
@@ -50,6 +53,10 @@ class Image private constructor(
     lateinit var id: String
         protected set
 
+    @Column(length = 13, comment = "업로드한 회원 IDX. 가입 사진은 가입이 완료될 때 채운다.")
+    var uploaderUserId: String? = uploaderUserId
+        protected set
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, comment = "사진 상태")
     var status: ImageStatus = ImageStatus.PENDING
@@ -64,6 +71,10 @@ class Image private constructor(
     var targetId: String? = null
         protected set
 
+    init {
+        require(sizeBytes in 1..ImageUploadPolicy.MAX_SIZE_BYTES) { "사진 크기는 1바이트 이상 ${ImageUploadPolicy.MAX_SIZE_BYTES}바이트 이하여야 합니다." }
+    }
+
     companion object {
         // 대상에 연결하지 않은 사진을 발급 시점부터 보존하는 기간이다. 지나면 연결할 수 없고 정리 대상이 된다.
         val UNATTACHED_RETENTION: Duration = Duration.ofHours(24)
@@ -74,14 +85,49 @@ class Image private constructor(
             sizeBytes: Long,
             issuedAt: Instant,
         ): Image {
-            require(sizeBytes in 1..ImageUploadPolicy.MAX_SIZE_BYTES) { "사진 크기는 1바이트 이상 ${ImageUploadPolicy.MAX_SIZE_BYTES}바이트 이하여야 합니다." }
+            return Image(uploaderUserId, null, contentType, sizeBytes, issuedAt)
+        }
 
-            return Image(uploaderUserId, contentType, sizeBytes, issuedAt)
+        fun reserveForSignUp(
+            ownerHash: String,
+            contentType: ImageContentType,
+            sizeBytes: Long,
+            issuedAt: Instant,
+        ): Image {
+            require(ownerHash.length == 64) { "가입 사진 소유자 해시가 필요합니다." }
+
+            return Image(null, ownerHash, contentType, sizeBytes, issuedAt)
         }
     }
 
+    // 가입 전 사진은 회원 IDX가 생긴 뒤에도 같은 키로 조회하고 삭제한다. 가입 정보와 해시는 키에 노출하지 않는다.
     fun objectKey(): String {
-        return ImageUploadPolicy.objectKey(uploaderUserId, id, contentType)
+        val directory = if (signUpOwnerHash != null) {
+            "signup"
+        } else {
+            checkNotNull(uploaderUserId)
+        }
+
+        return ImageUploadPolicy.objectKey(directory, id, contentType)
+    }
+
+    // 일반 업로드나 이미 가입을 마친 사진은 같은 소셜 계정으로도 다시 가져갈 수 없다.
+    fun isReservedForSignUp(
+        ownerHash: String,
+        now: Instant,
+    ): Boolean {
+        return signUpOwnerHash == ownerHash && uploaderUserId == null && status == ImageStatus.PENDING &&
+            targetId == null && issuedAt.plus(UNATTACHED_RETENTION).isAfter(now)
+    }
+
+    // 실물 검증을 마친 사진을 잠근 뒤 새 회원에게 귀속한다. 가입이 실패하면 이 변경도 함께 롤백된다.
+    fun assignToNewProfile(
+        userId: String,
+    ) {
+        check(signUpOwnerHash != null && uploaderUserId == null && status == ImageStatus.PENDING && targetId == null)
+        uploaderUserId = userId
+        markUploaded()
+        attachTo(ImageTargetType.PROFILE, userId)
     }
 
     // 요청한 회원이 올렸고 아직 쓸 수 있는 사진인지 판단한다. 정리 작업이 표시하기 전이라도 미첨부 보존 기한이 지났으면 쓸 수 없다.
