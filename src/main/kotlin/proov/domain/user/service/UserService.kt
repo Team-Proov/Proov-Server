@@ -74,7 +74,10 @@ class UserService(
     ): User {
         // 같은 회원의 수정은 회원 한 행의 잠금으로 차례대로 처리한다. 이 트랜잭션이 끝나면 잠금이 풀린다.
         val user = userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
-        val normalizedNickname = normalizeAndValidateNickname(command.nickname)
+
+        // 사진만 바꾸는 요청은 닉네임을 건드리지 않는다.
+        val nickname = command.nickname ?: return user
+        val normalizedNickname = normalizeAndValidateNickname(nickname)
         val nicknameKey = createNicknameComparisonKey(normalizedNickname)
 
         // 이미 다른 회원이 쓰는 이름은 변경 전에 거절한다. 서로의 현재 이름을 동시에 교환하다 DB에서 교착되는 것도 막는다.
