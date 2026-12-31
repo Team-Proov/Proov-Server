@@ -1,5 +1,6 @@
 package proov.domain.user.dto.request
 
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import proov.domain.user.dto.command.SignUpCommand
@@ -25,6 +26,12 @@ class SignUpRequest(
     @field:NotBlank
     @field:Size(max = 128)
     val loginToken: String,
+
+    @field:Schema(
+        description = "같은 가입 시도에서 업로드한 프로필 사진 ID. 생략하면 기본 이미지로 가입",
+        requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+    )
+    val imageId: String? = null,
 ) {
     fun toCommand(): SignUpCommand {
         return SignUpCommand.of(
@@ -32,6 +39,7 @@ class SignUpRequest(
             idToken,
             nickname,
             loginToken,
+            imageId,
         )
     }
 }

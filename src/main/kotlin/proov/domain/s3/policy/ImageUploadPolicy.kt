@@ -7,12 +7,12 @@ object ImageUploadPolicy {
     // 화면 안내의 10MB를 10,000,000바이트로 정한다.
     const val MAX_SIZE_BYTES = 10_000_000L
 
-    // 원본 파일 이름은 쓰지 않는다. 소유 회원별 경로 아래에 서버가 만든 ID와 형식에 맞는 확장자만 둔다.
+    // 일반 사진은 회원별 경로에, 가입 사진은 가입용 경로에 둔다. 파일 이름은 서버가 발급한 ID와 형식으로 만든다.
     fun objectKey(
-        ownerUserId: String,
+        directory: String,
         imageId: String,
         contentType: ImageContentType,
     ): String {
-        return "images/$ownerUserId/$imageId.${contentType.extension}"
+        return "images/$directory/$imageId.${contentType.extension}"
     }
 }

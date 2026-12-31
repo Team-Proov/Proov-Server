@@ -66,7 +66,7 @@ class LoginAttemptService(
     }
 
     // 기존 회원 로그인은 AuthFacade가 직접 호출해 여기서 사용 처리를 커밋한다. 이후 토큰 발급이 실패해도 시도는 되살아나지 않는다.
-    // 회원가입은 UserService.signUp의 트랜잭션에 참여해, 가입이 롤백되면 사용 처리도 함께 되돌린다.
+    // 회원가입은 UserFacade.signUp의 트랜잭션에 참여해, 가입이 롤백되면 사용 처리도 함께 되돌린다.
     @Transactional
     fun consume(
         loginAttemptId: String,

@@ -3,11 +3,9 @@ package proov.domain.user.service
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
-import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.auth.dto.VerifiedSocialAccount
-import proov.domain.auth.service.LoginAttemptService
-import proov.domain.auth.service.RefreshTokenService
 import proov.domain.user.component.AnonymousNicknameGenerator
 import proov.domain.user.dto.command.UpdateProfileCommand
 import proov.domain.user.entity.User
@@ -21,31 +19,29 @@ import proov.global.exception.ErrorCode
 @Service
 class UserService(
     private val userRepository: UserRepository,
-    private val loginAttemptService: LoginAttemptService,
-    private val refreshTokenService: RefreshTokenService,
     private val anonymousNicknameGenerator: AnonymousNicknameGenerator,
 ) {
-    @Transactional
+    // 로그인 시도 사용, 사진 연결과 첫 토큰 발급 사이에서 회원만 따로 커밋되지 않도록 가입 트랜잭션에 참여한다.
+    @Transactional(propagation = Propagation.MANDATORY)
     fun signUp(
         verifiedSocialAccount: VerifiedSocialAccount,
         nickname: String,
-        loginAttemptId: String,
-    ): TokenResponse {
-        // 로그인 시도 사용, 회원 생성과 첫 토큰 발급을 한 트랜잭션에 묶는다.
-        // 닉네임 중복이나 토큰 발급 오류로 실패하면 사용 처리도 되돌아가 같은 가입 요청을 재시도할 수 있다.
-        loginAttemptService.consume(loginAttemptId)
-
+    ): User {
         // 중복 조회와 같은 보정 및 검증을 거친 값만 회원에 저장한다.
         val user = User.create(verifiedSocialAccount.provider, verifiedSocialAccount.socialId, nickname)
 
-        if (userRepository.findBySocialProviderAndSocialId(verifiedSocialAccount.provider, verifiedSocialAccount.socialId) != null) {
+        val existingUser = userRepository.findBySocialProviderAndSocialId(
+            verifiedSocialAccount.provider,
+            verifiedSocialAccount.socialId,
+        )
+        if (existingUser != null) {
             throw CustomException(ErrorCode.ALREADY_SIGNED_UP)
         }
 
         userRepository.save(user)
         flushAndTranslateUserConflict()
 
-        return refreshTokenService.issueTokens(user.id)
+        return user
     }
 
     // 기본 REQUIRED 전파로 AuthService가 연 트랜잭션에 참여한다. 별도 트랜잭션을 하나 더 열지 않는다.
@@ -150,7 +146,10 @@ class UserService(
                 else -> throw exception
             }
 
-            throw CustomException(errorCode, cause = exception)
+            throw CustomException(
+                errorCode,
+                cause = exception,
+            )
         }
     }
 }
