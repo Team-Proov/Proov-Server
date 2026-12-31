@@ -9,5 +9,6 @@ import org.springframework.context.annotation.Configuration
 @EnableConfigurationProperties(
     AuthProperties::class,
     LoginAttemptProperties::class,
+    SocialUnlinkProperties::class,
 )
 class AuthConfig
