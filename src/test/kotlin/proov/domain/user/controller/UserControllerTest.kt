@@ -15,6 +15,8 @@ import io.kotest.matchers.string.shouldNotBeBlank
 import io.mockk.clearMocks
 import io.mockk.every
 import jakarta.persistence.EntityManager
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.sql.SQLException
 import java.time.Duration
@@ -25,6 +27,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.Date
+import javax.imageio.ImageIO
 import org.hibernate.exception.ConstraintViolationException
 import org.mockito.Mockito
 import org.mockito.Mockito.doThrow
@@ -55,6 +58,7 @@ import proov.common.IntegrationSpec
 import proov.common.countStatements
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
+import proov.config.FakeS3Client
 import proov.config.FakeS3Config
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.repository.RefreshTokenRepository
@@ -72,6 +76,7 @@ import proov.fixtures.OidcTokenFixture
 import proov.fixtures.signUpRequestFixture
 import proov.fixtures.UNISSUED_LOGIN_TOKEN
 import proov.global.auth.jwt.components.AccessTokenGenerator
+import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
@@ -88,6 +93,7 @@ class UserControllerTest(
     @Autowired private val transaction: TransactionTemplate,
     @Autowired private val entityManager: EntityManager,
     @Autowired private val database: JdbcTemplate,
+    @Autowired private val fakeS3: FakeS3Client,
 ) : IntegrationSpec() {
     private val fixture = DatabaseFixture(transaction, entityManager, clock)
     @field:MockitoSpyBean
@@ -107,6 +113,7 @@ class UserControllerTest(
     init {
         beforeTest {
             reset(userRepository)
+            fakeS3.reset()
             clearMocks(anonymousNicknameGenerator)
             clearMocks(accessTokenGenerator)
             clearMocks(restOperations)
@@ -116,6 +123,143 @@ class UserControllerTest(
             } answers {
                 TransactionSynchronizationManager.isActualTransactionActive() shouldBe false
                 ResponseEntity.ok(tokens.publicKeys)
+            }
+        }
+
+        context("회원가입용 프로필 사진") {
+            test("가입 전에 발급받은 주소에 사진을 올리면 가입과 동시에 회원 소유의 프로필 사진이 된다") {
+                val login = socialRequest("profile-signup")
+                val imageId = uploadSignUpImage(login)
+                statusOf(imageId) shouldBe "PENDING"
+                targetOf(imageId) shouldBe null
+                userRepository.count() shouldBe 0L
+
+                val result = signUp(signUpRequestFixture(login, imageId = imageId))
+                result.status shouldBe 201
+                val profile = data(me(data(result).path("accessToken").asString()))
+                val userId = profile.path("id").asString()
+                val profileImage = profile.path("profileImage")
+                profileImage.path("imageId").asString() shouldBe imageId
+                URI(profileImage.path("url").asString()).path.endsWith("/images/signup/$imageId.png") shouldBe true
+                statusOf(imageId) shouldBe "UPLOADED"
+                targetOf(imageId) shouldBe "PROFILE:$userId"
+                database.queryForObject("select uploader_user_id from images where id = ?", String::class.java, imageId) shouldBe userId
+
+                // 가입에 쓴 시도는 재사용할 수 없고, 가입한 뒤에는 기존 프로필 수정 계약을 그대로 쓴다.
+                assertError(issueSignUpUpload(login), ErrorCode.LOGIN_ATTEMPT_INVALID)
+                callMyProfile(HttpMethod.PATCH, userId, mapOf("imageId" to imageId)).status shouldBe 200
+                callMyProfile(HttpMethod.PATCH, userId, mapOf("resetImage" to true)).status shouldBe 200
+                statusOf(imageId) shouldBe "DISCARDED"
+            }
+
+            test("로그인 시도와 소셜 서명이 유효한 미가입 계정에만 주소를 발급한다") {
+                assertError(issueSignUpUpload(loginRequestFixture("invalid")), ErrorCode.LOGIN_ATTEMPT_INVALID)
+                assertError(issueSignUpUpload(loginRequestWithAttempt(idToken = "invalid")), ErrorCode.INVALID_ID_TOKEN)
+                val wrongNonce = loginRequestWithAttempt { claim("nonce", "another-nonce") }
+                assertError(issueSignUpUpload(wrongNonce), ErrorCode.INVALID_ID_TOKEN)
+
+                signUpAndGetAccessToken("registered-photo", "기존 회원")
+                assertError(issueSignUpUpload(socialRequest("registered-photo")), ErrorCode.ALREADY_SIGNED_UP)
+                val expired = socialRequest("expired-photo")
+                clock.advance(Duration.ofMinutes(5))
+                assertError(issueSignUpUpload(expired), ErrorCode.LOGIN_ATTEMPT_INVALID)
+                database.queryForObject("select count(*) from images", Long::class.java) shouldBe 0L
+            }
+
+            test("10MB까지 주소를 발급하고 용량 초과와 지원하지 않는 형식은 거절한다") {
+                val login = socialRequest("signup-limits")
+
+                // 형식과 크기를 먼저 검사해 사용할 수 없는 파일에는 로그인 시도 조회와 업로드 예약을 하지 않는다.
+                entityManager.countStatements {
+                    assertError(issueSignUpUpload(login, 0), ErrorCode.INVALID_INPUT)
+                    assertError(issueSignUpUpload(login, 10_000_001), ErrorCode.IMAGE_SIZE_EXCEEDED)
+                    assertError(issueSignUpUpload(login, 100, "image/gif"), ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
+                    assertError(issueSignUpUpload(login, 10_000_001, "image/gif"), ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
+                } shouldBe 0L
+
+                val response = issueSignUpUpload(login, 10_000_000)
+                response.status shouldBe 201
+                val headers = data(response).path("uploadHeaders")
+                headers.path("Content-Type").asString() shouldBe "image/png"
+                headers.path("Content-Length").asString() shouldBe "10000000"
+                headers.path("If-None-Match").asString() shouldBe "*"
+            }
+
+            test("같은 시도의 다른 계정과 같은 계정의 다른 시도는 사진을 가져갈 수 없다") {
+                val attempt = startLogin()
+                val loginToken = attempt.path("loginToken").asString()
+                val nonce = attempt.path("nonce").asString()
+                val firstToken = tokens.idToken(socialId = "first") { claim("nonce", nonce) }
+                val secondToken = tokens.idToken(socialId = "second") { claim("nonce", nonce) }
+                val owner = loginRequestFixture(firstToken, loginToken = loginToken)
+                val otherAccount = loginRequestFixture(secondToken, loginToken = loginToken)
+                val imageId = uploadSignUpImage(owner)
+
+                // 저장소가 응답하지 않아도 소유권이 다르면 내용을 다운로드하기 전에 거절한다.
+                fakeS3.unavailable = true
+                for (other in listOf(otherAccount, socialRequest("first"))) {
+                    assertError(signUp(signUpRequestFixture(other, imageId = imageId)), ErrorCode.IMAGE_NOT_FOUND)
+                }
+                userRepository.count() shouldBe 0L
+                fakeS3.unavailable = false
+                signUp(signUpRequestFixture(owner, imageId = imageId)).status shouldBe 201
+            }
+
+            test("회원용 사진을 가입에 쓰거나 미가입 사진을 기존 회원의 프로필에 쓸 수 없다") {
+                val memberId = fixture.saveUser()
+                val memberImageId = fixture.saveImage(memberId)
+                val login = socialRequest("signup-separate")
+                val imageId = uploadSignUpImage(login)
+
+                assertError(signUp(signUpRequestFixture(login, imageId = memberImageId)), ErrorCode.IMAGE_NOT_FOUND)
+                assertError(callMyProfile(HttpMethod.PATCH, memberId, mapOf("imageId" to imageId)), ErrorCode.IMAGE_NOT_FOUND)
+                targetOf(memberImageId) shouldBe null
+                targetOf(imageId) shouldBe null
+            }
+
+            test("미업로드, 실물 불일치, 저장소 장애로 실패해도 같은 시도로 정상 사진을 보내 가입할 수 있다") {
+                val login = socialRequest("signup-invalid")
+                val pendingId = data(issueSignUpUpload(login)).path("imageId").asString()
+                assertError(signUp(signUpRequestFixture(login, imageId = pendingId)), ErrorCode.IMAGE_NOT_UPLOADED)
+                val invalidId = uploadSignUpImage(login, "not-an-image".toByteArray())
+                assertError(signUp(signUpRequestFixture(login, imageId = invalidId)), ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
+
+                val validId = uploadSignUpImage(login)
+                val request = signUpRequestFixture(login, imageId = validId)
+                fakeS3.unavailable = true
+                assertError(signUp(request), ErrorCode.IMAGE_STORAGE_UNAVAILABLE)
+                userRepository.count() shouldBe 0L
+                fakeS3.unavailable = false
+                signUp(request).status shouldBe 201
+            }
+
+            test("토큰 발급에서 실패하면 사진 귀속과 회원 생성이 모두 되돌아가 같은 사진으로 재시도할 수 있다") {
+                val login = socialRequest("signup-rollback")
+                val imageId = uploadSignUpImage(login)
+                val request = signUpRequestFixture(login, imageId = imageId)
+                every { accessTokenGenerator.generate(any(), any(), any()) } throws IllegalStateException("Token signing failed")
+
+                assertError(signUp(request), ErrorCode.INTERNAL_SERVER_ERROR)
+                statusOf(imageId) shouldBe "PENDING"
+                targetOf(imageId) shouldBe null
+                userRepository.count() shouldBe 0L
+                refreshTokenRepository.count() shouldBe 0L
+                clearMocks(accessTokenGenerator)
+                signUp(request).status shouldBe 201
+            }
+
+            test("같은 시도와 같은 사진으로 동시에 제출해도 한 회원과 한 세션만 만든다") {
+                val login = socialRequest("signup-parallel")
+                val imageId = uploadSignUpImage(login)
+                val request = signUpRequestFixture(login, imageId = imageId)
+
+                val statuses = parallelStatuses({ signUp(request) }, { signUp(request) })
+                statuses.count { it == 201 } shouldBe 1
+                // 먼저 커밋된 시점에 따라 이미 사용한 로그인 시도 또는 이미 귀속된 사진으로 거절한다.
+                (statuses.single { it != 201 } in setOf(401, 404)) shouldBe true
+                val user = userRepository.findAll().single()
+                targetOf(imageId) shouldBe "PROFILE:${user.id}"
+                refreshTokenRepository.count() shouldBe 1L
             }
         }
 
@@ -547,7 +691,7 @@ class UserControllerTest(
         }
 
         test("서비스를 직접 호출해도 과도한 원문은 DB에 보내기 전에 거절한다") {
-            shouldThrow<proov.global.exception.CustomException> {
+            shouldThrow<CustomException> {
                 userService.isNicknameAvailable(" ".repeat(100) + "가")
             }.errorCode shouldBe ErrorCode.INVALID_INPUT
         }
@@ -1200,6 +1344,45 @@ class UserControllerTest(
             contentType = MediaType.APPLICATION_JSON
             content = jsonMapper.writeValueAsString(request)
         }.andReturn().response
+    }
+
+    private fun issueSignUpUpload(
+        login: LoginRequest,
+        contentLength: Int = 100,
+        contentType: String = "image/png",
+    ): MockHttpServletResponse {
+        val body = mapOf(
+            "provider" to login.provider,
+            "idToken" to login.idToken,
+            "loginToken" to login.loginToken,
+            "contentType" to contentType,
+            "contentLength" to contentLength,
+        )
+
+        return postJson("/api/v1/users/profile-image/upload-url", body)
+    }
+
+    // 앱의 직접 PUT만 대역으로 처리하고 주소 발급과 실제 파일 검증은 운영 코드로 확인한다.
+    private fun uploadSignUpImage(
+        login: LoginRequest,
+        bytes: ByteArray = profilePng(),
+    ): String {
+        val response = issueSignUpUpload(login, bytes.size)
+        response.status shouldBe 201
+        val upload = data(response)
+        val imageId = upload.path("imageId").asString()
+        val key = "images/signup/$imageId.png"
+        URI(upload.path("uploadUrl").asString()).path.endsWith("/$key") shouldBe true
+        fakeS3.put("proov-test-images", key, bytes, "image/png")
+
+        return imageId
+    }
+
+    private fun profilePng(): ByteArray {
+        val output = ByteArrayOutputStream()
+        ImageIO.write(BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "png", output)
+
+        return output.toByteArray()
     }
 
     private fun signUpAndGetAccessToken(

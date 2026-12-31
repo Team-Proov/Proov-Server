@@ -366,6 +366,8 @@ class AuthControllerTest(
                     schema.path("properties").path("provider").path("enum").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("APPLE", "KAKAO", "GOOGLE")
                     paths.path("/api/v1/users").has("post") shouldBe true
+                    paths.path("/api/v1/users/profile-image/upload-url").has("post") shouldBe true
+                    schemas.path("SignUpRequest").path("properties").has("imageId") shouldBe true
                     paths.has("/api/v1/auth/sign-up") shouldBe false
                     paths.has("/api/v1/auth/signup") shouldBe false
                     paths.has("/api/v1/users/me/nickname/availability") shouldBe false
