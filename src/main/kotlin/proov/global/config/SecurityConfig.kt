@@ -82,7 +82,9 @@ class SecurityConfig(
             listOf(
                 matcher(HttpMethod.POST, "/api/v1/auth/login"),
                 matcher(HttpMethod.POST, "/api/v1/auth/login/start"),
+                // 가입과 가입 사진 주소 발급은 본문의 소셜 ID 토큰과 로그인 시도로 계정을 확인한다.
                 matcher(HttpMethod.POST, "/api/v1/users"),
+                matcher(HttpMethod.POST, "/api/v1/users/profile-image/upload-url"),
                 matcher(HttpMethod.POST, "/api/v1/auth/refresh"),
                 matcher(HttpMethod.POST, "/api/v1/auth/logout"),
                 matcher(HttpMethod.GET, "/api/v1/nicknames/availability"),

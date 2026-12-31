@@ -66,7 +66,7 @@ class S3Facade(
         userService.getById(userId)
 
         // 서명이 실패하면 대기 상태의 기록만 남고, 보존 기한이 지나면 정리 작업이 지운다.
-        val image = s3Service.reserveImageForUploadUrl(userId, command, requestedAt)
+        val image = s3Service.reserveImage(userId, command.contentType, command.contentLength, requestedAt)
         val imageKey = image.objectKey()
         val presignedUpload = imageStorage.presignUpload(imageKey, image.contentType, image.sizeBytes, requestedAt)
 

@@ -6,23 +6,25 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.s3.component.ImageStorage
+import proov.domain.s3.dto.VerifiedSignUpImage
 import proov.domain.s3.dto.command.IssueImageUploadUrlCommand
 import proov.domain.s3.dto.response.ImageResponse
+import proov.domain.s3.dto.response.ImageUploadUrlResponse
 import proov.domain.s3.entity.Image
 import proov.domain.s3.enums.ImageContentType
 import proov.domain.s3.enums.ImageStatus
 import proov.domain.s3.enums.ImageTargetType
-import proov.domain.s3.policy.ImageUploadPolicy
 import proov.domain.s3.repository.ImageRepository
 import proov.global.config.S3Properties
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 // 사진 기록의 업로드 예약과 완료 확정, 다른 도메인의 사진 연결과 조회, 정리 작업의 DB 구간을 맡는다.
 // 서버가 받아 저장하는 방식과 앱이 직접 올리는 방식이 같은 기록과 객체 키 규칙을 쓴다.
-// 연결과 분리는 DB만 확인하며 S3를 호출하지 않는다. 업로드 전송과 주소 서명은 예약이 커밋된 뒤 파사드가,
+// 가입 전과 가입 후 모두 예약이 커밋된 뒤 업로드 주소에 서명한다. 실제 파일 검증은 사진 행을 잠그기 전에 끝내고,
 // 정리 작업의 S3 삭제는 두 트랜잭션 사이에서 스케줄러가 호출한다.
 @Service
 class S3Service(
@@ -47,24 +49,58 @@ class S3Service(
         )
     }
 
-    // 앱이 직접 올릴 사진의 형식과 크기를 확인하고 대기 상태의 기록을 저장한다. 업로드 주소 발급 API의 파사드가 쓴다.
-    // 업로드 주소 서명은 이 트랜잭션이 커밋된 뒤 파사드가 트랜잭션 밖에서 한다.
-    @Transactional
-    fun reserveImageForUploadUrl(
-        userId: String,
+    // 가입 전에는 회원 행이 없다. 소셜 계정을 검증한 파사드가 넘긴 소유자 해시로 사진을 예약한다.
+    // 저장소의 save 트랜잭션이 끝난 뒤에 서명한다. 주소 발급이나 가입을 중단해도 미첨부 사진 정리 대상에 남는다.
+    fun issueSignUpImageUploadUrl(
+        ownerHash: String,
         command: IssueImageUploadUrlCommand,
-        requestedAt: Instant,
-    ): Image {
-        // 사진이 아닌 파일과 10MB를 넘는 파일은 앱이 안내 문구를 구분하도록 서로 다른 코드로 거절한다.
-        // 두 조건이 겹치면 형식 안내를 우선한다.
-        val contentType = ImageContentType.fromMimeType(command.contentType)
-            ?: throw CustomException(ErrorCode.IMAGE_TYPE_NOT_SUPPORTED)
-        if (command.contentLength > ImageUploadPolicy.MAX_SIZE_BYTES) {
-            throw CustomException(ErrorCode.IMAGE_SIZE_EXCEEDED)
+    ): ImageUploadUrlResponse {
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        imageStorage.checkAvailable()
+
+        val reservation = Image.reserveForSignUp(ownerHash, command.contentType, command.contentLength, requestedAt)
+        val image = imageRepository.save(reservation)
+        val imageKey = image.objectKey()
+        val upload = imageStorage.presignUpload(imageKey, image.contentType, image.sizeBytes, requestedAt)
+
+        return ImageUploadUrlResponse.of(image.id, upload)
+    }
+
+    // 소유권을 먼저 확인해 다른 가입 시도의 사진으로 S3 조회를 유발하거나 업로드 여부를 알아낼 수 없게 한다.
+    // 가입 트랜잭션 전에 실물을 검증한다. 직접 업로드 주소는 같은 키의 덮어쓰기를 허용하지 않는다.
+    // 가입이 끝나지 않은 사진은 회원에게 귀속하지 않고 다른 미첨부 사진과 같은 기한에 정리한다.
+    fun verifySignUpImage(
+        imageId: String,
+        ownerHash: String,
+    ): VerifiedSignUpImage {
+        val image = imageRepository.findByIdOrNull(imageId)
+        val checkedAt = clock.instant()
+        if (image == null || !image.isReservedForSignUp(ownerHash, checkedAt)) {
+            throw CustomException(ErrorCode.IMAGE_NOT_FOUND)
         }
 
-        // 저장하며 받은 ID가 사진 ID이자 객체 키의 일부다.
-        return reserveImage(userId, contentType, command.contentLength, requestedAt)
+        val imageKey = image.objectKey()
+        val validationError = imageStorage.validateUploadedImage(imageKey, image.sizeBytes)
+        if (validationError != null) {
+            throw CustomException(validationError)
+        }
+
+        return VerifiedSignUpImage.of(image.id, ownerHash)
+    }
+
+    // 가입 트랜잭션의 로그인 시도 사용과 회원 저장 다음에 사진 행을 잠근다. S3 확인 중 정리된 사진은 연결하지 않는다.
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun attachSignUpImage(
+        userId: String,
+        verifiedImage: VerifiedSignUpImage,
+    ) {
+        val image = imageRepository.findByIdForUpdate(verifiedImage.imageId)
+        val lockedAt = clock.instant()
+        if (image == null || !image.isReservedForSignUp(verifiedImage.ownerHash, lockedAt)) {
+            throw CustomException(ErrorCode.IMAGE_NOT_FOUND)
+        }
+
+        image.assignToNewProfile(userId)
     }
 
     // 잠금 없이 읽어 S3에서 확인할 대상을 얻는다. 없는 사진, 다른 회원의 사진, 정리 대상은 존재를 구분하지 않고 같은 404로 응답한다.

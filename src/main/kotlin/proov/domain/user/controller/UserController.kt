@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.auth.dto.response.TokenResponse
+import proov.domain.s3.dto.response.ImageUploadUrlResponse
+import proov.domain.user.dto.request.IssueSignUpImageUploadUrlRequest
 import proov.domain.user.dto.request.NicknameAvailabilityRequest
 import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.dto.request.UpdateProfileRequest
@@ -32,8 +34,25 @@ class UserController(
     private val userFacade: UserFacade,
 ) {
     @Operation(
+        summary = "회원가입용 프로필 사진 업로드 주소 발급 API",
+        description = "가입할 계정의 provider, idToken, loginToken을 검증해 10MB 이하의 JPEG 또는 PNG 사진 한 장을 올릴 주소를 발급합니다. " +
+            "앱은 If-None-Match를 포함한 uploadHeaders를 그대로 보내 S3에 한 번만 PUT할 수 있습니다. " +
+            "같은 인증 정보와 imageId를 회원가입 API에 보내면 서버가 파일을 확인합니다. 별도 완료 확인 요청은 필요 없습니다.",
+    )
+    @SecurityRequirements
+    @PostMapping("/api/v1/users/profile-image/upload-url")
+    fun issueSignUpImageUploadUrl(
+        @Valid @RequestBody request: IssueSignUpImageUploadUrlRequest,
+    ): ResponseEntity<ApiResponse<ImageUploadUrlResponse>> {
+        val command = request.toCommand()
+
+        return ApiResponse.created(userFacade.issueSignUpImageUploadUrl(command))
+    }
+
+    @Operation(
         summary = "회원가입 API",
-        description = "로그인 시작 API에서 받은 loginToken과 소셜 ID 토큰을 닉네임과 함께 보내 회원가입하고 로그인 토큰을 발급합니다.",
+        description = "로그인 시작 API에서 받은 loginToken과 소셜 ID 토큰을 닉네임과 함께 보내 가입합니다. " +
+            "imageId를 보내면 같은 가입 시도에서 올린 프로필 사진을 확인해 연결하고, 생략하면 기본 이미지를 사용합니다.",
     )
     @SecurityRequirements
     @PostMapping("/api/v1/users")
