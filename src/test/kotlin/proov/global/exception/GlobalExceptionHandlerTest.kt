@@ -4,9 +4,11 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
+import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
@@ -20,6 +22,8 @@ import tools.jackson.databind.json.JsonMapper
 
 @WebMvcTest(controllers = [ExceptionProbeController::class])
 @AutoConfigureMockMvc(addFilters = false)
+// MVC 슬라이스에는 지표 자동 구성이 없어 공통 예외 처리기가 실패 횟수를 기록할 메모리 지표 저장소를 넣는다.
+@Import(SimpleMeterRegistry::class)
 @ApplyExtension(SpringExtension::class)
 class GlobalExceptionHandlerTest(
     @Autowired private val mockMvc: MockMvc,
