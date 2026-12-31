@@ -124,6 +124,7 @@ class GroupRepositoryCustomImpl(
             .select(
                 QGroupMemberProfileProjection(
                     groupMember.id,
+                    groupMember.userId,
                     user.nickname,
                     groupMember.role,
                 ),

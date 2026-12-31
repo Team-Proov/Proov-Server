@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
+import proov.domain.group.dto.projection.InviteCodeInfoProjection
 import proov.domain.group.entity.Group
 import proov.domain.group.enums.GroupMemberRole
 
@@ -30,7 +31,7 @@ interface GroupRepository : JpaRepository<Group, String>, GroupRepositoryCustom 
         inviteCode: String,
         userId: String,
         ownerRole: GroupMemberRole,
-    ): InviteCodeInfo?
+    ): InviteCodeInfoProjection?
 
     // 잠근 모임의 현재 인원과 카드 정보를 읽어 입장 가능 여부와 만석 응답을 함께 결정한다.
     @Query(
@@ -50,7 +51,7 @@ interface GroupRepository : JpaRepository<Group, String>, GroupRepositoryCustom 
         groupId: String,
         userId: String,
         ownerRole: GroupMemberRole,
-    ): InviteCodeInfo?
+    ): InviteCodeInfoProjection?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun findLockedById(
@@ -62,11 +63,4 @@ interface GroupRepository : JpaRepository<Group, String>, GroupRepositoryCustom 
     fun findSharedById(
         groupId: String,
     ): Group?
-}
-
-interface InviteCodeInfo {
-    val targetGroup: Group
-    val ownerNickname: String?
-    val memberCount: Long
-    val joined: Boolean
 }

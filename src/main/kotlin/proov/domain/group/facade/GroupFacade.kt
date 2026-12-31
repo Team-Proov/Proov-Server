@@ -6,6 +6,7 @@ import java.time.Clock
 import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import proov.domain.group.dto.GroupJoinResult
 import proov.domain.group.dto.command.CreateGroupCommand
 import proov.domain.group.dto.command.GetGroupVerificationsCommand
 import proov.domain.group.dto.command.GetInviteCodeInfoCommand
@@ -13,6 +14,7 @@ import proov.domain.group.dto.command.GetMyGroupsCommand
 import proov.domain.group.dto.command.JoinGroupCommand
 import proov.domain.group.dto.response.GroupCreatedResponse
 import proov.domain.group.dto.response.GroupDetailResponse
+import proov.domain.group.dto.response.GroupJoinRejectedResponse
 import proov.domain.group.dto.response.GroupListResponse
 import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
@@ -20,6 +22,8 @@ import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
 import proov.global.common.time.TimeZones
 import proov.global.exception.ErrorCode
@@ -32,6 +36,7 @@ class GroupFacade(
     private val groupService: GroupService,
     private val promiseService: PromiseService,
     private val clock: Clock,
+    private val s3Service: S3Service,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
     @Transactional
@@ -41,14 +46,24 @@ class GroupFacade(
     ): GroupCreatedResponse {
         userService.getById(userId)
 
-        return groupService.create(userId, command)
+        val createdGroup = groupService.create(userId, command)
+
+        // 대표 이미지를 고른 경우 모임 저장과 같은 트랜잭션에서 연결한다. 쓸 수 없는 사진이면 모임과 참여, 코드 이력도 함께 롤백된다.
+        if (command.coverImageId != null) {
+            s3Service.attachImage(userId, command.coverImageId, ImageTargetType.GROUP_COVER, createdGroup.groupId)
+        }
+
+        return createdGroup
     }
 
     fun getInviteCodeInfo(
         userId: String,
         command: GetInviteCodeInfoCommand,
     ): InviteCodeInfoResponse {
-        return groupService.getInviteCodeInfo(userId, command)
+        val inviteCodeInfo = groupService.getInviteCodeInfo(userId, command)
+        val coverImage = s3Service.getImageByTarget(ImageTargetType.GROUP_COVER, inviteCodeInfo.targetGroup.id)
+
+        return InviteCodeInfoResponse.from(inviteCodeInfo, coverImage)
     }
 
     // 회원 확인부터 입장 판정과 참여 저장까지 한 트랜잭션으로 묶고, 모임 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -59,7 +74,20 @@ class GroupFacade(
     ): JoinedGroupResponse {
         userService.getById(userId)
 
-        return groupService.join(userId, command)
+        // 거절이면 판정 때 읽은 모임 카드에 대표 이미지를 붙여 오류 응답의 data로 내려준다. 앱은 이 값으로 카드를 갱신한다.
+        return when (val joinResult = groupService.join(userId, command)) {
+            is GroupJoinResult.Joined -> JoinedGroupResponse(joinResult.groupId)
+            is GroupJoinResult.Rejected -> {
+                val inviteCodeInfo = joinResult.inviteCodeInfo
+                val coverImage = s3Service.getImageByTarget(ImageTargetType.GROUP_COVER, inviteCodeInfo.targetGroup.id)
+                val groupInfo = InviteCodeInfoResponse.from(inviteCodeInfo, coverImage)
+
+                throw CustomException(
+                    joinResult.errorCode,
+                    data = GroupJoinRejectedResponse(groupInfo),
+                )
+            }
+        }
     }
 
     // 모임 목록의 한 페이지를 조회하고, 화면에 표시할 진행 중 모임만 달성률을 계산한다.
@@ -74,13 +102,15 @@ class GroupFacade(
         // 선택하지 않은 탭에도 개수가 보이므로 두 탭의 모임 수를 함께 센다.
         val groupCounts = groupService.countJoinedGroups(userId)
 
-        // 다음 페이지 유무를 확인하기 위해 더 읽은 모임과 종료된 모임은 집계하지 않는다.
+        // 다음 페이지 확인용으로 더 읽은 한 건은 사진 조회와 공약 집계에서 모두 제외한다.
+        val groupIds = page.items.map { it.groupId }
+        val coverImages = s3Service.getImagesByTargets(ImageTargetType.GROUP_COVER, groupIds)
         val promiseAchievements = when (command.status) {
-            GroupStatus.ONGOING -> groupService.getGroupPromiseAchievements(page.items.map { it.groupId })
+            GroupStatus.ONGOING -> groupService.getGroupPromiseAchievements(groupIds)
             GroupStatus.ENDED -> emptyList()
         }
 
-        return GroupListResponse.from(page, groupCounts, promiseAchievements)
+        return GroupListResponse.from(page, groupCounts, promiseAchievements, coverImages)
     }
 
     @Transactional(readOnly = true)
@@ -100,7 +130,17 @@ class GroupFacade(
             emptyList()
         }
 
-        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements)
+        // 조회 권한을 확인한 모임의 대표 이미지와 현재 멤버의 프로필만 한 번에 읽는다.
+        val images = s3Service.getImagesByTargetTypes(
+            firstType = ImageTargetType.GROUP_COVER,
+            firstIds = listOf(groupId),
+            secondType = ImageTargetType.PROFILE,
+            secondIds = memberProfiles.map { it.userId },
+        )
+        val coverImage = images[ImageTargetType.GROUP_COVER]?.get(groupId)
+        val profileImages = images[ImageTargetType.PROFILE].orEmpty()
+
+        return GroupDetailResponse.from(groupSummary, memberProfiles, promiseAchievements, coverImage, profileImages)
     }
 
     @Transactional(readOnly = true)
@@ -131,7 +171,11 @@ class GroupFacade(
         val nextDayStartsAt = today.plusDays(1).atStartOfDay(timeZone).toInstant()
         val verificationPage = groupService.getTodayVerificationPage(command, dayStartsAt, nextDayStartsAt)
 
-        return GroupVerificationListResponse.from(verificationPage)
+        // 이 페이지 인증의 사진을 한 번에 읽는다. 사진이 없는 인증은 결과에 없다.
+        val verificationIds = verificationPage.items.map { it.verificationId }
+        val images = s3Service.getImagesByTargets(ImageTargetType.VERIFICATION, verificationIds)
+
+        return GroupVerificationListResponse.from(verificationPage, images)
     }
 
     // 모임 한 행을 잠근 채 권한과 종료 여부를 확인하고 코드를 바꾼다. 같은 행에서 기다린 입장은 새 코드로 판정한다.
