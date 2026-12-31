@@ -78,9 +78,19 @@ class VerificationControllerTest(
                 val owner = user("owner")
                 val promiseId = promise(group(owner), owner.id, today.plusDays(1))
 
-                val response = withQueryCount(5L) { register(owner.id, promiseId, content) }
+                // 첫 인증은 회원 행 변경을 먼저 시도하므로 한 문장이 더 실행되지만, 기간 검증에서 실패하면 함께 롤백된다.
+                val response = withQueryCount(6L) { register(owner.id, promiseId, content) }
 
                 code(response) shouldBe "VERIFICATION_OUTSIDE_PROMISE_PERIOD"
+                onboardingCompleted(owner.id) shouldBe false
+                storedVerificationCount() shouldBe 0L
+
+                // 이미 온보딩을 마쳤으면 회원 행을 다시 잠그거나 갱신하지 않는다.
+                transaction.executeWithoutResult { entityManager.find(User::class.java, owner.id).completeOnboarding() }
+                val nextResponse = withQueryCount(5L) { register(owner.id, promiseId, content) }
+
+                code(nextResponse) shouldBe "VERIFICATION_OUTSIDE_PROMISE_PERIOD"
+                onboardingCompleted(owner.id) shouldBe true
                 storedVerificationCount() shouldBe 0L
             }
 
