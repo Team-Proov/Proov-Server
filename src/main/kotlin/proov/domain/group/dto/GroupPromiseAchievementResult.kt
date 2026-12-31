@@ -6,11 +6,11 @@ import proov.domain.promise.entity.Promise
 import proov.domain.promise.policy.WeeklyAchievementPolicy
 import kotlin.math.roundToInt
 
-// 공약 한 건의 전체 기간 달성률을 담는다. 모임 목록과 상세의 평균에도 공약 카드에 표시한 값을 그대로 쓴다.
+// 공약 한 건의 전체 기간 달성률이다. 진행 중인 모임의 평균에는 카드에서 달성률을 숨긴 종료 공약도 포함한다.
 class GroupPromiseAchievementResult private constructor(
     val promise: GroupPromiseProjection,
 
-    // 진행 중인 모임에서 인증이 없는 공약은 0%, 모임이 종료되어 달성률을 표시하지 않으면 null이다.
+    // 인증이 없는 공약은 0%, 종료되어 카드에 달성률을 표시하지 않는 공약은 null이다.
     val achievementRate: Int?,
 ) {
     companion object {
@@ -43,8 +43,8 @@ class GroupPromiseAchievementResult private constructor(
             return GroupPromiseAchievementResult(promise, achievementRate)
         }
 
-        // 종료된 모임에서도 공약 카드는 보여 주므로 인증을 집계하지 않고 공약 정보만 남긴다.
-        fun ofEndedGroup(
+        // 종료된 공약이나 종료된 모임의 공약도 카드는 보여 주므로 인증을 집계하지 않고 공약 정보만 남긴다.
+        fun ofEnded(
             promise: GroupPromiseProjection,
         ): GroupPromiseAchievementResult {
             return GroupPromiseAchievementResult(promise, achievementRate = null)

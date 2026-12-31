@@ -68,7 +68,11 @@ class GroupFacade(
         userId: String,
         command: GetMyGroupsCommand,
     ): GroupListResponse {
-        userService.getById(userId)
+        // 모든 모임 카드에서 같은 시각을 기준으로 내 공약의 종료 여부를 판단한다.
+        val requestedAt = clock.instant()
+        val user = userService.getById(userId)
+        val today = user.toUserLocalDate(requestedAt)
+
         val page = groupService.getJoinedGroupSummaries(userId, command)
 
         // 선택하지 않은 탭에도 개수가 보이므로 두 탭의 모임 수를 함께 센다.
@@ -80,7 +84,8 @@ class GroupFacade(
             GroupStatus.ENDED -> emptyList()
         }
 
-        return GroupListResponse.from(page, groupCounts, promiseAchievements)
+        // 모임 평균을 위해 이미 읽은 공약에서 내 공약 수도 구하므로 추가 조회가 없다.
+        return GroupListResponse.from(page, groupCounts, promiseAchievements, today)
     }
 
     @Transactional(readOnly = true)

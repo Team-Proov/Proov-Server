@@ -83,7 +83,7 @@ class GroupController(
 
     @Operation(
         summary = "내 모임 목록 조회 API",
-        description = "ONGOING(기본)은 최근 참여순, ENDED는 최근 종료순입니다. 기본 20개, 최대 100개입니다. 같은 탭에서 nextCursor를 cursor로 보내면 이어서 조회하고, nextCursor가 null이면 마지막 페이지입니다. 두 탭에 표시할 모임 수(ongoingGroupCount, endedGroupCount)는 어느 탭을 조회해도 함께 반환합니다.",
+        description = "ONGOING(기본)은 최근 참여순, ENDED는 최근 종료순입니다. 기본 20개, 최대 100개입니다. 같은 탭에서 nextCursor를 cursor로 보내면 이어서 조회하고, nextCursor가 null이면 마지막 페이지입니다. 두 탭의 전체 모임 수를 함께 반환합니다. 진행 중인 모임마다 내 전체 공약 수(myPromiseCount)와 기간이 끝나지 않은 내 공약 수(myOngoingPromiseCount)를 제공하며, 종료된 모임은 두 값이 null입니다.",
     )
     @GetMapping
     fun getMyGroups(

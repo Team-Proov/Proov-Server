@@ -303,19 +303,21 @@ class GroupService(
         group: Group,
         viewerUserId: String,
         cheerDate: LocalDate,
+        requestedAt: Instant,
     ): List<GroupPromiseAchievementResult> {
         val friendPromises = groupRepository.findFriendPromises(group.id, viewerUserId, cheerDate)
 
-        return getPromiseAchievementsInGroup(group, friendPromises)
+        return getPromiseCardAchievements(group, friendPromises, requestedAt)
     }
 
     fun getMyPromiseAchievements(
         group: Group,
         viewerUserId: String,
+        requestedAt: Instant,
     ): List<GroupPromiseAchievementResult> {
         val myPromises = groupRepository.findMyPromises(group.id, viewerUserId)
 
-        return getPromiseAchievementsInGroup(group, myPromises)
+        return getPromiseCardAchievements(group, myPromises, requestedAt)
     }
 
     fun getTodayVerificationPage(
@@ -384,16 +386,28 @@ class GroupService(
         return groupMemberRepository.findById(groupMemberId).orElseThrow { CustomException(ErrorCode.GROUP_MEMBER_NOT_FOUND) }
     }
 
-    // 종료된 모임은 공약 카드에 달성률이 없으므로 인증을 조회하지 않는다.
-    private fun getPromiseAchievementsInGroup(
+    // 종료된 모임의 공약과 종료된 공약은 카드에 달성률이 없으므로 진행 중인 공약의 인증만 조회한다.
+    private fun getPromiseCardAchievements(
         group: Group,
         promises: List<GroupPromiseProjection>,
+        requestedAt: Instant,
     ): List<GroupPromiseAchievementResult> {
         if (group.endedAt != null) {
-            return promises.map(GroupPromiseAchievementResult::ofEndedGroup)
+            return promises.map(GroupPromiseAchievementResult::ofEnded)
         }
 
-        return getPromiseAchievements(promises)
+        val ongoingPromises = promises.filterNot { it.isEndedAt(requestedAt) }
+        // 모두 진행 중이면 조회 순서가 그대로여서 공약 ID로 결과를 다시 찾을 필요가 없다.
+        if (ongoingPromises.size == promises.size) {
+            return getPromiseAchievements(promises)
+        }
+
+        val ongoingAchievementByPromiseId = getPromiseAchievements(ongoingPromises).associateBy { it.promise.promiseId }
+
+        // 최신 생성순을 지키면서 종료된 공약은 달성률 없이 같은 자리에 남긴다.
+        return promises.map { promise ->
+            ongoingAchievementByPromiseId[promise.promiseId] ?: GroupPromiseAchievementResult.ofEnded(promise)
+        }
     }
 
     // 공약들의 인증을 날짜별로 한 번에 세어 달성률을 붙인다. 공약이 없으면 조회를 보내지 않는다.

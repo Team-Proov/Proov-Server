@@ -167,7 +167,7 @@ class GroupRepositoryCustomImpl(
                 groupMember.groupId.eq(groupId),
                 groupMember.userId.ne(viewerUserId),
             )
-            .groupBy(promise.id, groupMember.groupId, user.nickname)
+            .groupBy(promise.id, groupMember.groupId, user.nickname, user.timeZone)
             .fetch()
     }
 
@@ -305,6 +305,7 @@ class GroupRepositoryCustomImpl(
             promise.startsOn,
             promise.endsOn,
             user.nickname,
+            user.timeZone,
             cheeredToday,
         )
     }
