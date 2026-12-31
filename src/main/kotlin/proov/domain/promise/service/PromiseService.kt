@@ -103,7 +103,24 @@ class PromiseService(
         groupMember: GroupMember,
         deletedAt: Instant,
     ) {
-        promiseRepository.deleteGroupMemberRecords(groupMember.id, groupMember.groupId, groupMember.userId, deletedAt)
+        deleteGroupMemberRecords(listOf(groupMember), deletedAt)
+    }
+
+    // 탈퇴하는 회원의 모든 참여를 한 번에 처리한다. 모임 나가기와 내보내기도 동일한 네 번의 일괄 변경을 쓴다.
+    @Transactional
+    fun deleteGroupMemberRecords(
+        memberships: List<GroupMember>,
+        deletedAt: Instant,
+    ) {
+        val userId = memberships.firstOrNull()?.userId ?: return
+        require(memberships.all { it.userId == userId }) { "같은 회원의 참여만 함께 정리할 수 있습니다." }
+
+        promiseRepository.deleteGroupMemberRecords(
+            groupMemberIds = memberships.map { it.id },
+            groupIds = memberships.map { it.groupId },
+            userId = userId,
+            deletedAt = deletedAt,
+        )
     }
 
     // 작성자 확인은 파사드가 먼저 끝낸다. 그 사이 삭제된 공약은 없는 공약으로 응답한다.

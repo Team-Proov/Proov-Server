@@ -196,11 +196,11 @@ class PromiseRepositoryCustomImpl(
             .execute()
     }
 
-    // 참여가 끝난 회원이 이 모임에 남긴 공약과 인증, 받은 응원, 다른 참여자에게 보낸 응원을 숨긴다.
+    // 한 회원이 나가는 모임들에 남긴 공약과 인증, 받은 응원, 다른 참여자에게 보낸 응원을 숨긴다.
     // 참여 삭제와 같은 트랜잭션에서 처리해 일부만 지워진 상태가 남지 않게 한다.
     override fun deleteGroupMemberRecords(
-        groupMemberId: String,
-        groupId: String,
+        groupMemberIds: List<String>,
+        groupIds: List<String>,
         userId: String,
         deletedAt: Instant,
     ) {
@@ -209,7 +209,7 @@ class PromiseRepositoryCustomImpl(
             .set(verification.deletedAt, deletedAt)
             .set(verification.updatedAt, deletedAt)
             .where(
-                isWrittenBy(verification.promiseId, groupMemberId),
+                isWrittenBy(verification.promiseId, groupMemberIds),
             )
             .execute()
 
@@ -219,14 +219,14 @@ class PromiseRepositoryCustomImpl(
             .set(cheer.deletedAt, deletedAt)
             .set(cheer.updatedAt, deletedAt)
             .where(
-                isWrittenBy(cheer.promiseId, groupMemberId),
+                isWrittenBy(cheer.promiseId, groupMemberIds),
             )
             .execute()
         queryFactory.update(cheer)
             .set(cheer.deletedAt, deletedAt)
             .set(cheer.updatedAt, deletedAt)
             .where(
-                isSentToOtherGroupMembers(groupMemberId, groupId, userId),
+                isSentToOtherGroupMembers(groupIds, userId),
             )
             .execute()
 
@@ -242,7 +242,7 @@ class PromiseRepositoryCustomImpl(
                 promise.version.add(1),
             )
             .where(
-                promise.groupMemberId.eq(groupMemberId),
+                promise.groupMemberId.`in`(groupMemberIds),
             )
             .execute()
     }
@@ -276,13 +276,13 @@ class PromiseRepositoryCustomImpl(
     ): GroupMemberRecordCountsProjection {
         val verificationCount = JPAExpressions.select(verification.id.count())
             .from(verification)
-            .where(isWrittenBy(verification.promiseId, groupMemberId))
+            .where(isWrittenBy(verification.promiseId, listOf(groupMemberId)))
         val receivedCheerCount = JPAExpressions.select(cheer.id.count())
             .from(cheer)
-            .where(isWrittenBy(cheer.promiseId, groupMemberId))
+            .where(isWrittenBy(cheer.promiseId, listOf(groupMemberId)))
         val sentCheerCount = JPAExpressions.select(cheer.id.count())
             .from(cheer)
-            .where(isSentToOtherGroupMembers(groupMemberId, groupId, userId))
+            .where(isSentToOtherGroupMembers(listOf(groupId), userId))
 
         // 네 값을 한 번의 SELECT로 읽어 같은 시점을 가리키게 한다. 집계만 조회하므로 공약이 없어도 0이 담긴 한 행이 나온다.
         return queryFactory
@@ -389,11 +389,11 @@ class PromiseRepositoryCustomImpl(
     // 작성자의 공약 ID를 참여 인덱스로 먼저 고르고, 바깥 행은 공약 ID 인덱스로 찾도록 IN 하위 조회로 쓴다.
     private fun isWrittenBy(
         promiseId: StringPath,
-        groupMemberId: String,
+        groupMemberIds: List<String>,
     ): BooleanExpression {
         val writtenPromiseIds = JPAExpressions.select(targetPromise.id)
             .from(targetPromise)
-            .where(targetPromise.groupMemberId.eq(groupMemberId))
+            .where(targetPromise.groupMemberId.`in`(groupMemberIds))
 
         return promiseId.`in`(writtenPromiseIds)
     }
@@ -401,16 +401,15 @@ class PromiseRepositoryCustomImpl(
     // 이 회원이 같은 모임의 다른 참여자가 작성한 공약과 그 인증에 보낸 응원이다. 다른 모임에 보낸 응원은 포함하지 않는다.
     // 보낸 회원 조건과 다른 참여자의 공약 ID 목록을 함께 걸어 보낸 회원과 공약 ID 인덱스로 찾는다.
     private fun isSentToOtherGroupMembers(
-        groupMemberId: String,
-        groupId: String,
+        groupIds: List<String>,
         userId: String,
     ): BooleanExpression {
         val otherGroupMemberPromiseIds = JPAExpressions.select(targetPromise.id)
             .from(targetPromise)
             .join(groupMember).on(groupMember.id.eq(targetPromise.groupMemberId))
             .where(
-                groupMember.groupId.eq(groupId),
-                groupMember.id.ne(groupMemberId),
+                groupMember.groupId.`in`(groupIds),
+                groupMember.userId.ne(userId),
             )
 
         return cheer.senderUserId.eq(userId).and(cheer.promiseId.`in`(otherGroupMemberPromiseIds))

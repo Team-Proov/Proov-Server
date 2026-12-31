@@ -29,7 +29,6 @@ import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
 import java.time.LocalDate
 
-// TODO: 회원탈퇴 API에서 모임 참여 정리와 모임장이 소유한 모임의 종료 처리를 연동한다.
 @Service
 class GroupService(
     private val groupRepository: GroupRepository,
@@ -141,6 +140,41 @@ class GroupService(
     ) {
         // JPA 삭제를 호출하면 엔티티의 @SQLDelete가 소프트 삭제로 처리한다. 같은 회원이 다시 입장하면 새 참여 행이 생긴다.
         groupMemberRepository.delete(groupMember)
+    }
+
+    // TODO(#6) 모임장 계정 탈퇴 시 진행 중인 모임을 종료할지, 남은 멤버에게 승계할지 기획 확인이 필요하다.
+    // 모임장 혼자라면 모임과 기록을 어떻게 처리할지, 한 명이 남으면 자동 승계할지, 여러 명이면 무작위로 정할지 확인한다.
+    // 현재는 승계 없이 모임을 종료하고 다른 멤버와 기록은 보존한다.
+    @Transactional
+    fun endOwnedGroupsAndGetMembershipsForWithdrawal(
+        userId: String,
+        withdrawnAt: Instant,
+    ): List<GroupMember> {
+        // 모임 생성과 입장도 회원부터 잠그므로 이 회원의 참여가 뒤늦게 추가되지 않는다.
+        val groups = groupRepository.findJoinedGroupsForUpdate(userId)
+        if (groups.isEmpty()) {
+            return emptyList()
+        }
+
+        // 잠금을 기다리는 동안 나가거나 내보내진 참여는 제외한다. 이미 종료한 모임은 최초 종료 시각을 유지한다.
+        val memberships = groupMemberRepository.findAllByUserId(userId)
+        val membershipsByGroupId = memberships.associateBy { it.groupId }
+        val ownedGroupIds = groups.filter { it.endedAt == null && membershipsByGroupId[it.id]?.role == GroupMemberRole.OWNER }
+            .map { it.id }
+        if (ownedGroupIds.isNotEmpty()) {
+            groupRepository.endOwnedGroupsOnWithdrawal(ownedGroupIds, withdrawnAt)
+        }
+
+        return memberships
+    }
+
+    // 탈퇴 트랜잭션에서 모임별 기록을 숨긴 뒤 호출한다. 일반 나가기처럼 초대 코드는 바꾸지 않는다.
+    @Transactional
+    fun deleteMembershipsOnWithdrawal(
+        userId: String,
+        withdrawnAt: Instant,
+    ) {
+        groupMemberRepository.deleteMembershipsOnWithdrawal(userId, withdrawnAt)
     }
 
     @Transactional

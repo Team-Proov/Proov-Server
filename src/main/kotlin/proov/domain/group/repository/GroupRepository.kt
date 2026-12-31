@@ -3,9 +3,11 @@ package proov.domain.group.repository
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import proov.domain.group.entity.Group
 import proov.domain.group.enums.GroupMemberRole
+import java.time.Instant
 
 interface GroupRepository : JpaRepository<Group, String>, GroupRepositoryCustom {
     fun findByInviteCode(
@@ -51,6 +53,32 @@ interface GroupRepository : JpaRepository<Group, String>, GroupRepositoryCustom 
         userId: String,
         ownerRole: GroupMemberRole,
     ): InviteCodeInfo?
+
+    // 여러 회원이 같은 모임들에서 동시에 탈퇴해도 모임 ID 순서로 잠근다. 모임마다 잠금 쿼리를 따로 보내지 않는다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+        """
+            select g from Group g
+            where g.id in (select m.groupId from GroupMember m where m.userId = :userId)
+            order by g.id
+        """,
+    )
+    fun findJoinedGroupsForUpdate(
+        userId: String,
+    ): List<Group>
+
+    // 탈퇴 시 모임 하나마다 UPDATE를 보내지 않는다. Group.markAsEnded처럼 기존 종료 시각은 덮어쓰지 않는다.
+    @Modifying
+    @Query(
+        """
+            update Group g set g.endedAt = :withdrawnAt, g.updatedAt = :withdrawnAt
+            where g.id in :groupIds and g.endedAt is null
+        """,
+    )
+    fun endOwnedGroupsOnWithdrawal(
+        groupIds: List<String>,
+        withdrawnAt: Instant,
+    )
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun findLockedById(

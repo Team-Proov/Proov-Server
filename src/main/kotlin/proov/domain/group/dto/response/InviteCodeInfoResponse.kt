@@ -13,8 +13,8 @@ class InviteCodeInfoResponse private constructor(
     @field:Schema(description = "현재 모임 이름", example = "매일 한 걸음")
     val groupName: String,
 
-    @field:Schema(description = "모임 카드에 표시할 모임장 닉네임", example = "성실한 수달")
-    val ownerNickname: String,
+    @field:Schema(description = "모임장 닉네임. 모임장이 탈퇴해 종료된 모임은 null", example = "성실한 수달")
+    val ownerNickname: String?,
 
     @field:Schema(description = "모임장을 포함한 최대 참여 인원", example = "10")
     val maxMemberCount: Int,
@@ -33,8 +33,11 @@ class InviteCodeInfoResponse private constructor(
             inviteCodeInfo: InviteCodeInfo,
         ): InviteCodeInfoResponse {
             val group = inviteCodeInfo.targetGroup
-            // 모임장 정보가 없으면 화면에 필요한 데이터가 불완전하므로 조회 불가로 응답한다.
-            val ownerNickname = inviteCodeInfo.ownerNickname ?: throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+            // 미리보기 후 모임장이 탈퇴해도 입장 거절 카드와 GROUP_ENDED를 함께 보낸다. 진행 중인 모임에는 모임장이 필요하다.
+            val ownerNickname = inviteCodeInfo.ownerNickname
+            if (ownerNickname == null && group.endedAt == null) {
+                throw CustomException(ErrorCode.GROUP_NOT_FOUND)
+            }
 
             return InviteCodeInfoResponse(
                 groupId = group.id,

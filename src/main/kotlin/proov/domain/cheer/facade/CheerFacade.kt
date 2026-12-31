@@ -15,7 +15,6 @@ import proov.global.common.time.TimeZones
 import java.time.Clock
 import java.time.temporal.ChronoUnit
 
-// TODO: 회원 탈퇴 시 기존 응원 처리 정책은 탈퇴 API 구현에서 연결한다.
 @Component
 class CheerFacade(
     private val userService: UserService,

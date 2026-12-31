@@ -37,19 +37,20 @@ class VerificationFacade(
         val user = userService.getById(userId)
         val authorLocalDate = recordedAtUtc.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
-        // 작성자 확인 후 모임 한 행을 잠근다. 종료와 참여 변경이 인증 저장과 겹치지 않게 하고 현재 참여를 다시 확인한다.
         val groupId = promiseService.getGroupIdForPromiseAuthor(userId, command.promiseId)
+
+        // 첫 인증만 회원 행을 변경한다. 탈퇴와 같은 회원, 모임 순서로 잠그며 인증 저장이 실패하면 이 변경도 롤백된다.
+        if (!user.onboardingCompleted) {
+            userService.completeOnboarding(userId, recordedAtUtc)
+        }
+
+        // 종료와 참여 변경이 인증 저장과 겹치지 않도록 모임을 잠근 뒤 현재 참여를 다시 확인한다.
         val group = groupService.getOngoingGroupForUpdate(groupId)
         groupService.getGroupMemberId(userId, group.id)
 
         // 공약 수정과 삭제, 응원과 같은 모임 다음 공약 순서로 잠근다. 기간과 인증 방식은 잠근 뒤의 값으로 검증한다.
         val promise = promiseService.getPromiseForUpdate(command.promiseId)
         val verification = verificationService.createVerification(command, promise, recordedAtUtc, authorLocalDate)
-
-        // 첫 인증이면 모임, 공약, 인증까지 온보딩을 모두 마친 회원으로 남긴다. 이미 마친 회원은 회원 행을 다시 쓰지 않는다.
-        if (!user.onboardingCompleted) {
-            userService.completeOnboarding(userId)
-        }
 
         // 공약을 잠근 채 방금 저장한 인증까지 날짜별로 센다. 동시에 등록해도 등록 전후 달성률이 한 건씩 이어진다.
         val dailyVerificationCounts = verificationService.getDailyVerificationCounts(

@@ -39,7 +39,8 @@ class GroupFacade(
         userId: String,
         command: CreateGroupCommand,
     ): GroupCreatedResponse {
-        userService.getById(userId)
+        // 탈퇴가 먼저 끝나면 회원을 찾지 못한다. 생성이 먼저 끝나면 탈퇴가 이 모임까지 종료한다.
+        userService.getByIdForShare(userId)
 
         return groupService.create(userId, command)
     }
@@ -57,7 +58,8 @@ class GroupFacade(
         userId: String,
         command: JoinGroupCommand,
     ): JoinedGroupResponse {
-        userService.getById(userId)
+        // 회원탈퇴와 같은 순서로 회원을 먼저 잠그고 입장할 모임을 잠근다.
+        userService.getByIdForShare(userId)
 
         return groupService.join(userId, command)
     }
