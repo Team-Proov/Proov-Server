@@ -18,6 +18,7 @@ enum class ErrorCode(
     NICKNAME_LENGTH(HttpStatus.BAD_REQUEST, "닉네임은 1~15자로 입력해 주세요."),
     NICKNAME_INVALID_CHAR(HttpStatus.BAD_REQUEST, "닉네임에 사용할 수 없는 문자가 있습니다."),
     NICKNAME_EMOJI_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "닉네임에는 이모지를 사용할 수 없습니다."),
+    IMAGE_FILE_DAMAGED(HttpStatus.BAD_REQUEST, "사진 파일이 손상되어 올릴 수 없어요. 다른 사진을 골라 주세요."),
 
     // 401 Unauthorized
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
@@ -63,9 +64,12 @@ enum class ErrorCode(
 
     // 413 Payload Too Large
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "요청 크기가 너무 큽니다."),
+    IMAGE_SIZE_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE, "사진은 10MB 이하만 올릴 수 있어요. 용량을 줄이거나 다른 사진을 골라 주세요."),
+    IMAGE_RESOLUTION_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE, "사진의 가로세로 크기가 너무 커요. 해상도를 줄이거나 다른 사진을 골라 주세요."),
 
     // 415 Unsupported Media Type
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
+    IMAGE_TYPE_NOT_SUPPORTED(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "JPEG 또는 PNG 사진만 올릴 수 있어요. 다른 사진을 골라 주세요."),
 
     // 500 Internal Server Error
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),
@@ -74,6 +78,7 @@ enum class ErrorCode(
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "잠시 후 다시 시도해 주세요."),
     SOCIAL_LOGIN_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "소셜 로그인 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     INVITE_CODE_GENERATION_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "초대 코드를 발급하지 못해 모임을 만들 수 없어요. 잠시 후 다시 시도해 주세요."),
+    IMAGE_STORAGE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "지금은 사진을 올릴 수 없어요. 잠시 후 다시 시도해 주세요."),
     ;
 
     override val code: String get() = name
