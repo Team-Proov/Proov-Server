@@ -19,8 +19,11 @@ data class CreateGroupRequest(
     @field:Min(Group.MIN_CAPACITY.toLong())
     @field:Max(Group.MAX_CAPACITY.toLong())
     val capacity: Int = Group.DEFAULT_CAPACITY,
+
+    @field:Schema(description = "업로드를 마친 대표 이미지의 사진 ID. 생략하면 기본 이미지를 사용")
+    val coverImageId: String? = null,
 ) {
     fun toCommand(): CreateGroupCommand {
-        return CreateGroupCommand(name, capacity)
+        return CreateGroupCommand(name, capacity, coverImageId)
     }
 }

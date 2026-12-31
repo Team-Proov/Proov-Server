@@ -5,6 +5,7 @@ import proov.domain.group.dto.GroupPromiseAchievementResult
 import proov.domain.group.dto.projection.GroupMemberProfileProjection
 import proov.domain.group.dto.projection.JoinedGroupSummaryProjection
 import proov.domain.group.enums.GroupMemberRole
+import proov.domain.s3.dto.response.ImageResponse
 import java.time.Instant
 
 @Schema(description = "모임 상세 화면과 더보기 메뉴, 멤버 관리 화면에 필요한 모임 정보")
@@ -14,6 +15,9 @@ class GroupDetailResponse private constructor(
 
     @field:Schema(description = "모임장 닉네임. 모임장 참여가 남아 있지 않은 모임은 null")
     val ownerNickname: String?,
+
+    @field:Schema(description = "모임 대표 이미지. 기본 이미지면 null")
+    val coverImage: ImageResponse?,
 
     @field:Schema(description = "모임장을 포함한 최대 참여 인원")
     val maxMemberCount: Int,
@@ -41,6 +45,8 @@ class GroupDetailResponse private constructor(
             groupSummary: JoinedGroupSummaryProjection,
             members: List<GroupMemberProfileProjection>,
             promiseAchievements: List<GroupPromiseAchievementResult>,
+            coverImage: ImageResponse?,
+            profileImages: Map<String, ImageResponse>,
         ): GroupDetailResponse {
             // 종료된 모임은 인증과 응원 기록만 보여 주고 달성률은 제공하지 않는다.
             val averageAchievementRate = if (groupSummary.endedAt == null) {
@@ -53,13 +59,14 @@ class GroupDetailResponse private constructor(
                 groupId = groupSummary.groupId,
                 groupName = groupSummary.groupName,
                 ownerNickname = groupSummary.ownerNickname,
+                coverImage = coverImage,
                 maxMemberCount = groupSummary.maxMemberCount,
                 currentMemberCount = groupSummary.currentMemberCount,
                 averageAchievementRate = averageAchievementRate,
                 endedAt = groupSummary.endedAt,
                 myRole = groupSummary.myRole,
                 myGroupMemberId = groupSummary.myGroupMemberId,
-                members = members.map(MemberProfile::from),
+                members = members.map { MemberProfile.from(it, profileImages[it.userId]) },
             )
         }
     }
@@ -72,15 +79,20 @@ class GroupDetailResponse private constructor(
 
         val memberNickname: String,
         val memberRole: GroupMemberRole,
+
+        @field:Schema(description = "멤버 프로필 사진. 기본 이미지면 null")
+        val profileImage: ImageResponse?,
     ) {
         companion object {
             fun from(
                 memberProfile: GroupMemberProfileProjection,
+                profileImage: ImageResponse?,
             ): MemberProfile {
                 return MemberProfile(
                     groupMemberId = memberProfile.groupMemberId,
                     memberNickname = memberProfile.memberNickname,
                     memberRole = memberProfile.memberRole,
+                    profileImage = profileImage,
                 )
             }
         }

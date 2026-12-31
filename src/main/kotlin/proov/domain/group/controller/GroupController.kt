@@ -40,7 +40,7 @@ class GroupController(
 ) {
     @Operation(
         summary = "모임 생성 API",
-        description = "모임을 만들고 요청한 회원을 모임장으로 등록합니다. 생성 완료 화면에서 사용할 모임 ID, 정리된 이름과 초대 코드를 반환합니다. 모임장도 정원에 포함됩니다.",
+        description = "모임을 만들고 요청한 회원을 모임장으로 등록합니다. 생성 완료 화면에서 사용할 모임 ID, 정리된 이름과 초대 코드를 반환합니다. 모임장도 정원에 포함됩니다. coverImageId로 업로드 완료 확인을 마친 본인 사진을 보내면 대표 이미지로 연결하고, 생략하면 기본 이미지를 씁니다. 없는 사진이나 다른 회원의 사진은 404 IMAGE_NOT_FOUND, 업로드 완료 확인 전 사진은 409 IMAGE_NOT_UPLOADED, 이미 다른 곳에 쓴 사진은 409 IMAGE_ALREADY_ATTACHED로 응답하며 이때는 모임을 만들지 않습니다.",
     )
     @PostMapping
     fun createGroup(
@@ -54,7 +54,7 @@ class GroupController(
 
     @Operation(
         summary = "초대 코드로 모임 정보 조회 API",
-        description = "코드 입력 후 표시할 모임 이름, 모임장 닉네임, 인원, 정원, 내 참여 여부를 한 번에 반환합니다. 이 조회로 참여를 저장하지 않습니다.",
+        description = "코드 입력 후 표시할 모임 이름, 모임장 닉네임, 인원, 정원, 내 참여 여부와 대표 이미지(coverImage)를 한 번에 반환합니다. 대표 이미지를 고르지 않은 모임은 coverImage가 null입니다. 이 조회로 참여를 저장하지 않습니다.",
     )
     @PostMapping("/invitations")
     fun getInviteCodeInfo(
