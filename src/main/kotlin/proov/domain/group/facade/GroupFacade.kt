@@ -3,6 +3,7 @@ package proov.domain.group.facade
 import proov.domain.promise.service.PromiseService
 import proov.domain.group.dto.response.GroupLeavePreviewResponse
 import java.time.Clock
+import java.time.Instant
 import java.time.temporal.ChronoUnit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -18,8 +19,11 @@ import proov.domain.group.dto.response.GroupVerificationListResponse
 import proov.domain.group.dto.response.InviteCodeInfoResponse
 import proov.domain.group.dto.response.InviteCodeResponse
 import proov.domain.group.dto.response.JoinedGroupResponse
+import proov.domain.group.entity.GroupMember
 import proov.domain.group.enums.GroupStatus
 import proov.domain.group.service.GroupService
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
 import proov.global.common.time.TimeZones
 import proov.global.exception.ErrorCode
@@ -32,6 +36,7 @@ class GroupFacade(
     private val groupService: GroupService,
     private val promiseService: PromiseService,
     private val clock: Clock,
+    private val s3Service: S3Service,
 ) {
     // 하위 서비스는 기본 REQUIRED 전파로 이 트랜잭션에 참여하며 별도 트랜잭션을 열지 않는다.
     @Transactional
@@ -203,9 +208,7 @@ class GroupFacade(
         // 내보낸 회원이 알고 있는 코드로 곧바로 돌아오지 못하게 초대 코드를 새로 발급한다.
         groupService.replaceInviteCode(group)
 
-        // 공약 도메인의 기록을 먼저 숨긴 뒤 참여를 지운다. 새 코드로 다시 입장해도 새 참여라 이전 기록과 이어지지 않는다.
-        promiseService.deleteGroupMemberRecords(expelledGroupMember, requestedAt)
-        groupService.deleteGroupMember(expelledGroupMember)
+        removeGroupMember(expelledGroupMember, requestedAt)
 
         return InviteCodeResponse.from(group)
     }
@@ -225,8 +228,19 @@ class GroupFacade(
         val group = groupService.getGroupForUpdate(groupId)
         val leavingGroupMember = groupService.getGroupMemberToLeave(group, userId)
 
-        // 공약 도메인의 기록을 먼저 숨긴 뒤 참여를 지운다. 같은 코드로 다시 입장해도 새 참여라 이전 기록과 이어지지 않는다.
-        promiseService.deleteGroupMemberRecords(leavingGroupMember, requestedAt)
-        groupService.deleteGroupMember(leavingGroupMember)
+        removeGroupMember(leavingGroupMember, requestedAt)
+    }
+
+    /**
+     * 모임을 잠그고 권한을 확인한 뒤 공약과 인증을 숨기기 전에 [ImageTargetType.VERIFICATION] 사진부터 분리한다.
+     * 프로필과 모임 대표 사진은 참여가 끝나도 유지한다.
+     */
+    private fun removeGroupMember(
+        member: GroupMember,
+        requestedAt: Instant,
+    ) {
+        s3Service.detachGroupMemberVerificationImages(listOf(member.id), requestedAt)
+        promiseService.deleteGroupMemberRecords(member, requestedAt)
+        groupService.deleteGroupMember(member)
     }
 }
