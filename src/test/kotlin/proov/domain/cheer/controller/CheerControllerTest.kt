@@ -233,7 +233,7 @@ class CheerControllerTest(
                 response.status shouldBe 409
                 errorCode(response) shouldBe "GROUP_ENDED"
                 errorCode(sendCheer(target, verificationId = target.verificationId)) shouldBe "GROUP_ENDED"
-                data(call(HttpMethod.GET, cheerPath(target.promiseId), target.ownerUserId)).first().path("receivedCount").asLong() shouldBe 1L
+                data(call(HttpMethod.GET, cheerPath(target.promiseId), target.ownerUserId)).path("receivedCheerCount").asLong() shouldBe 1L
             }
 
             test("동시 전송 두 건도 하나만 저장하고 나머지는 오늘 이미 보낸 응원으로 응답한다") {
@@ -293,7 +293,7 @@ class CheerControllerTest(
         }
 
         context("받은 응원 조회 API") {
-            test("수신 집계는 대상 수와 무관하게 회원 확인과 결과 조회 두 번으로 읽는다") {
+            test("응원 수와 관계없이 회원 확인과 접근 권한을 포함한 응원 집계 두 번만 조회한다") {
                 val target = createTarget()
                 repeat(12) { createCheer(target, CheerType.CHEER_UP) }
                 val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
@@ -312,14 +312,16 @@ class CheerControllerTest(
                 }
             }
 
-            test("공약과 인증 응원을 유형별 합산하고 마지막 수신 시각 순으로 정렬한다") {
+            test("공약과 인증 응원을 합쳐 전체 개수와 유형별 개수를 반환하고 마지막 수신 시각 순으로 정렬한다") {
                 val target = createTarget()
                 createCheer(target, CheerType.CHEER_UP, sentAt = clock.instant().minusSeconds(30))
                 createCheer(target, CheerType.GREAT_JOB, sentAt = clock.instant().minusSeconds(20))
                 createCheer(target, CheerType.CHEER_UP, target.verificationId)
                 val response = call(HttpMethod.GET, cheerPath(target.promiseId), target.senderUserId)
                 response.status shouldBe 200
-                val receivedCheers = data(response).values().toList()
+                data(response).properties().map { it.key }.toSet() shouldBe setOf("receivedCheerCount", "cheers")
+                data(response).path("receivedCheerCount").asLong() shouldBe 3L
+                val receivedCheers = data(response).path("cheers").values().toList()
                 receivedCheers.map { it.path("cheerType").asString() } shouldBe listOf("CHEER_UP", "GREAT_JOB")
                 receivedCheers.map { it.path("receivedCount").asLong() } shouldBe listOf(2L, 1L)
                 receivedCheers.first().path("lastReceivedAt").asString() shouldBe clock.instant().toString()
@@ -332,19 +334,23 @@ class CheerControllerTest(
                     createCheer(target, cheerType)
                 }
                 val receivedCheers = data(call(HttpMethod.GET, cheerPath(target.promiseId), target.ownerUserId))
-                receivedCheers.values().map { it.path("cheerType").asString() }.toList() shouldBe CheerType.entries.map { it.name }
+                receivedCheers.path("receivedCheerCount").asLong() shouldBe 4L
+                receivedCheers.path("cheers").values().map { it.path("cheerType").asString() }.toList() shouldBe CheerType.entries.map { it.name }
             }
 
-            test("받은 응원이 없거나 받은 응원이 모두 삭제되면 빈 목록을 반환한다") {
+            test("받은 응원이 없거나 받은 응원이 모두 삭제되면 전체 개수 0과 빈 목록을 반환한다") {
                 val target = createTarget()
-                data(call(HttpMethod.GET, cheerPath(target.promiseId), target.senderUserId)).isEmpty shouldBe true
+                val emptyCheers = data(call(HttpMethod.GET, cheerPath(target.promiseId), target.senderUserId))
+                emptyCheers.path("receivedCheerCount").asLong() shouldBe 0L
+                emptyCheers.path("cheers").isEmpty shouldBe true
+
                 val directCheerId = createCheer(target, CheerType.GREAT_JOB)
                 transaction.executeWithoutResult {
                     entityManager.remove(entityManager.find(Cheer::class.java, directCheerId))
                 }
                 val response = call(HttpMethod.GET, cheerPath(target.promiseId), target.senderUserId)
                 response.status shouldBe 200
-                data(response).isEmpty shouldBe true
+                data(response) shouldBe emptyCheers
             }
 
             test("공약별 목록은 현재 모임원에게만 공개하고 삭제된 공약은 숨긴다") {
