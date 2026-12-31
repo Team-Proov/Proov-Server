@@ -72,8 +72,8 @@ interface PromiseRepositoryCustom {
     )
 
     fun deleteGroupMemberRecords(
-        groupMemberId: String,
-        groupId: String,
+        groupMemberIds: List<String>,
+        groupIds: List<String>,
         userId: String,
         deletedAt: Instant,
     )

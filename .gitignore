@@ -13,6 +13,7 @@ build/
 .env.*
 !.env.sample
 !.env.test.sample
+*.p8
 
 ### IntelliJ IDEA ###
 .idea

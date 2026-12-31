@@ -1879,6 +1879,111 @@ class GroupControllerTest(
             }
         }
 
+        context("회원탈퇴와 모임 참여 정리") {
+            test("정원 두 명의 모임에서 회원이 탈퇴하면 초대 정보와 상세의 인원이 같고 다른 회원이 입장할 수 있다") {
+                val owner = createUser()
+                val member = createUser()
+                val nextMember = createUser()
+                val group = data(create(owner, createGroupRequestFixture(capacity = 2)))
+                joinGroup(group.id(), member)
+                data(getInviteCodeInfo(nextMember, group.code())).path("isFull").asBoolean() shouldBe true
+
+                withdraw(member).status shouldBe 200
+
+                val inviteInfo = data(getInviteCodeInfo(nextMember, group.code()))
+                inviteInfo.path("currentMemberCount").asLong() shouldBe 1L
+                inviteInfo.path("isFull").asBoolean() shouldBe false
+                groupDetail(owner, group.id()).path("currentMemberCount").asLong() shouldBe 1L
+                assertJoinSuccess(join(nextMember, group.code(), group.id()))
+            }
+
+            test("모든 참여에서 탈퇴한 회원의 기록만 지우고 이전에 삭제한 기록은 다시 변경하지 않는다") {
+                val records = createGroupRecords()
+
+                withdraw(records.friendId).status shouldBe 200
+
+                memberRepository.findAllByUserId(records.friendId).isEmpty() shouldBe true
+                memberRepository.countByGroupId(records.groupId) shouldBe 2L
+                memberRepository.countByGroupId(records.otherGroupId) shouldBe 1L
+                deletedRowStates(records.deletedPromiseId, records.deletedCheerIds) shouldBe records.deletedRowStates
+
+                // 첫 모임에는 모임장과 다른 멤버의 공약 두 개, 모임장 인증 하나와 둘이 주고받은 응원 두 개가 남는다.
+                // 다른 모임에는 모임장의 공약 하나만 남는다.
+                activeIds("promises").size shouldBe 3
+                activeIds("verifications").size shouldBe 1
+                activeIds("cheers").size shouldBe 2
+                records.friendPromiseIds.forEach { isDeleted("promises", it) shouldBe true }
+                records.friendVerificationIds.forEach { isDeleted("verifications", it) shouldBe true }
+                (records.receivedCheerIds + records.sentCheerIds).forEach { isDeleted("cheers", it) shouldBe true }
+            }
+
+            test("모임장이 탈퇴하면 최초 종료 시각과 다른 멤버의 기록은 남고 입장 재시도에는 종료 카드를 준다") {
+                val owner = createUser()
+                val member = createUser()
+                val visitor = createUser()
+                val group = createGroup(owner)
+                val previouslyEnded = createGroup(owner)
+                val previousEnd = clock.instant().minusSeconds(60)
+                endGroup(previouslyEnded.groupId, previousEnd)
+                val memberId = joinGroup(group.groupId, member)
+                val memberPromise = createPromise(memberId, "책 읽기")
+                val memberVerification = createVerification(memberPromise)
+                createVerification(createPromise(group.ownerGroupMemberId, "산책하기"))
+
+                withdraw(owner).status shouldBe 200
+
+                groupRepository.findById(group.groupId).orElseThrow().endedAt shouldBe clock.instant()
+                groupRepository.findById(previouslyEnded.groupId).orElseThrow().endedAt shouldBe previousEnd
+                groupCards(member, "ENDED").single().path("groupId").asString() shouldBe group.groupId
+                val detail = groupDetail(member, group.groupId)
+                detail.path("ownerNickname").isNull shouldBe true
+                detail.path("currentMemberCount").asLong() shouldBe 1L
+                activeIds("promises") shouldBe setOf(memberPromise)
+                activeIds("verifications") shouldBe setOf(memberVerification)
+
+                assertError(getInviteCodeInfo(visitor, group.inviteCode), ErrorCode.INVITE_CODE_NOT_FOUND)
+                val rejected = join(visitor, group.inviteCode, group.groupId)
+                assertJoinError(rejected, ErrorCode.GROUP_ENDED)
+                data(rejected).path("groupInfo").path("ownerNickname").isNull shouldBe true
+            }
+
+            test("모임 생성과 입장에 탈퇴가 겹쳐도 탈퇴한 회원의 참여나 진행 중인 소유 모임이 남지 않는다") {
+                val userId = createUser()
+                val group = createGroup(createUser())
+
+                val (created, joined, withdrawn) = parallel(
+                    { create(userId) },
+                    { join(userId, group.inviteCode, group.groupId) },
+                    { withdraw(userId) },
+                )
+
+                withdrawn.status shouldBe 200
+                (created.status in setOf(201, 401)) shouldBe true
+                (joined.status in setOf(200, 401)) shouldBe true
+                memberRepository.findAllByUserId(userId).isEmpty() shouldBe true
+                if (created.status == 201) {
+                    groupRepository.findById(data(created).id()).orElseThrow().endedAt shouldBe clock.instant()
+                }
+            }
+
+            test("탈퇴할 때 개설한 모임과 참여한 모임이 늘어도 SQL 문장 수가 늘지 않는다") {
+                val owner = createUser()
+                val first = createUser()
+                val second = createUser()
+                createGroup(first)
+                joinGroup(createGroup(owner).groupId, first)
+                repeat(4) {
+                    createGroup(second)
+                    joinGroup(createGroup(owner).groupId, second)
+                }
+
+                val fewGroups = countStatements { withdraw(first) }
+                val manyGroups = countStatements { withdraw(second) }
+
+                manyGroups shouldBe fewGroups
+            }
+        }
+
         context("모임 관리 API") {
             context("POST /api/v1/groups/{groupId}/invite-code") {
                 test("모임장이 재발급하면 새 코드를 반환하고 이전 코드로는 입장할 수 없다") {
@@ -2600,6 +2705,14 @@ class GroupControllerTest(
                 }
             }
         }
+    }
+
+    private fun withdraw(
+        userId: String,
+    ): MockHttpServletResponse {
+        val request = mapOf("reason" to "NOT_USING", "confirmed" to true)
+
+        return call(HttpMethod.POST, "/api/v1/auth/withdrawal", userId, request)
     }
 
     private fun requestGroupEnd(

@@ -8,13 +8,17 @@ class VerifiedSocialAccount private constructor(
 
     // 검증한 ID 토큰의 sub다. 제공자와 함께 우리 회원을 찾는 데 사용한다.
     val socialId: String,
+
+    // 검증한 ID 토큰의 aud다. Apple 인가 코드를 교환한 결과가 같은 앱의 것인지 대조할 때 사용한다.
+    val clientId: String,
 ) {
     companion object {
         fun of(
             provider: SocialProvider,
             socialId: String,
+            clientId: String,
         ): VerifiedSocialAccount {
-            return VerifiedSocialAccount(provider, socialId)
+            return VerifiedSocialAccount(provider, socialId, clientId)
         }
     }
 }
