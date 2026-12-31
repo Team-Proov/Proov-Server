@@ -11,7 +11,7 @@ import proov.domain.s3.enums.ImageStatus
 import proov.domain.s3.enums.ImageTargetType
 import java.time.Instant
 
-interface ImageRepository : JpaRepository<Image, String> {
+interface ImageRepository : JpaRepository<Image, String>, ImageRepositoryCustom {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select image from Image image where image.id = :imageId")
     fun findByIdForUpdate(

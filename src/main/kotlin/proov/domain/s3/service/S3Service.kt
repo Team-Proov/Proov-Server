@@ -175,6 +175,15 @@ class S3Service(
             .forEach { it.discard() }
     }
 
+    // 공약 삭제 트랜잭션에서 해당 공약의 인증 사진만 분리한다. 인증 수와 관계없이 UPDATE 한 번으로 처리한다.
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun detachPromiseVerificationImages(
+        promiseId: String,
+        detachedAt: Instant,
+    ) {
+        imageRepository.discardPromiseVerificationImages(promiseId, detachedAt)
+    }
+
     // 대상 하나의 사진이다. 사진이 없으면 null이고, 화면은 기본 이미지를 보여준다.
     fun getImageByTarget(
         targetType: ImageTargetType,

@@ -25,6 +25,9 @@ import proov.domain.promise.dto.request.CreatePromiseRequest
 import proov.domain.promise.dto.request.UpdatePromiseRequest
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
+import proov.domain.s3.entity.Image
+import proov.domain.s3.enums.ImageStatus
+import proov.domain.s3.enums.ImageTargetType
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
@@ -464,6 +467,27 @@ class PromiseControllerTest(
             activeCount("verifications", otherId) shouldBe 1L
             database.queryForObject("select deleted_at is not null from verifications where id = ?", Boolean::class.java, verificationId) shouldBe true
             call(HttpMethod.GET, "$basePath/$id/verifications/count", owner.id).status shouldBe 404
+        }
+
+        test("공약을 삭제하면 그 공약의 인증 사진만 정리 대상으로 바꾼다") {
+            val owner = account("owner")
+            val groupId = group("ABC12345", owner)
+            val id = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+            val otherId = createPromise(owner.id, createRequest(groupId)).path("promiseId").asString()
+            val deletedImageIds = listOf(fixture.saveAttachedImage(owner.id, ImageTargetType.VERIFICATION, verification(id)), fixture.saveAttachedImage(owner.id, ImageTargetType.VERIFICATION, verification(id)))
+            val keptImageId = fixture.saveAttachedImage(owner.id, ImageTargetType.VERIFICATION, verification(otherId))
+
+            call(HttpMethod.DELETE, "$basePath/$id", owner.id).status shouldBe 200
+
+            transaction.executeWithoutResult {
+                for (imageId in deletedImageIds) {
+                    val image = entityManager.find(Image::class.java, imageId)
+                    image.status shouldBe ImageStatus.DISCARDED
+                    image.targetType shouldBe null
+                    image.targetId shouldBe null
+                }
+                entityManager.find(Image::class.java, keptImageId).status shouldBe ImageStatus.UPLOADED
+            }
         }
 
         test("생성 후 하루가 지나도 삭제한 공약의 인증과 응원을 모두 숨긴다") {

@@ -14,6 +14,7 @@ import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -22,15 +23,20 @@ import org.springframework.transaction.support.TransactionTemplate
 import proov.common.IntegrationSpec
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
+import proov.config.FakeS3Config
 import proov.domain.group.entity.Group
 import proov.domain.cheer.entity.Cheer
 import proov.domain.cheer.enums.CheerType
 import proov.domain.group.entity.GroupMember
 import proov.domain.promise.entity.Promise
 import proov.domain.promise.enums.VerificationMethod
+import proov.domain.s3.entity.Image
+import proov.domain.s3.enums.ImageContentType
+import proov.domain.s3.enums.ImageTargetType
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.verification.entity.Verification
+import proov.fixtures.DatabaseFixture
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.JsonNode
 import java.time.Duration
@@ -51,7 +57,8 @@ import proov.fixtures.verificationCheerFixture
 import proov.fixtures.verificationFixture
 
 @ApplyExtension(SpringExtension::class)
-@Import(AdjustableClockConfig::class)
+@Import(AdjustableClockConfig::class, FakeS3Config::class)
+@TestPropertySource(properties = ["proov.s3.bucket=proov-test-images"])
 class VerificationControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
@@ -61,6 +68,7 @@ class VerificationControllerTest(
     @Autowired private val database: JdbcTemplate,
     @Autowired private val clock: AdjustableClock,
 ) : IntegrationSpec() {
+    private val fixture = DatabaseFixture(transaction, entityManager, clock)
     private val today = LocalDate.of(2026, 12, 12)
     private val content = "오늘도 약속한 만큼 책을 읽고 기록을 남겼어요."
     private val myVerificationsPath = "/api/v1/users/me/verifications"
@@ -273,6 +281,113 @@ class VerificationControllerTest(
                 onboardingCompleted(owner.id) shouldBe false
             }
 
+            test("사진만 선택한 공약은 사진만 보내 인증하고 내용 없이 저장하며 사진을 그 인증에 연결한다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+                val imageId = fixture.saveImage(owner.id)
+
+                val response = register(owner.id, promiseId, null, imageId)
+                response.status shouldBe 201
+                val created = data(response)
+                val verificationId = created.path("verificationId").asString()
+                created.path("authorLocalDate").asString() shouldBe "2026-12-12"
+                created.path("todayVerificationCount").asInt() shouldBe 1
+                created.path("dailyTargetCount").asInt() shouldBe 1
+                created.path("previousAchievementRate").asInt() shouldBe 0
+                created.path("achievementRate").asInt() shouldBe 14
+                database.queryForObject("select content from verifications where id = ?", String::class.java, verificationId) shouldBe null
+                database.queryForObject("select author_local_date from verifications where id = ?", LocalDate::class.java, verificationId) shouldBe today
+                database.queryForObject("select target_type from images where id = ?", String::class.java, imageId) shouldBe "VERIFICATION"
+                database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe verificationId
+                onboardingCompleted(owner.id) shouldBe true
+            }
+
+            test("글과 사진을 모두 선택한 공약은 둘 다 보내야 하고 글만 선택한 공약에는 사진을 함께 보낼 수 없다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+                val bothPromiseId = promise(groupId, owner.id, today, verificationMethods = VerificationMethod.entries.toSet())
+                val textPromiseId = promise(groupId, owner.id, today)
+                val imageId = fixture.saveImage(owner.id)
+
+                for ((promiseId, content) in listOf(bothPromiseId to null, textPromiseId to content)) {
+                    val response = register(owner.id, promiseId, content, imageId)
+                    response.status shouldBe 400
+                    code(response) shouldBe "VERIFICATION_METHOD_MISMATCH"
+                }
+                storedVerificationCount() shouldBe 0L
+                database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe null
+
+                val response = register(owner.id, bothPromiseId, content, imageId)
+                response.status shouldBe 201
+                val verificationId = data(response).path("verificationId").asString()
+                database.queryForObject("select content from verifications where id = ?", String::class.java, verificationId) shouldBe content
+                database.queryForObject("select target_type from images where id = ?", String::class.java, imageId) shouldBe "VERIFICATION"
+                database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe verificationId
+            }
+
+            test("사진만 선택한 공약에 글을 함께 보내거나 글만 선택한 공약에 사진만 보내면 인증 방식 불일치로 거절한다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+                val imagePromiseId = promise(groupId, owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+                val textPromiseId = promise(groupId, owner.id, today)
+                val imageId = fixture.saveImage(owner.id)
+
+                val mismatchedResponses = listOf(
+                    register(owner.id, imagePromiseId, content, imageId),
+                    register(owner.id, textPromiseId, null, imageId),
+                )
+                for (response in mismatchedResponses) {
+                    response.status shouldBe 400
+                    code(response) shouldBe "VERIFICATION_METHOD_MISMATCH"
+                }
+                storedVerificationCount() shouldBe 0L
+                database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe null
+                onboardingCompleted(owner.id) shouldBe false
+            }
+
+            test("사진과 함께 공백만 있는 내용을 보내거나 빈 사진 ID를 보내면 사진을 찾기 전에 입력 오류로 거절한다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+                val imageId = fixture.saveImage(owner.id)
+
+                val invalidResponses = listOf(
+                    register(owner.id, promiseId, "   ", imageId),
+                    register(owner.id, promiseId, "", imageId),
+                    register(owner.id, promiseId, null, ""),
+                    register(owner.id, promiseId, null, "   "),
+                )
+                for (response in invalidResponses) {
+                    response.status shouldBe 400
+                    code(response) shouldBe "INVALID_INPUT"
+                }
+                storedVerificationCount() shouldBe 0L
+                database.queryForObject("select target_id from images where id = ?", String::class.java, imageId) shouldBe null
+            }
+
+            test("연결할 수 없는 사진이면 인증도 온보딩 완료도 남기지 않고 같은 사진을 두 인증에 쓸 수 없다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val promiseId = promise(group(owner, friend), owner.id, today, verificationMethods = setOf(VerificationMethod.PHOTO))
+                val rejectedImages = listOf(
+                    fixture.saveImage(friend.id) to "IMAGE_NOT_FOUND",
+                    "missing-image" to "IMAGE_NOT_FOUND",
+                    fixture.saveImage(owner.id, uploaded = false) to "IMAGE_NOT_UPLOADED",
+                )
+
+                for ((imageId, errorCode) in rejectedImages) {
+                    code(register(owner.id, promiseId, null, imageId)) shouldBe errorCode
+                }
+                storedVerificationCount() shouldBe 0L
+                onboardingCompleted(owner.id) shouldBe false
+
+                val imageId = fixture.saveImage(owner.id)
+                register(owner.id, promiseId, null, imageId).status shouldBe 201
+                val response = register(owner.id, promiseId, null, imageId)
+                response.status shouldBe 409
+                code(response) shouldBe "IMAGE_ALREADY_ATTACHED"
+                storedVerificationCount() shouldBe 1L
+            }
+
             test("글과 사진을 함께 고른 공약은 글만 보내면 인증 방식 불일치로 거절한다") {
                 val owner = user("owner")
                 val promiseId = promise(group(owner), owner.id, today, verificationMethods = VerificationMethod.entries.toSet())
@@ -398,6 +513,23 @@ class VerificationControllerTest(
                 }
             }
 
+            test("같은 모임에서 다른 인증이나 응원이 저장되는 동안 기다리지 않고 인증한다") {
+                val owner = user("owner")
+                val groupId = group(owner)
+                val promiseId = promise(groupId, owner.id)
+                val executor = Executors.newSingleThreadExecutor()
+                try {
+                    // 응원과 다른 참여자의 인증이 잡는 것과 같은 공유 잠금을 유지한 채 인증을 등록한다.
+                    transaction.executeWithoutResult {
+                        entityManager.find(Group::class.java, groupId, LockModeType.PESSIMISTIC_READ)
+                        val response = executor.submit(Callable { register(owner.id, promiseId) })
+                        response.get(5, TimeUnit.SECONDS).status shouldBe 201
+                    }
+                } finally {
+                    executor.shutdownNow()
+                }
+            }
+
             test("잠금을 기다리는 사이 공약이 삭제되거나 모임이 종료되면 인증을 저장하지 않는다") {
                 val owner = user("owner")
                 val groupId = group(owner)
@@ -443,24 +575,51 @@ class VerificationControllerTest(
                 response.status shouldBe 200
                 val page = data(response)
                 page.properties().map { it.key }.toSet() shouldBe setOf(
-                    "authorNickname", "isMine", "verificationCount", "records", "nextCursor",
+                    "authorNickname", "authorProfileImage", "isMine", "verificationCount", "records", "nextCursor",
                 )
                 page.path("nextCursor").isNull shouldBe true
                 recordIds(page) shouldBe listOf(newerVerificationId, olderVerificationId)
 
                 // 작성자는 공약을 만든 회원이다. 조회한 친구에게는 내 인증이 아니고, 작성자 본인이 조회하면 내 인증이다.
                 page.path("authorNickname").asString() shouldBe "owner"
+                page.path("authorProfileImage").isNull shouldBe true
                 page.path("isMine").asBoolean() shouldBe false
                 val ownerPage = data(getPage(verificationPath(promiseId), owner.id))
                 ownerPage.path("authorNickname").asString() shouldBe "owner"
                 ownerPage.path("isMine").asBoolean() shouldBe true
 
                 val record = page.path("records")[0]
-                record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAtUtc", "authorLocalDate", "cheers")
+                record.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "image", "recordedAtUtc", "authorLocalDate", "cheers")
                 record.path("content").asString() shouldBe content
                 record.path("recordedAtUtc").asString() shouldBe "2026-12-12T03:00:00Z"
                 record.path("authorLocalDate").asString() shouldBe "2026-12-12"
                 record.path("cheers").single().properties().map { it.key }.toSet() shouldBe setOf("cheerType", "count")
+            }
+
+            test("인증이 없는 페이지도 작성자의 현재 프로필을 반환하고 인증 사진과 구분한다") {
+                val owner = user("owner")
+                val viewer = user("viewer")
+                val promiseId = createRecordQueryPromise(group(owner, viewer), owner.id)
+                val path = verificationPath(promiseId)
+                fixture.saveAttachedImage(viewer.id, ImageTargetType.PROFILE, viewer.id)
+                val profileId = fixture.saveAttachedImage(owner.id, ImageTargetType.PROFILE, owner.id)
+
+                val emptyPage = data(withQueryCount(5) { getPage(path, viewer.id) })
+                emptyPage.path("verificationCount").asLong() shouldBe 0L
+                emptyPage.path("records").size() shouldBe 0
+                assertImage(emptyPage.path("authorProfileImage"), profileId)
+
+                val verificationId = verification(promiseId)
+                val imageId = fixture.saveAttachedImage(owner.id, ImageTargetType.VERIFICATION, verificationId)
+                val page = data(withQueryCount(5) { getPage(path, viewer.id) })
+                page.path("verificationCount").asLong() shouldBe 1L
+                assertImage(page.path("authorProfileImage"), profileId)
+                assertImage(page.path("records").single().path("image"), imageId)
+
+                transaction.executeWithoutResult {
+                    entityManager.find(Image::class.java, profileId).discard()
+                }
+                data(getPage(path, viewer.id)).path("authorProfileImage").isNull shouldBe true
             }
 
             test("인증을 최근에 등록한 순서로 정렬하고 커서로 겹치거나 빠지지 않게 이어 읽는다") {
@@ -649,7 +808,7 @@ class VerificationControllerTest(
                 activeGroup.path("nextRecordsCursor").isNull shouldBe false
 
                 val latestRecord = activeGroup.path("records")[0]
-                latestRecord.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "recordedAtUtc", "authorLocalDate", "cheers")
+                latestRecord.properties().map { it.key }.toSet() shouldBe setOf("verificationId", "content", "image", "recordedAtUtc", "authorLocalDate", "cheers")
                 latestRecord.path("authorLocalDate").asString() shouldBe "2026-12-12"
                 latestRecord.path("cheers").single().path("cheerType").asString() shouldBe "GREAT_JOB"
                 latestRecord.path("cheers").single().path("count").asLong() shouldBe 1L
@@ -749,15 +908,15 @@ class VerificationControllerTest(
                     }
                 }
 
-                // 회원 확인 1회와 접근 권한 확인 1회 외에 인증과 응원 조회 1회, 전체 인증 수 조회 1회다.
-                val promisePage = withQueryCount(4) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
+                // 회원, 작성자와 권한, 인증과 응원, 전체 인증 수를 각각 한 번, 인증 사진과 프로필 사진을 합쳐 한 번 읽는다.
+                val promisePage = withQueryCount(5) { getPage(verificationPath(promiseIds.first()), owner.id, size = "2") }
                 promisePage.status shouldBe 200
                 val records = data(promisePage).path("records")
                 records.size() shouldBe 2
                 records.values().forEach { it.path("cheers").size() shouldBe 4 }
 
-                // 회원 확인 1회 외에 공약 요약 1회와 모든 공약의 인증 및 응원 1회다. 공약 수에 따라 증가하지 않는다.
-                val myPage = withQueryCount(3) { getPage(myVerificationsPath, owner.id, recordSize = "2") }
+                // 회원 확인, 공약 요약, 인증과 응원, 화면에 보일 인증 사진을 한 번씩 읽는다. 공약 수에 따라 증가하지 않는다.
+                val myPage = withQueryCount(4) { getPage(myVerificationsPath, owner.id, recordSize = "2") }
                 myPage.status shouldBe 200
                 data(myPage).path("promises").size() shouldBe 4
                 data(myPage).path("promises").values().forEach {
@@ -823,8 +982,8 @@ class VerificationControllerTest(
                 response.status shouldBe 200
                 val detail = data(response)
                 detail.properties().map { it.key }.toSet() shouldBe setOf(
-                    "verificationId", "promiseId", "promiseTitle", "groupId", "groupName", "ownerNickname", "isMine",
-                    "content", "recordedAtUtc", "authorLocalDate", "cheers", "cheered",
+                    "verificationId", "promiseId", "promiseTitle", "groupId", "groupName", "ownerNickname", "ownerProfileImage",
+                    "isMine", "content", "image", "recordedAtUtc", "authorLocalDate", "cheers", "cheered",
                 )
                 detail.path("verificationId").asString() shouldBe verificationId
                 detail.path("promiseId").asString() shouldBe promiseId
@@ -937,6 +1096,76 @@ class VerificationControllerTest(
 
                 getVerification(verificationId, null).status shouldBe 401
                 getVerification(verificationId, "missing-user").status shouldBe 401
+            }
+        }
+
+        context("인증 사진 조회") {
+            test("내역과 나의 기록, 상세가 사진 인증의 사진을 담고 사진만 올린 인증의 내용은 null이다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val groupId = group(owner, friend)
+                val promiseId = promise(groupId, owner.id)
+                val textVerificationId = verification(promiseId, clock.instant().minusSeconds(2))
+                val bothVerificationId = verification(promiseId, clock.instant().minusSeconds(1))
+                val imageVerificationId = verification(promiseId, clock.instant(), null)
+                val bothImageId = fixture.saveAttachedImage(owner.id, ImageTargetType.VERIFICATION, bothVerificationId)
+                val imageId = fixture.saveAttachedImage(owner.id, ImageTargetType.VERIFICATION, imageVerificationId)
+
+                val records = data(getPage(verificationPath(promiseId), friend.id)).path("records")
+                records.values().map { it.path("verificationId").asString() } shouldBe listOf(imageVerificationId, bothVerificationId, textVerificationId)
+                records[0].path("content").isNull shouldBe true
+                assertImage(records[0].path("image"), imageId)
+                records[1].path("content").asString() shouldBe content
+                assertImage(records[1].path("image"), bothImageId)
+                records[2].path("content").asString() shouldBe content
+                records[2].path("image").isNull shouldBe true
+
+                val myRecords = data(getPage(myVerificationsPath, owner.id)).path("promises")[0].path("records")
+                myRecords[0].path("content").isNull shouldBe true
+                assertImage(myRecords[0].path("image"), imageId)
+                assertImage(myRecords[1].path("image"), bothImageId)
+                myRecords[2].path("image").isNull shouldBe true
+
+                // 회원, 권한을 포함한 인증 상세, 두 종류의 사진을 한 번씩 읽는다.
+                val detail = data(withQueryCount(3) { getVerification(imageVerificationId, friend.id) })
+                detail.path("content").isNull shouldBe true
+                assertImage(detail.path("image"), imageId)
+
+                // 사진만 올린 인증은 content가 없다. 모임의 오늘의 인증도 그 인증을 포함해 정상 응답해야 한다.
+                val groupRecords = data(getPage("/api/v1/groups/$groupId/verifications", friend.id)).path("records")
+                groupRecords[0].path("verificationId").asString() shouldBe imageVerificationId
+                groupRecords[0].path("content").isNull shouldBe true
+                getPage("/api/v1/groups/$groupId", friend.id).status shouldBe 200
+            }
+
+            test("상세는 작성자의 프로필 사진을 담고 설정하지 않은 작성자는 null이다") {
+                val owner = user("owner")
+                val friend = user("friend")
+                val groupId = group(owner, friend)
+                val ownerVerificationId = verification(promise(groupId, owner.id))
+                val friendVerificationId = verification(promise(groupId, friend.id))
+                val profileImageId = fixture.saveAttachedImage(owner.id, ImageTargetType.PROFILE, owner.id)
+
+                // 보는 사람이 아니라 인증한 사람의 사진이다.
+                assertImage(data(getVerification(ownerVerificationId, friend.id)).path("ownerProfileImage"), profileImageId)
+                data(getVerification(friendVerificationId, owner.id)).path("ownerProfileImage").isNull shouldBe true
+            }
+
+            test("다른 대상에 연결한 사진과 정리 대상이 된 사진은 인증 사진으로 내려주지 않는다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id)
+                val verificationId = verification(promiseId)
+                val discardedImageId = fixture.saveAttachedImage(owner.id, ImageTargetType.VERIFICATION, verificationId)
+                transaction.executeWithoutResult {
+                    entityManager.find(Image::class.java, discardedImageId).discard()
+                    val profileImage = Image.create(owner.id, ImageContentType.JPEG, 1_000, clock.instant())
+                    profileImage.markUploaded()
+                    profileImage.attachTo(ImageTargetType.PROFILE, verificationId)
+                    entityManager.persist(profileImage)
+                }
+
+                data(getVerification(verificationId, owner.id)).path("image").isNull shouldBe true
+                data(getPage(verificationPath(promiseId), owner.id)).path("records")[0].path("image").isNull shouldBe true
             }
         }
 
@@ -1295,6 +1524,16 @@ class VerificationControllerTest(
 
     private var extraSenderSequence = 0
 
+    // 사진 응답이 사진 ID와 서명한 조회 주소를 담았는지 확인한다.
+    private fun assertImage(
+        image: JsonNode,
+        imageId: String,
+    ) {
+        image.properties().map { it.key }.toSet() shouldBe setOf("imageId", "url")
+        image.path("imageId").asString() shouldBe imageId
+        image.path("url").asString().isNotBlank() shouldBe true
+    }
+
     private fun cheer(
         senderUserId: String,
         verificationId: String,
@@ -1325,9 +1564,10 @@ class VerificationControllerTest(
     private fun register(
         userId: String?,
         promiseId: String,
-        content: String = this.content,
+        content: String? = this.content,
+        imageId: String? = null,
     ): MockHttpServletResponse {
-        return call(HttpMethod.POST, verificationPath(promiseId), userId, createVerificationRequestFixture(content))
+        return call(HttpMethod.POST, verificationPath(promiseId), userId, createVerificationRequestFixture(content, imageId))
     }
 
     private fun verificationPath(
@@ -1444,6 +1684,7 @@ class VerificationControllerTest(
     private fun verification(
         promiseId: String,
         recordedAtUtc: Instant = clock.instant(),
+        content: String? = this.content,
     ): String {
         return transaction.execute {
             val verification = verificationFixture(promiseId, recordedAtUtc, content)
