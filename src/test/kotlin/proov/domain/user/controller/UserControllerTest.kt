@@ -542,18 +542,22 @@ class UserControllerTest(
         }
 
         context("PATCH /api/v1/users/me") {
-            test("공백을 정리한 닉네임으로 바꿔 ID와 닉네임을 반환하고 이전 닉네임은 바로 사용할 수 있다") {
+            test("닉네임을 바꿔도 계정 생성 시각은 유지되고 이전 닉네임은 바로 사용할 수 있다") {
                 val accessToken = signUpAndGetAccessToken("update-account", "기존 이름")
-                val userId = data(me(accessToken)).path("id").asString()
+                val originalProfile = data(me(accessToken))
+                val userId = originalProfile.path("id").asString()
+                val createdAt = userRepository.findById(userId).orElseThrow().createdAt
+                Instant.parse(originalProfile.path("createdAt").asString()) shouldBe createdAt
 
                 val response = updateNickname(accessToken, "  갱신   이름  ")
 
                 response.status shouldBe 200
                 val profile = data(response)
-                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname")
+                profile.properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "createdAt")
                 profile.path("id").asString() shouldBe userId
                 profile.path("nickname").asString() shouldBe "갱신 이름"
-                data(me(accessToken)).path("nickname").asString() shouldBe "갱신 이름"
+                Instant.parse(profile.path("createdAt").asString()) shouldBe createdAt
+                data(me(accessToken)) shouldBe profile
                 data(availability("기존 이름")).path("available").asBoolean() shouldBe true
                 data(availability("갱신 이름")).path("available").asBoolean() shouldBe false
             }

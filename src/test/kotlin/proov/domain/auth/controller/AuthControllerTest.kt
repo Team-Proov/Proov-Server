@@ -371,8 +371,12 @@ class AuthControllerTest(
                     paths.has("/api/v1/users/me/nickname/availability") shouldBe false
                     schemas.path("UpdateProfileRequest").path("properties").properties().map { it.key }
                         .shouldContainExactlyInAnyOrder("nickname")
-                    schemas.path("UserProfileResponse").path("properties").properties().map { it.key }
-                        .shouldContainExactlyInAnyOrder("id", "nickname")
+
+                    val profileProperties = schemas.path("UserProfileResponse").path("properties")
+                    profileProperties.properties().map { it.key }
+                        .shouldContainExactlyInAnyOrder("id", "nickname", "createdAt")
+                    profileProperties.path("createdAt").path("format").asString() shouldBe "date-time"
+
                     schema.path("required").toList().map { it.asString() }
                         .shouldContainExactlyInAnyOrder("provider", "idToken", "loginToken")
                     schemas.path("SignUpRequest").path("required").toList().map { it.asString() }
