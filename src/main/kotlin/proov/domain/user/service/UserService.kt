@@ -10,13 +10,19 @@ import proov.domain.auth.service.LoginAttemptService
 import proov.domain.auth.service.RefreshTokenService
 import proov.domain.user.component.AnonymousNicknameGenerator
 import proov.domain.user.dto.command.UpdateProfileCommand
+import proov.domain.user.dto.response.TimeZoneChangeRejectedResponse
 import proov.domain.user.entity.User
 import proov.domain.user.entity.User.Companion.createNicknameComparisonKey
 import proov.domain.user.entity.User.Companion.normalizeAndValidateNickname
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
+import proov.global.config.UserProperties
 import proov.global.exception.CustomException
 import proov.global.exception.ErrorCode
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 @Service
 class UserService(
@@ -24,11 +30,14 @@ class UserService(
     private val loginAttemptService: LoginAttemptService,
     private val refreshTokenService: RefreshTokenService,
     private val anonymousNicknameGenerator: AnonymousNicknameGenerator,
+    private val userProperties: UserProperties,
+    private val clock: Clock,
 ) {
     @Transactional
     fun signUp(
         verifiedSocialAccount: VerifiedSocialAccount,
         nickname: String,
+        timeZone: ZoneId?,
         loginAttemptId: String,
     ): TokenResponse {
         // 로그인 시도 사용, 회원 생성과 첫 토큰 발급을 한 트랜잭션에 묶는다.
@@ -40,6 +49,11 @@ class UserService(
 
         if (userRepository.findBySocialProviderAndSocialId(verifiedSocialAccount.provider, verifiedSocialAccount.socialId) != null) {
             throw CustomException(ErrorCode.ALREADY_SIGNED_UP)
+        }
+
+        // 앱이 보낸 기기 시간대를 첫 값으로 저장한다. 보내지 않은 회원은 기본 시간대로 날짜를 계산한다.
+        if (timeZone != null) {
+            user.updateTimeZone(timeZone)
         }
 
         userRepository.save(user)
@@ -74,15 +88,22 @@ class UserService(
     ): User {
         // 같은 회원의 수정은 회원 한 행의 잠금으로 차례대로 처리한다. 이 트랜잭션이 끝나면 잠금이 풀린다.
         val user = userRepository.findByIdForUpdate(userId) ?: throw CustomException(ErrorCode.UNAUTHORIZED)
-        val normalizedNickname = normalizeAndValidateNickname(command.nickname)
-        val nicknameKey = createNicknameComparisonKey(normalizedNickname)
 
-        // 이미 다른 회원이 쓰는 이름은 변경 전에 거절한다. 서로의 현재 이름을 동시에 교환하다 DB에서 교착되는 것도 막는다.
-        if (nicknameKey != user.nicknameKey && userRepository.existsByNicknameKey(nicknameKey)) {
-            throw CustomException(ErrorCode.NICKNAME_TAKEN)
+        // 앱이 같은 시간대를 다시 보내면 변경 간격을 검사하거나 변경 시각을 갱신하지 않는다.
+        val newTimeZone = command.timeZone?.takeUnless { it == user.timeZone }
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        if (newTimeZone != null) {
+            validateTimeZoneChangeInterval(user, requestedAt)
         }
 
-        user.updateNickname(normalizedNickname)
+        // 시간대를 먼저 바꾸면 닉네임 중복 조회 직전에 Hibernate가 회원 변경을 저장한다.
+        // 중복 조회를 마친 뒤 두 값을 함께 저장해 회원 UPDATE를 한 번만 실행한다.
+        if (command.nickname != null) {
+            changeNickname(user, command.nickname)
+        }
+        if (newTimeZone != null) {
+            user.changeTimeZone(newTimeZone, requestedAt)
+        }
 
         // 동시 저장의 중복은 가입과 같은 DB 제약으로 판정한다. 이전 이름은 커밋 후 다른 회원이 사용할 수 있다.
         flushAndTranslateUserConflict()
@@ -127,6 +148,35 @@ class UserService(
         // 모두 쓰였으면 다른 회원의 이름을 추천하지 않고, 앱이 다시 요청해 새 후보를 받게 한다.
         return nicknamesByKey.entries.firstOrNull { it.key !in usedNicknameKeys }?.value
             ?: throw CustomException(ErrorCode.SERVICE_UNAVAILABLE)
+    }
+
+    // 다른 회원이 쓰는 이름을 먼저 거절해 두 회원이 서로의 닉네임으로 바꾸다가 DB에서 교착되는 것을 막는다.
+    private fun changeNickname(
+        user: User,
+        nickname: String,
+    ) {
+        val normalizedNickname = normalizeAndValidateNickname(nickname)
+        val nicknameKey = createNicknameComparisonKey(normalizedNickname)
+        if (nicknameKey != user.nicknameKey && userRepository.existsByNicknameKey(nicknameKey)) {
+            throw CustomException(ErrorCode.NICKNAME_TAKEN)
+        }
+
+        user.updateNickname(normalizedNickname)
+    }
+
+    // 지난 날짜의 인증을 채우려고 시간대를 오가는 것을 제한한다.
+    // 동시에 들어온 요청도 앞선 변경 시각을 보도록 회원 행을 잠근 뒤에 검사한다.
+    private fun validateTimeZoneChangeInterval(
+        user: User,
+        requestedAt: Instant,
+    ) {
+        val nextChangeableAt = user.getNextTimeZoneChangeableAt(userProperties.timeZoneChangeInterval)
+        if (nextChangeableAt != null && requestedAt.isBefore(nextChangeableAt)) {
+            throw CustomException(
+                ErrorCode.TIME_ZONE_CHANGE_TOO_SOON,
+                data = TimeZoneChangeRejectedResponse.of(nextChangeableAt),
+            )
+        }
     }
 
     // 회원 변경 SQL을 실행하고 닉네임 또는 소셜 계정의 중복 제약 위반을 회원 오류 코드로 바꾼다.

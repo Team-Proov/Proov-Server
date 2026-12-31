@@ -33,7 +33,8 @@ class UserController(
 ) {
     @Operation(
         summary = "회원가입 API",
-        description = "로그인 시작 API에서 받은 loginToken과 소셜 ID 토큰을 닉네임과 함께 보내 회원가입하고 로그인 토큰을 발급합니다.",
+        description = "로그인 시작 API에서 받은 loginToken과 소셜 ID 토큰을 닉네임과 함께 보내 회원가입하고 로그인 토큰을 발급합니다. " +
+            "timeZone에 기기 시간대를 보내면 회원의 날짜 계산 기준으로 저장합니다.",
     )
     @SecurityRequirements
     @PostMapping("/api/v1/users")
@@ -64,7 +65,10 @@ class UserController(
 
     @Operation(
         summary = "내 프로필 수정 API",
-        description = "가입과 같은 규칙으로 닉네임을 변경합니다. 변경이 완료되면 이전 닉네임은 다른 회원이 바로 사용할 수 있습니다.",
+        description = "이번에 바꿀 항목만 보냅니다. nickname은 가입과 같은 규칙으로 변경하고, 이전 닉네임은 다른 회원이 바로 사용할 수 있습니다. " +
+            "timeZone은 앱이 확인한 기기 시간대를 저장하며 이후 요청부터 새 시간대로 날짜를 계산합니다. " +
+            "시간대를 바꾼 뒤 일정 시간(기본 24시간) 안에 다른 시간대로 또 바꾸면 409 TIME_ZONE_CHANGE_TOO_SOON이며 " +
+            "data.nextChangeableAt에 다시 바꿀 수 있는 시각을 담습니다. 한 항목이라도 실패하면 아무것도 바꾸지 않습니다.",
     )
     @PatchMapping("/api/v1/users/me")
     fun updateProfile(
