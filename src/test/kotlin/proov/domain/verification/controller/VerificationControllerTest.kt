@@ -3,6 +3,7 @@ package proov.domain.verification.controller
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import jakarta.persistence.EntityManager
 import jakarta.persistence.EntityManagerFactory
 import jakarta.persistence.LockModeType
@@ -16,6 +17,7 @@ import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.transaction.support.TransactionTemplate
@@ -260,6 +262,27 @@ class VerificationControllerTest(
                 )
             }
 
+            test("시간대 변경은 이후 인증에만 적용하고 변경이 거절되면 마지막으로 저장한 시간대를 유지한다") {
+                clock.reset(Instant.parse("2026-12-12T15:00:00Z"))
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id, today.minusDays(1))
+
+                // 같은 UTC 시각에도 서울은 13일 0시지만 로스앤젤레스는 아직 12일 아침이다.
+                data(register(owner.id, promiseId)).path("authorLocalDate").asString() shouldBe "2026-12-13"
+                updateTimeZone(owner.id, "America/Los_Angeles").status shouldBe 200
+                data(register(owner.id, promiseId)).path("authorLocalDate").asString() shouldBe "2026-12-12"
+
+                val rejected = updateTimeZone(owner.id, "Asia/Seoul")
+                rejected.status shouldBe 409
+                code(rejected) shouldBe "TIME_ZONE_CHANGE_TOO_SOON"
+                data(register(owner.id, promiseId)).path("authorLocalDate").asString() shouldBe "2026-12-12"
+
+                // 이력을 조회할 때도 서울에서 등록한 첫 인증은 13일 기록으로 남아야 한다.
+                val records = data(getPage(verificationPath(promiseId), owner.id)).path("records")
+                records.values().map { it.path("authorLocalDate").asString() } shouldBe
+                    listOf("2026-12-12", "2026-12-12", "2026-12-13")
+            }
+
             test("글 인증을 허용하지 않은 공약은 인증 방식 불일치로 거절한다") {
                 val owner = user("owner")
                 val groupId = group(owner)
@@ -381,7 +404,7 @@ class VerificationControllerTest(
                         database.execute("set local lock_timeout = '3s'")
                         entityManager.find(Group::class.java, groupId, LockModeType.PESSIMISTIC_WRITE)
                         val response = executor.submit(Callable { register(owner.id, promiseId) })
-                        awaitGroupLockWaiter()
+                        awaitRowLockWaiter("groups")
 
                         // 인증이 공약부터 잠갔다면 여기서 서로 기다린다. 같은 순서라면 바로 공약 잠금을 얻는다.
                         entityManager.find(Promise::class.java, promiseId, LockModeType.PESSIMISTIC_WRITE)
@@ -408,7 +431,7 @@ class VerificationControllerTest(
                     val deletedPromiseRequest = transaction.execute {
                         entityManager.find(Group::class.java, groupId, LockModeType.PESSIMISTIC_WRITE)
                         val response = executor.submit(Callable { register(owner.id, deletedPromiseId) })
-                        awaitGroupLockWaiter()
+                        awaitRowLockWaiter("groups")
                         entityManager.remove(entityManager.find(Promise::class.java, deletedPromiseId))
                         response
                     }
@@ -417,13 +440,44 @@ class VerificationControllerTest(
                     val endedGroupRequest = transaction.execute {
                         val group = entityManager.find(Group::class.java, groupId, LockModeType.PESSIMISTIC_WRITE)
                         val response = executor.submit(Callable { register(owner.id, promiseId) })
-                        awaitGroupLockWaiter()
+                        awaitRowLockWaiter("groups")
                         group.markAsEnded(clock.instant())
                         response
                     }
                     code(endedGroupRequest.get(10, TimeUnit.SECONDS)) shouldBe "GROUP_ENDED"
                     storedVerificationCount() shouldBe 0L
                     onboardingCompleted(owner.id) shouldBe false
+                } finally {
+                    executor.shutdownNow()
+                }
+            }
+
+            test("첫 인증과 시간대 변경이 겹쳐도 인증 날짜를 유지하고 온보딩 완료가 새 시간대를 덮지 않는다") {
+                val owner = user("owner")
+                val promiseId = promise(group(owner), owner.id)
+                val executor = Executors.newSingleThreadExecutor()
+                try {
+                    // 인증은 서울 기준 12일로 시작한다. 다른 연결의 온보딩 변경이 이 회원의 잠금을 기다릴 때 시간대를 먼저 바꾼다.
+                    val waitingRequest = transaction.execute {
+                        entityManager.find(User::class.java, owner.id, LockModeType.PESSIMISTIC_WRITE)
+                        val response = executor.submit(Callable { register(owner.id, promiseId) })
+                        awaitRowLockWaiter("users")
+
+                        val changed = updateTimeZone(owner.id, "America/Los_Angeles")
+                        changed.status shouldBe 200
+                        data(changed).path("timeZone").asString() shouldBe "America/Los_Angeles"
+                        response
+                    }
+
+                    // 같은 시각 로스앤젤레스는 11일이지만 이미 시작한 인증은 서울 날짜로 저장한다.
+                    val created = waitingRequest.get(10, TimeUnit.SECONDS)
+                    created.status shouldBe 201
+                    data(created).path("authorLocalDate").asString() shouldBe "2026-12-12"
+                    database.queryForObject("select author_local_date from verifications", LocalDate::class.java) shouldBe today
+                    onboardingCompleted(owner.id) shouldBe true
+                    val storedTimeZone = database.queryForMap("select time_zone, time_zone_changed_at from users where id = ?", owner.id)
+                    storedTimeZone["time_zone"] shouldBe "America/Los_Angeles"
+                    storedTimeZone["time_zone_changed_at"] shouldNotBe null
                 } finally {
                     executor.shutdownNow()
                 }
@@ -1375,21 +1429,39 @@ class VerificationControllerTest(
         return database.queryForObject("select count(*) from verifications", Long::class.java)!!
     }
 
-    private fun awaitGroupLockWaiter() {
+    // 다른 테스트의 잠금 대기를 세지 않도록 현재 트랜잭션이 직접 막고 있는 요청만 확인한다.
+    private fun awaitRowLockWaiter(
+        tableName: String,
+    ) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
         while (System.nanoTime() < deadline) {
             // 통계 스냅샷을 비워 다른 연결의 새 잠금 대기를 실제 PostgreSQL에서 관찰한다.
             database.execute("select pg_stat_clear_snapshot()")
             val waiting = database.queryForObject(
-                "select count(*) from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and query like '%groups%'",
+                """
+                    select count(*) from pg_stat_activity
+                    where wait_event_type = 'Lock' and query ilike ?
+                      and pg_backend_pid() = any(pg_blocking_pids(pid))
+                """,
                 Long::class.java,
+                "%$tableName%",
             )!!
             if (waiting > 0) {
                 return
             }
             Thread.sleep(20)
         }
-        error("인증 등록 요청이 모임 행의 잠금을 기다리지 않았습니다.")
+        error("인증 등록 요청이 $tableName 행의 잠금을 기다리지 않았습니다.")
+    }
+
+    private fun updateTimeZone(
+        userId: String,
+        timeZone: String,
+    ): MockHttpServletResponse {
+        val request = patch("/api/v1/users/me").with(jwt().jwt { it.subject(userId) })
+            .contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(mapOf("timeZone" to timeZone)))
+
+        return mockMvc.perform(request).andReturn().response
     }
 
     private fun user(
