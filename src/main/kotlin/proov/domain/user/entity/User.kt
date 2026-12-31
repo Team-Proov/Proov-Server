@@ -6,6 +6,7 @@ import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
+import jakarta.persistence.PrePersist
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import proov.domain.user.enums.SocialProvider
@@ -55,6 +56,10 @@ class User(
 
     @Column(nullable = false, length = 512, comment = "닉네임 비교 키")
     var nicknameKey: String = createNicknameComparisonKey(this.nickname)
+        protected set
+
+    @Column(nullable = false, updatable = false, comment = "가입 당시 회원의 현지 날짜")
+    lateinit var signedUpOn: LocalDate
         protected set
 
     // 첫 인증까지 끝낸 사실을 남겨 모임을 나간 뒤에도 온보딩을 다시 표시하지 않게 한다.
@@ -146,5 +151,11 @@ class User(
 
     fun completeOnboarding() {
         onboardingCompleted = true
+    }
+
+    // JPA 감사 리스너가 기록한 생성 시각으로 가입일을 한 번만 정한다. 이후 시간대를 바꿔도 가입일은 유지한다.
+    @PrePersist
+    private fun recordSignUpDate() {
+        signedUpOn = toUserLocalDate(createdAt)
     }
 }
