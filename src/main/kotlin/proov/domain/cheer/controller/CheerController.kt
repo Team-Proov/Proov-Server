@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import proov.domain.cheer.dto.request.SendCheerRequest
 import proov.domain.cheer.dto.response.CheerSentResponse
-import proov.domain.cheer.dto.response.ReceivedCheerResponse
+import proov.domain.cheer.dto.response.ReceivedCheerListResponse
 import proov.domain.cheer.facade.CheerFacade
 import proov.global.common.response.ApiResponse
 
@@ -48,12 +48,15 @@ class CheerController(
         return ApiResponse.created(cheerFacade.sendVerificationCheer(userId, command))
     }
 
-    @Operation(summary = "공약별 받은 응원 조회 API")
+    @Operation(
+        summary = "공약별 받은 응원 조회 API",
+        description = "같은 모임의 현재 참여자가 공약이 받은 응원을 조회합니다. 공약에 받은 응원과 인증에 받은 응원을 합쳐 전체 개수와 유형별 개수를 반환합니다.",
+    )
     @GetMapping("/api/v1/promises/{promiseId}/cheers")
     fun getPromiseReceivedCheers(
         @AuthenticationPrincipal(expression = "subject") userId: String,
         @PathVariable promiseId: String,
-    ): ResponseEntity<ApiResponse<List<ReceivedCheerResponse>>> {
+    ): ResponseEntity<ApiResponse<ReceivedCheerListResponse>> {
         return ApiResponse.ok(cheerFacade.getPromiseReceivedCheers(userId, promiseId))
     }
 }
