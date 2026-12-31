@@ -12,7 +12,7 @@ data class VerificationDetailProjection @QueryProjection constructor(
     val groupName: String,
     val ownerId: String,
     val ownerNickname: String,
-    val content: String,
+    val content: String?,
     val recordedAtUtc: Instant,
     val authorLocalDate: LocalDate,
     val cheered: Boolean,

@@ -4,6 +4,8 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import proov.domain.group.service.GroupService
 import proov.domain.promise.service.PromiseService
+import proov.domain.s3.enums.ImageTargetType
+import proov.domain.s3.service.S3Service
 import proov.domain.user.service.UserService
 import proov.domain.verification.dto.command.CreateVerificationCommand
 import proov.domain.verification.dto.command.GetMyVerificationsCommand
@@ -24,6 +26,7 @@ class VerificationFacade(
     private val promiseService: PromiseService,
     private val groupService: GroupService,
     private val verificationService: VerificationService,
+    private val s3Service: S3Service,
     private val clock: Clock,
 ) {
     // 회원 확인부터 인증 저장과 온보딩 완료까지 한 트랜잭션으로 묶고, 모임과 공약 행 잠금도 이 경계가 끝날 때 해제한다.
@@ -37,14 +40,21 @@ class VerificationFacade(
         val user = userService.getById(userId)
         val authorLocalDate = recordedAtUtc.atZone(user.timeZone ?: TimeZones.DEFAULT_USER_ZONE).toLocalDate()
 
-        // 작성자 확인 후 모임 한 행을 잠근다. 종료와 참여 변경이 인증 저장과 겹치지 않게 하고 현재 참여를 다시 확인한다.
+        // 작성자 확인 후 모임 한 행을 공유 잠금한다. 종료와 참여 변경은 인증 저장이 끝날 때까지 기다리고, 잠근 뒤 현재 참여를 다시 확인한다.
+        // 공유 잠금이라 같은 모임의 다른 참여자가 동시에 올리는 인증과 응원은 서로 기다리지 않는다.
         val groupId = promiseService.getGroupIdForPromiseAuthor(userId, command.promiseId)
-        val group = groupService.getOngoingGroupForUpdate(groupId)
+        val group = groupService.getOngoingGroupForShare(groupId)
         groupService.getGroupMemberId(userId, group.id)
 
         // 공약 수정과 삭제, 응원과 같은 모임 다음 공약 순서로 잠근다. 기간과 인증 방식은 잠근 뒤의 값으로 검증한다.
         val promise = promiseService.getPromiseForUpdate(command.promiseId)
         val verification = verificationService.createVerification(command, promise, recordedAtUtc, authorLocalDate)
+
+        // 사진 행은 모임과 공약 다음에 잠근다. 업로드를 마치지 않았거나 이미 다른 곳에 쓴 사진이면 예외로 끝나 인증 저장도 함께 롤백된다.
+        val imageId = command.imageId
+        if (imageId != null) {
+            s3Service.attachImage(userId, imageId, ImageTargetType.VERIFICATION, verification.id)
+        }
 
         // 첫 인증이면 모임, 공약, 인증까지 온보딩을 모두 마친 회원으로 남긴다. 이미 마친 회원은 회원 행을 다시 쓰지 않는다.
         if (!user.onboardingCompleted) {
@@ -76,7 +86,22 @@ class VerificationFacade(
         // 응원과 함께 조회한 현재 페이지의 크기로는 전체 인증 수를 알 수 없어 공약 ID로 따로 센다.
         val verificationCount = verificationService.countPromiseVerifications(command.promiseId)
 
-        return PromiseVerificationListResponse.from(promiseAuthor, userId, verificationCount, verificationPage)
+        // 조회 권한을 확인한 작성자와 응답할 인증의 사진만 한 번에 읽는다. 빈 페이지에서도 작성자 프로필을 보여준다.
+        val images = s3Service.getImagesByTargetTypes(
+            ImageTargetType.PROFILE,
+            listOf(promiseAuthor.userId),
+            ImageTargetType.VERIFICATION,
+            verificationPage.items.map { it.verificationId },
+        )
+
+        return PromiseVerificationListResponse.from(
+            promiseAuthor = promiseAuthor,
+            viewerUserId = userId,
+            authorProfileImage = images[ImageTargetType.PROFILE]?.get(promiseAuthor.userId),
+            verificationCount = verificationCount,
+            verificationPage = verificationPage,
+            images = images[ImageTargetType.VERIFICATION].orEmpty(),
+        )
     }
 
     // 나의 인증 기록 조회다. 공약 묶음의 머리 정보와 공약별 최신 인증을 한 번씩 읽어 조립한다.
@@ -93,7 +118,11 @@ class VerificationFacade(
         val promiseIds = summaryPage.items.map { it.promiseId }
         val verificationPages = verificationService.getLatestVerificationPages(promiseIds, command.recordSize)
 
-        return MyVerificationListResponse.from(summaryPage, verificationPages)
+        // 화면에 내보낼 인증(공약마다 recordSize건)의 사진을 한 번에 읽는다.
+        val shownVerificationIds = verificationPages.values.flatMap { it.items }.map { it.verificationId }
+        val images = s3Service.getImagesByTargets(ImageTargetType.VERIFICATION, shownVerificationIds)
+
+        return MyVerificationListResponse.from(summaryPage, verificationPages, images)
     }
 
     @Transactional(readOnly = true)
@@ -122,6 +151,19 @@ class VerificationFacade(
         userService.getById(userId)
         val detail = verificationService.getVerificationDetail(userId, verificationId)
 
-        return VerificationDetailResponse.from(detail, userId)
+        // 인증 사진과 작성자의 프로필 사진은 한 번에 조회하되 같은 ID여도 대상 종류별로 구분한다.
+        val images = s3Service.getImagesByTargetTypes(
+            ImageTargetType.PROFILE,
+            listOf(detail.ownerId),
+            ImageTargetType.VERIFICATION,
+            listOf(verificationId),
+        )
+
+        return VerificationDetailResponse.from(
+            detail,
+            userId,
+            images[ImageTargetType.VERIFICATION]?.get(verificationId),
+            images[ImageTargetType.PROFILE]?.get(detail.ownerId),
+        )
     }
 }
