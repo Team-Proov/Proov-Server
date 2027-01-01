@@ -47,7 +47,10 @@ class GroupPromiseAchievementResult private constructor(
         fun ofEnded(
             promise: GroupPromiseProjection,
         ): GroupPromiseAchievementResult {
-            return GroupPromiseAchievementResult(promise, achievementRate = null)
+            return GroupPromiseAchievementResult(
+                promise,
+                achievementRate = null,
+            )
         }
 
         // 현재 참여자의 공약을 한 건씩 같은 비중으로 평균 낸다. 한 회원이 만든 공약이 두 개면 둘 다 포함한다.

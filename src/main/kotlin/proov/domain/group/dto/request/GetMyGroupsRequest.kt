@@ -22,6 +22,10 @@ data class GetMyGroupsRequest(
     val size: Int = CursorPage.DEFAULT_SIZE,
 ) {
     fun toCommand(): GetMyGroupsCommand {
-        return GetMyGroupsCommand.of(ofIgnoreCase<GroupStatus>(status), cursor, size)
+        return GetMyGroupsCommand.of(
+            ofIgnoreCase<GroupStatus>(status),
+            cursor,
+            size,
+        )
     }
 }

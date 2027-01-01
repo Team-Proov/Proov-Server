@@ -41,7 +41,11 @@ class VerificationService(
 
         // 모든 공약의 날짜별 인증 수를 쿼리 한 번으로 읽어 공약별로 나눈다.
         val promiseIds = promises.map { it.id }
-        val dailyCountsByPromiseId = verificationRepository.countDailyVerificationsBetween(promiseIds, startDate, endDate)
+        val dailyCountsByPromiseId = verificationRepository.countDailyVerificationsBetween(
+            promiseIds,
+            startDate,
+            endDate,
+        )
             .groupBy { it.promiseId }
 
         // 인증이 없는 공약은 집계 결과에 없으므로 빈 목록으로 만든다.
@@ -91,14 +95,20 @@ class VerificationService(
         viewerUserId: String,
         verificationId: String,
     ): String {
-        return verificationRepository.findPromiseIdByIdAndViewerId(verificationId, viewerUserId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+        return verificationRepository.findPromiseIdByIdAndViewerId(
+            verificationId,
+            viewerUserId,
+        ) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
     }
 
     fun getVerification(
         verificationId: String,
         promiseId: String,
     ): Verification {
-        return verificationRepository.findByIdAndPromiseId(verificationId, promiseId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+        return verificationRepository.findByIdAndPromiseId(
+            verificationId,
+            promiseId,
+        ) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
     }
 
     fun getPromiseVerifications(
@@ -175,6 +185,9 @@ class VerificationService(
         viewerId: String,
         verificationId: String,
     ): VerificationDetailProjection {
-        return verificationRepository.findVisibleDetail(verificationId, viewerId) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
+        return verificationRepository.findVisibleDetail(
+            verificationId,
+            viewerId,
+        ) ?: throw CustomException(ErrorCode.VERIFICATION_NOT_FOUND)
     }
 }

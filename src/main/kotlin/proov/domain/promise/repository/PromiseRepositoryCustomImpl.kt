@@ -426,7 +426,10 @@ class PromiseRepositoryCustomImpl(
         return queryFactory.from(promise)
             .join(groupMember).on(groupMember.id.eq(promise.groupMemberId))
             .join(group).on(group.id.eq(groupMember.groupId))
-            .join(viewerMembership).on(viewerMembership.groupId.eq(group.id), viewerMembership.userId.eq(viewerUserId))
+            .join(viewerMembership).on(
+                viewerMembership.groupId.eq(group.id),
+                viewerMembership.userId.eq(viewerUserId),
+            )
             .where(promise.id.eq(promiseId))
     }
 }

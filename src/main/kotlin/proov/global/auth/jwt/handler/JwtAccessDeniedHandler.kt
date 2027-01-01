@@ -24,6 +24,11 @@ class JwtAccessDeniedHandler(
         accessDeniedException: AccessDeniedException,
     ) {
         // 필터 오류도 MVC 오류와 같은 JSON 형식과 로깅 규칙을 사용하도록 응답 작성을 위임한다.
-        resolver.resolveException(request, response, null, CustomException(ErrorCode.FORBIDDEN))
+        resolver.resolveException(
+            request,
+            response,
+            null,
+            CustomException(ErrorCode.FORBIDDEN),
+        )
     }
 }

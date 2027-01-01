@@ -21,7 +21,15 @@ class HomeAverageAchievementResponse private constructor(
                 return HomeAverageAchievementResponse(0)
             }
 
-            val averageAchievementRate = promiseAchievements.map { it.achievementRateBetween(startDate, endDate) }.average().roundToInt()
+            val averageAchievementRate = promiseAchievements
+                .map {
+                    it.achievementRateBetween(
+                        startDate,
+                        endDate,
+                    )
+                }
+                .average()
+                .roundToInt()
 
             return HomeAverageAchievementResponse(averageAchievementRate)
         }

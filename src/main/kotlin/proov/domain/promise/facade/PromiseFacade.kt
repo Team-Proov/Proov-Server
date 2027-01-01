@@ -154,11 +154,19 @@ class PromiseFacade(
 
         // 종료일 다음 날부터는 종료된 공약이다. 종료 카드에는 달성 현황이 없으므로 인증을 조회하지 않는다.
         if (promise.endsOn < todayInAuthorTimeZone) {
-            return PromiseSummaryResponse.of(promiseSummary, progress = null, userId)
+            return PromiseSummaryResponse.of(
+                promiseSummary,
+                progress = null,
+                userId,
+            )
         }
 
         // 공약 전체 기간에 이 공약에 남긴 인증을 날짜별로 센다.
-        val dailyVerificationCounts = verificationService.getDailyVerificationCounts(promise.id, promise.startsOn, promise.endsOn)
+        val dailyVerificationCounts = verificationService.getDailyVerificationCounts(
+            promise.id,
+            promise.startsOn,
+            promise.endsOn,
+        )
         val progress = PromiseProgressResponse.of(promiseSummary, dailyVerificationCounts, todayInAuthorTimeZone)
 
         return PromiseSummaryResponse.of(promiseSummary, progress, userId)
@@ -183,7 +191,11 @@ class PromiseFacade(
 
         // 이번 주에 이 공약에 남긴 인증을 날짜별로 센다.
         // 날짜가 더 이른 시간대로 옮기면 이미 인증한 날짜가 오늘보다 뒤일 수 있어 일요일까지 읽는다.
-        val dailyVerificationCounts = verificationService.getDailyVerificationCounts(promise.id, mondayOfThisWeek, sundayOfThisWeek)
+        val dailyVerificationCounts = verificationService.getDailyVerificationCounts(
+            promise.id,
+            mondayOfThisWeek,
+            sundayOfThisWeek,
+        )
 
         return PromiseDetailResponse.of(promise, dailyVerificationCounts, todayInUserTimeZone)
     }

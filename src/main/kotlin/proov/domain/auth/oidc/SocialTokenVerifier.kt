@@ -29,7 +29,11 @@ class SocialTokenVerifier(
     private val log = LoggerFactory.getLogger(javaClass)
 
     private val decoders: Map<SocialProvider, JwtDecoder> = OidcProvider.entries.associate { provider ->
-        provider.socialProvider to createDecoder(provider, provider.clientIds(properties), restOperations)
+        provider.socialProvider to createDecoder(
+            provider,
+            provider.clientIds(properties),
+            restOperations,
+        )
     }
 
     fun verify(
@@ -42,10 +46,18 @@ class SocialTokenVerifier(
             decoders.getValue(provider).decode(idToken)
         } catch (exception: BadJwtException) {
             // 형식, 서명과 클레임이 잘못된 토큰은 401로 구분해 새 로그인을 유도한다.
-            throw CustomException(ErrorCode.INVALID_ID_TOKEN, "${provider.name} ${exception.message}", exception)
+            throw CustomException(
+                ErrorCode.INVALID_ID_TOKEN,
+                "${provider.name} ${exception.message}",
+                exception,
+            )
         } catch (exception: JwtException) {
             // 공개키 조회 같은 검증 인프라 실패는 503으로 구분해 정상 토큰을 잘못된 토큰으로 취급하지 않는다.
-            throw CustomException(ErrorCode.SOCIAL_LOGIN_UNAVAILABLE, "${provider.name} ${exception.message}", exception)
+            throw CustomException(
+                ErrorCode.SOCIAL_LOGIN_UNAVAILABLE,
+                "${provider.name} ${exception.message}",
+                exception,
+            )
         }
 
         // 앱이 본문에 적은 값이 아니라 서명 검증을 마친 ID 토큰의 nonce를 로그인 시도에 저장한 해시와 비교한다.
@@ -61,7 +73,10 @@ class SocialTokenVerifier(
 
         // 이메일 대신 제공자가 보장하는 계정 식별자로 회원을 찾는다.
         val socialId = jwt.subject?.takeIf { it.isNotBlank() }
-            ?: throw CustomException(ErrorCode.INVALID_ID_TOKEN, "${provider.name} sub 없음")
+            ?: throw CustomException(
+                ErrorCode.INVALID_ID_TOKEN,
+                "${provider.name} sub 없음",
+            )
 
         return VerifiedSocialAccount.of(provider, socialId)
     }
@@ -85,7 +100,9 @@ class SocialTokenVerifier(
                 setClaimSetConverter { claims ->
                     claimConverter.convert(claims).apply {
                         // Spring Security가 누락된 iat를 exp - 1초로 채우므로 원본 클레임을 확인한다.
-                        if (JwtClaimNames.IAT !in claims) remove(JwtClaimNames.IAT)
+                        if (JwtClaimNames.IAT !in claims) {
+                            remove(JwtClaimNames.IAT)
+                        }
                     }
                 }
 
