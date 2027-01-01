@@ -14,6 +14,7 @@ import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.mockk.clearMocks
 import io.mockk.every
+import jakarta.persistence.EntityManager
 import java.sql.SQLException
 import java.time.Instant
 import java.time.ZoneId
@@ -42,20 +43,26 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.client.RestOperations
 import proov.common.IntegrationSpec
+import proov.common.countStatements
 import proov.config.AdjustableClock
 import proov.config.AdjustableClockConfig
 import proov.domain.auth.dto.request.LoginRequest
 import proov.domain.auth.repository.RefreshTokenRepository
+import proov.domain.group.entity.Group
+import proov.domain.group.entity.GroupMember
 import proov.domain.user.component.AnonymousNicknameGenerator
 import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.entity.User
 import proov.domain.user.enums.SocialProvider
 import proov.domain.user.repository.UserRepository
 import proov.domain.user.service.UserService
+import proov.fixtures.DatabaseFixture
 import proov.fixtures.loginRequestFixture
 import proov.fixtures.OidcTokenFixture
+import proov.fixtures.ownerGroupMemberFixture
 import proov.fixtures.signUpRequestFixture
 import proov.fixtures.UNISSUED_LOGIN_TOKEN
 import proov.global.auth.jwt.components.AccessTokenGenerator
@@ -71,6 +78,8 @@ class UserControllerTest(
     @Autowired private val refreshTokenRepository: RefreshTokenRepository,
     @Autowired private val userService: UserService,
     @Autowired private val clock: AdjustableClock,
+    @Autowired private val transaction: TransactionTemplate,
+    @Autowired private val entityManager: EntityManager,
 ) : IntegrationSpec() {
     @field:MockitoSpyBean
     private lateinit var userRepository: UserRepository
@@ -85,6 +94,7 @@ class UserControllerTest(
     private lateinit var anonymousNicknameGenerator: AnonymousNicknameGenerator
 
     private val tokens = OidcTokenFixture()
+    private val fixture = DatabaseFixture(transaction, entityManager, clock)
 
     init {
         beforeTest {
@@ -539,6 +549,71 @@ class UserControllerTest(
                 mockMvc.get("/api/v1/users/me").andReturn().response,
                 ErrorCode.UNAUTHORIZED,
             )
+        }
+
+        context("GET /api/v1/users/me") {
+            test("가입 직후에는 현재 참여 중인 모임 수가 0이다") {
+                val accessToken = signUpAndGetAccessToken("new-member", "새 회원")
+                val response = me(accessToken)
+
+                response.status shouldBe 200
+                data(response).properties().map { it.key }.toSet() shouldBe setOf("id", "nickname", "ongoingGroupCount")
+                data(response).path("ongoingGroupCount").asLong() shouldBe 0L
+            }
+
+            test("내가 만든 모임과 참가한 모임만 세고 종료, 참여 삭제, 재가입을 반영한다") {
+                val accessToken = signUpAndGetAccessToken("my-groups", "참여 회원")
+                val userId = data(me(accessToken)).path("id").asString()
+                val otherId = fixture.saveUser()
+                val ownedGroupId = fixture.saveGroup()
+                val joinedGroupId = fixture.saveGroup()
+                transaction.executeWithoutResult {
+                    entityManager.persist(ownerGroupMemberFixture(ownedGroupId, userId))
+                    entityManager.persist(ownerGroupMemberFixture(joinedGroupId, otherId))
+                }
+                val membershipId = fixture.joinGroup(joinedGroupId, userId)
+
+                // 다른 사람만 참여한 모임과 종료되거나 삭제된 모임은 프로필에서 세지 않는다.
+                fixture.joinGroup(fixture.saveGroup(), otherId)
+                val endedGroupId = fixture.saveGroup()
+                fixture.joinGroup(endedGroupId, userId)
+                fixture.endGroup(endedGroupId)
+                val deletedGroupId = fixture.saveGroup()
+                fixture.joinGroup(deletedGroupId, userId)
+                fixture.softDelete(Group::class.java, deletedGroupId)
+
+                // 모임 목록을 한 건만 조회해도 탭의 전체 개수와 프로필에 표시하는 수는 같다.
+                val groups = mockMvc.get("/api/v1/groups") {
+                    with(jwt().jwt { it.subject(userId) })
+                    param("size", "1")
+                }.andReturn().response
+                val groupCount = data(groups).path("ongoingGroupCount").asLong()
+                groupCount shouldBe 2L
+                data(me(accessToken)).path("ongoingGroupCount").asLong() shouldBe groupCount
+
+                // 나가기와 내보내기는 모두 기존 참여를 소프트 삭제한다. 재가입하면 새 참여 한 건만 센다.
+                fixture.softDelete(GroupMember::class.java, membershipId)
+                data(me(accessToken)).path("ongoingGroupCount").asLong() shouldBe 1L
+                fixture.joinGroup(joinedGroupId, userId)
+                data(me(accessToken)).path("ongoingGroupCount").asLong() shouldBe 2L
+            }
+
+            test("모임 수가 늘어도 회원 조회와 참여 모임 집계 SQL만 한 번씩 실행한다") {
+                val accessToken = signUpAndGetAccessToken("profile-queries", "조회 회원")
+                val userId = data(me(accessToken)).path("id").asString()
+
+                for (groupCount in listOf(0, 10)) {
+                    repeat(groupCount) { fixture.joinGroup(fixture.saveGroup(), userId) }
+
+                    // 인증 필터의 세션 확인 SQL을 제외하고 프로필을 만드는 SQL만 센다.
+                    entityManager.countStatements {
+                        val response = mockMvc.get("/api/v1/users/me") {
+                            with(jwt().jwt { it.subject(userId) })
+                        }.andReturn().response
+                        data(response).path("ongoingGroupCount").asInt() shouldBe groupCount
+                    } shouldBe 2L
+                }
+            }
         }
 
         context("PATCH /api/v1/users/me") {
