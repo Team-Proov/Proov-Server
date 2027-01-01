@@ -15,6 +15,7 @@ import proov.domain.auth.dto.response.TokenResponse
 import proov.domain.user.dto.request.NicknameAvailabilityRequest
 import proov.domain.user.dto.request.SignUpRequest
 import proov.domain.user.dto.request.UpdateProfileRequest
+import proov.domain.user.dto.response.MyProfileResponse
 import proov.domain.user.dto.response.NicknameAvailabilityResponse
 import proov.domain.user.dto.response.NicknameSuggestionResponse
 import proov.domain.user.dto.response.UserProfileResponse
@@ -54,12 +55,15 @@ class UserController(
         return ApiResponse.ok(NicknameAvailabilityResponse.of(userService.isNicknameAvailable(request.value)))
     }
 
-    @Operation(summary = "내 기본 정보 조회 API")
+    @Operation(
+        summary = "내 기본 정보 조회 API",
+        description = "회원 ID, 닉네임과 현재 참여 중인 모임 수를 반환합니다. 나갔거나 내보내진 모임과 종료된 모임은 제외합니다.",
+    )
     @GetMapping("/api/v1/users/me")
     fun getMyProfile(
         @AuthenticationPrincipal(expression = "subject") userId: String,
-    ): ResponseEntity<ApiResponse<UserProfileResponse>> {
-        return ApiResponse.ok(UserProfileResponse.from(userService.getById(userId)))
+    ): ResponseEntity<ApiResponse<MyProfileResponse>> {
+        return ApiResponse.ok(userFacade.getMyProfile(userId))
     }
 
     @Operation(
